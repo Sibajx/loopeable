@@ -42,6 +42,34 @@ def test_repo_con_uv_lock_ignorado_detecta_igual_que_el_worktree(tmp_path):
     assert "bash tests/probar-nuevo.sh" not in en_repo
 
 
+def _repo_con(tmp_path, archivos):
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    for rel, texto in archivos.items():
+        (repo / rel).write_text(texto)
+    git(repo, "init", "-q")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "inicio")
+    return repo
+
+
+@pytest.mark.parametrize("rel,bueno,malo", [
+    ("tests/probar-a b.sh", "true\n", "if then\n"),
+    ("tests/util a b.sh", "true\n", "if then\n"),               # sin probar-: solo lo atrapa el bash -n
+    ("tests/mod a b.py", "x = 1\n", "def (:\n"),
+])
+def test_sintaxis_con_espacio_en_el_nombre_no_parte_la_ruta(tmp_path, monkeypatch, rel, bueno, malo):
+    sin_git_alrededor(monkeypatch, tmp_path)
+    repo = _repo_con(tmp_path, {rel: bueno})
+    ok, log = verificar.verificar(repo, detectar_pruebas(repo), timeout=60)
+    assert ok, log
+    (repo / rel).write_text(malo)
+    git(repo, "commit", "-qam", "roto")
+    ok, log = verificar.verificar(repo, detectar_pruebas(repo), timeout=60)
+    assert not ok
+    assert rel.split("/")[1] in log                            # el error menciona el archivo entero
+
+
 def test_carpeta_sin_git_detecta_como_antes(tmp_path, monkeypatch):
     sin_git_alrededor(monkeypatch, tmp_path)
     (tmp_path / "tests").mkdir()
