@@ -107,8 +107,10 @@ y al primer intento; rama `loopeable-auto-28nov`. Revisor completo de T01: 0.72 
 Arreglado: un toml inválido ya no se ignora (sale con mensaje), `config.cargar` valida tipos de `objetivo`,
 `[hecho]` y `pruebas` (también protege la corrida) y rechaza comandos vacíos; `-C` a una carpeta que no existe avisa.
 Quedan, todos de `detectar_pruebas` (afectan también a la corrida):
-- [ ] El CLI detecta en la carpeta y la corrida en el worktree (checkout limpio de HEAD): con `uv.lock` en
+- [x] El CLI detecta en la carpeta y la corrida en el worktree (checkout limpio de HEAD): con `uv.lock` en
       .gitignore el CLI dice `uv run pytest -q` y la corrida usa `python3 -m pytest -q`. Detectar sobre `git ls-files`.
+      → `archivos_git` (solo versionados, como el worktree); fuera de git, si git falla o no hay nada versionado, la carpeta. Un versionado borrado de la carpeta no
+      lanza (no se añade su comando). tests/test_verificar.py
 - [ ] `package.json` malformado (`[]`, `"scripts": null`, JSON inválido) o un Makefile no UTF-8 → traceback.
 - [ ] El chequeo detectado `… || exit 1; done` cierra una terminal interactiva si se pega; usar `|| e=1; done; [ -z "$e" ]`.
 - [ ] `bash tests/probar-*.sh` sin `shlex.quote`: un nombre con espacio rompe, uno con `$(…)` se ejecuta.
