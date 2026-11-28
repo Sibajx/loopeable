@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -93,7 +94,8 @@ def detectar_pruebas(raiz: Path) -> list[str]:
         c.append("go test ./...")
     if hay("Makefile") and re.search(r"^test:", _leer(raiz / "Makefile") or "", re.M):
         c.append("make test")
-    c += [f"bash {p}" for p in probar_sh()]
+    # Citada: un nombre con espacio no se parte y uno con `$(…)` no se ejecuta al correrlo con bash -c
+    c += [f"bash {shlex.quote(p)}" for p in probar_sh()]
     # Sintaxis de lo que haya, aunque no existan pruebas (barato y atrapa lo peor)
     c.append("for f in $(git ls-files -co --exclude-standard '*.sh'); do bash -n \"$f\" || exit 1; done")
     # compile() y no py_compile: py_compile escribe .pyc aunque esté PYTHONDONTWRITEBYTECODE

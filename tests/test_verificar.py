@@ -54,6 +54,21 @@ def test_carpeta_sin_git_detecta_como_antes(tmp_path, monkeypatch):
     assert c[:4] == ["uv run pytest -q", "cargo test -q", "bash tests/probar-a.sh", "bash tests/probar-b.sh"]
 
 
+def test_probar_sh_con_espacio_o_sustitucion_se_cita(tmp_path, monkeypatch):
+    sin_git_alrededor(monkeypatch, tmp_path)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "probar-a b.sh").write_text("exit 0\n")
+    (tmp_path / "tests" / "probar-$(touch x).sh").write_text("exit 0\n")
+    (tmp_path / "tests" / "probar-foo.sh").write_text("exit 0\n")
+    c = detectar_pruebas(tmp_path)
+    assert "bash 'tests/probar-a b.sh'" in c
+    assert "bash tests/probar-foo.sh" in c
+    ok, log = verificar.verificar(tmp_path, c, timeout=30)
+    assert ok, log
+    assert not (tmp_path / "x").exists()
+    assert not (tmp_path / "tests" / "x").exists()
+
+
 def test_repo_sin_ignorados_detecta_lo_mismo_que_la_carpeta(tmp_path):
     (tmp_path / "test").mkdir()
     (tmp_path / "pytest.ini").write_text("")
