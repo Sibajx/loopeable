@@ -97,10 +97,11 @@ def detectar_pruebas(raiz: Path) -> list[str]:
     # Citada: un nombre con espacio no se parte y uno con `$(…)` no se ejecuta al correrlo con bash -c
     c += [f"bash {shlex.quote(p)}" for p in probar_sh()]
     # Sintaxis de lo que haya, aunque no existan pruebas (barato y atrapa lo peor)
-    c.append("for f in $(git ls-files -co --exclude-standard '*.sh'); do bash -n \"$f\" || exit 1; done")
+    # -z con xargs -0: un nombre con espacio (o comillas) llega entero; -r: sin archivos no corre nada
+    c.append("git ls-files -z -co --exclude-standard '*.sh' | xargs -0 -r -n1 bash -n")
     # compile() y no py_compile: py_compile escribe .pyc aunque esté PYTHONDONTWRITEBYTECODE
-    c.append("f=$(git ls-files -co --exclude-standard '*.py'); [ -z \"$f\" ] || python3 -c "
-             "'import sys\nfor f in sys.argv[1:]: compile(open(f, \"rb\").read(), f, \"exec\")' $f")
+    c.append("git ls-files -z -co --exclude-standard '*.py' | xargs -0 -r python3 -c "
+             "'import sys\nfor f in sys.argv[1:]: compile(open(f, \"rb\").read(), f, \"exec\")'")
     return c
 
 
