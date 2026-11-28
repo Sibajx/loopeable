@@ -1,4 +1,5 @@
 """Pruebas de detectar_pruebas sobre carpetas y repos git temporales (git init, commit, worktree add), sin IA."""
+import re
 import subprocess
 
 import pytest
@@ -67,6 +68,30 @@ def test_probar_sh_con_espacio_o_sustitucion_se_cita(tmp_path, monkeypatch):
     assert ok, log
     assert not (tmp_path / "x").exists()
     assert not (tmp_path / "tests" / "x").exists()
+
+
+def chequeo_sh(c):
+    return next(x for x in c if "bash -n" in x)
+
+
+@pytest.mark.parametrize("invalido", [False, True])
+@pytest.mark.parametrize("con_sh", [False, True])
+def test_chequeo_sintaxis_sh_sin_exit_falla_solo_con_sh_invalido(tmp_path, invalido, con_sh):
+    if invalido and not con_sh:
+        pytest.skip("sin .sh no hay inválido")
+    repo = tmp_path / "repo"
+    (repo / "con espacio").mkdir(parents=True)
+    (repo / "a.txt").write_text("x\n")
+    if con_sh:
+        (repo / "bien.sh").write_text("echo hola\n")
+        (repo / "con espacio" / "mal y bien.sh").write_text("if then\n" if invalido else "true\n")
+    git(repo, "init", "-q")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "inicio")
+    c = detectar_pruebas(repo)
+    assert not any(re.search(r"\bexit\b", x) for x in c)
+    ok, log = verificar.verificar(repo, [chequeo_sh(c)], timeout=30)
+    assert ok is not invalido, log
 
 
 def test_repo_sin_ignorados_detecta_lo_mismo_que_la_carpeta(tmp_path):
