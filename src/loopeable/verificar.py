@@ -4,38 +4,106 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
 
+def archivos_git(raiz: Path) -> set[str] | None:
+    """Rutas (relativas a raiz, con "/") que git versiona; None si raiz no es repo git o git falla.
+
+    Se usa `git ls-files` a secas (solo versionados) y no `git ls-files -co --exclude-standard`: la corrida
+    detecta en un worktree que es un checkout limpio de HEAD, donde no existen ni los ignorados (p. ej. uv.lock
+    en .gitignore) ni los nuevos sin commitear. Con -co el CLI contaría esos nuevos y volvería a diferir de la
+    corrida. (Lo único que aún puede diferir es lo agregado con `git add` y no commiteado, que es raro.)
+    Un repo sin nada versionado (recién creado) también da None: ahí la carpeta dice más que un conjunto vacío."""
+    try:
+        r = subprocess.run(["git", "ls-files", "-z"], cwd=raiz, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    # surrogateescape: un nombre versionado que no es UTF-8 válido no tumba la detección
+    return {p for p in r.stdout.decode("utf-8", "surrogateescape").split("\0") if p} or None
+
+
+def _leer(ruta: Path) -> str | None:
+    """Texto del archivo, o None si no se puede leer (p. ej. versionado pero borrado de la carpeta, o bytes
+    que no son UTF-8 válido)."""
+    try:
+        return ruta.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _scripts_npm(texto: str) -> dict[str, object]:
+    """Los "scripts" de un package.json; vacío si el JSON es inválido o no tiene la forma esperada."""
+    import json
+    try:
+        datos = json.loads(texto or "{}")
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(datos, dict):
+        return {}
+    scripts = datos.get("scripts", {})
+    return scripts if isinstance(scripts, dict) else {}
+
+
 def detectar_pruebas(raiz: Path) -> list[str]:
-    """Adivina el comando de pruebas del proyecto. La skill se lo muestra al usuario para que lo confirme."""
+    """Adivina el comando de pruebas del proyecto. La skill se lo muestra al usuario para que lo confirme.
+
+    En un repo git decide con los archivos versionados (lo mismo que verá el worktree de la corrida), así el
+    CLI y la corrida coinciden; fuera de git, con lo que haya en la carpeta."""
+    versionados = archivos_git(raiz)
+    if versionados is None:
+        def hay(rel: str) -> bool:
+            return (raiz / rel).exists()
+
+        def hay_carpeta(rel: str) -> bool:
+            return (raiz / rel).is_dir()
+
+        def probar_sh() -> list[str]:
+            if not (raiz / "tests").is_dir():
+                return []
+            return [p.relative_to(raiz).as_posix() for p in sorted((raiz / "tests").glob("probar-*.sh"))]
+    else:
+        def hay(rel: str) -> bool:
+            return rel in versionados
+
+        def hay_carpeta(rel: str) -> bool:
+            return any(p.startswith(rel + "/") for p in versionados)
+
+        def probar_sh() -> list[str]:
+            return sorted(p for p in versionados if re.fullmatch(r"tests/probar-[^/]*\.sh", p))
+
     c = []
-    if (raiz / "pyproject.toml").exists() or (raiz / "pytest.ini").exists():
-        if (raiz / "tests").is_dir() or (raiz / "test").is_dir():
-            c.append("uv run pytest -q" if (raiz / "uv.lock").exists() else "python3 -m pytest -q")
-    if (raiz / "package.json").exists():
-        import json
-        scripts = json.loads((raiz / "package.json").read_text() or "{}").get("scripts", {})
-        gestor = "pnpm" if (raiz / "pnpm-lock.yaml").exists() else "npm"
+    if hay("pyproject.toml") or hay("pytest.ini"):
+        if hay_carpeta("tests") or hay_carpeta("test"):
+            c.append("uv run pytest -q" if hay("uv.lock") else "python3 -m pytest -q")
+    if hay("package.json") and (texto := _leer(raiz / "package.json")) is not None:
+        scripts = _scripts_npm(texto)
+        gestor = "pnpm" if hay("pnpm-lock.yaml") else "npm"
         for s in ("lint", "typecheck", "test", "build"):
             if s in scripts:
                 c.append(f"{gestor} run {s}")
-    if (raiz / "platformio.ini").exists():
+    if hay("platformio.ini"):
         c.append("pio run")
-    if (raiz / "Cargo.toml").exists():
+    if hay("Cargo.toml"):
         c.append("cargo test -q")
-    if (raiz / "go.mod").exists():
+    if hay("go.mod"):
         c.append("go test ./...")
-    if (raiz / "Makefile").exists() and re.search(r"^test:", (raiz / "Makefile").read_text(), re.M):
+    if hay("Makefile") and re.search(r"^test:", _leer(raiz / "Makefile") or "", re.M):
         c.append("make test")
-    pruebas = sorted(p for p in (raiz / "tests").glob("probar-*.sh")) if (raiz / "tests").is_dir() else []
-    c += [f"bash {p.relative_to(raiz)}" for p in pruebas]
+    # Citada: un nombre con espacio no se parte y uno con `$(…)` no se ejecuta al correrlo con bash -c
+    c += [f"bash {shlex.quote(p)}" for p in probar_sh()]
     # Sintaxis de lo que haya, aunque no existan pruebas (barato y atrapa lo peor)
-    c.append("for f in $(git ls-files -co --exclude-standard '*.sh'); do bash -n \"$f\" || exit 1; done")
+    # Acumula el fallo en vez de salir (pegado en una terminal no la cierra) y lee con -z para no partir
+    # nombres con espacio (o comillas)
+    c.append("e=0; while IFS= read -r -d '' f; do bash -n \"$f\" || e=1; "
+             "done < <(git ls-files -z -co --exclude-standard '*.sh'); [ \"$e\" = 0 ]")
     # compile() y no py_compile: py_compile escribe .pyc aunque esté PYTHONDONTWRITEBYTECODE
-    c.append("f=$(git ls-files -co --exclude-standard '*.py'); [ -z \"$f\" ] || python3 -c "
-             "'import sys\nfor f in sys.argv[1:]: compile(open(f, \"rb\").read(), f, \"exec\")' $f")
+    c.append("git ls-files -z -co --exclude-standard '*.py' | xargs -0 -r python3 -c "
+             "'import sys\nfor f in sys.argv[1:]: compile(open(f, \"rb\").read(), f, \"exec\")'")
     return c
 
 

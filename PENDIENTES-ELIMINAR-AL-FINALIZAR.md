@@ -94,7 +94,13 @@ Costos: planificador 0.27 · implementador 0.14–0.15 · revisor chico 0.12 · 
 Las 3 decisiones de 1d las implementó loopeable sobre su propio repo (más una subtarea que creó T02), sin rechazos
 y al primer intento; rama `loopeable-auto-28nov`. Revisor completo de T01: 0.72 USD (45 líneas, 6 archivos).
 
-- [ ] **¿El hook aplica a los subagentes?** (desde pendientes-1e el evento `negado` dice «rol › subagente X»: mirarlo en la próxima corrida real) Durante la sesión del revisor de T03 hubo un `negado` de `git` en Bash, y
+- [ ] **¿El hook aplica a los subagentes?** Corrida del 28-nov (2.ª sobre sí mismo): los 3 `negado` dicen
+      `revisor` o `implementador` a secas, y el revisor de T06 lo confirma en su resumen: fue él mismo. Resuelto el
+      misterio de 1e (el revisor *ve* Bash porque solo `allowed_tools` se limita; `dontAsk` lo negaría igual, pero
+      el hook corre antes). Sigue sin verse un subagente intentando algo prohibido. Propuesta sin probar: pasar
+      también `tools=` en `opciones_sdk` para que cada rol ni vea lo que no puede usar (ojo: comprobar en real que
+      `StructuredOutput` y `Skill` de los plugins siguen disponibles).
+      Nota de 1e: Durante la sesión del revisor de T03 hubo un `negado` de `git` en Bash, y
       el revisor no tiene Bash: lo intentó un subagente o el propio revisor (con `dontAsk` el hook corre antes del
       permiso). Probable, no probado: falta registrar en el evento `negado` quién lo pidió.
 - [x] `loopeable pruebas` muestra el comando detectado aunque `[hecho] pruebas` defina otro (el orquestador sí usa
@@ -107,12 +113,25 @@ y al primer intento; rama `loopeable-auto-28nov`. Revisor completo de T01: 0.72 
 Arreglado: un toml inválido ya no se ignora (sale con mensaje), `config.cargar` valida tipos de `objetivo`,
 `[hecho]` y `pruebas` (también protege la corrida) y rechaza comandos vacíos; `-C` a una carpeta que no existe avisa.
 Quedan, todos de `detectar_pruebas` (afectan también a la corrida):
-- [ ] El CLI detecta en la carpeta y la corrida en el worktree (checkout limpio de HEAD): con `uv.lock` en
+- [x] El CLI detecta en la carpeta y la corrida en el worktree (checkout limpio de HEAD): con `uv.lock` en
       .gitignore el CLI dice `uv run pytest -q` y la corrida usa `python3 -m pytest -q`. Detectar sobre `git ls-files`.
-- [ ] `package.json` malformado (`[]`, `"scripts": null`, JSON inválido) o un Makefile no UTF-8 → traceback.
-- [ ] El chequeo detectado `… || exit 1; done` cierra una terminal interactiva si se pega; usar `|| e=1; done; [ -z "$e" ]`.
-- [ ] `bash tests/probar-*.sh` sin `shlex.quote`: un nombre con espacio rompe, uno con `$(…)` se ejecuta.
-- [ ] Fuera de un repo git, `loopeable pruebas` no avisa que una corrida no arrancaría.
+      → `archivos_git` (solo versionados, como el worktree); fuera de git, si git falla o no hay nada versionado, la carpeta. Un versionado borrado de la carpeta no
+      lanza (no se añade su comando). tests/test_verificar.py
+- [x] `package.json` malformado (`[]`, `"scripts": null`, JSON inválido) o un Makefile no UTF-8 → traceback.
+  Hecho: `_leer` lee en UTF-8 y devuelve None ante `UnicodeDecodeError`; `_scripts_npm` captura
+  `json.JSONDecodeError` y valida que la raíz y `scripts` sean dict. El archivo malo se ignora y el resto de la
+  detección sigue (pruebas parametrizadas en tests/test_verificar.py).
+- [x] El chequeo detectado `… || exit 1; done` cierra una terminal interactiva si se pega; usar `|| e=1; done; [ -z "$e" ]`.
+- [x] `bash tests/probar-*.sh` sin `shlex.quote`: un nombre con espacio rompe, uno con `$(…)` se ejecuta.
+- [x] Fuera de un repo git, `loopeable pruebas` no avisa que una corrida no arrancaría.
+
+## 1f. loopeable sobre sí mismo, 2.ª vez 2026-11-28 (clon en /tmp/loopeable-auto2: 7/8 tareas, 3.80/4.5 USD)
+
+Los 5 de `detectar_pruebas` y A6 (`[entrega] rama`), más T07 (sintaxis .sh/.py sin partir nombres) que agregó el
+planificador. Rama `loopeable-auto2-28nov`. T01 costó 1.36 (un rechazo útil del revisor: archivos versionados pero
+borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó al subirlo a 4.5.
+- [x] T08 (CI parte nombres con espacios) quedó en DECISIÓN: el freno no deja tocar `.github/workflows/**`, como
+      debe. Aplicado a mano con el cambio que propuso.
 
 ## 1c. Auditoría de seguridad 2026-11-26
 
@@ -122,6 +141,8 @@ Quedan, todos de `detectar_pruebas` (afectan también a la corrida):
   - [x] A1/E2: Read/Grep/Glob solo dentro del proyecto; prohibidas contra la ruta absoluta; sin WebFetch para el
         implementador ni sus subagentes.
   - [x] A2/E3: ningún `git` en el Bash de los agentes; main/master se comprueban antes de integrar y de entregar.
+  - [x] `config.cargar` rechaza `[entrega] rama` vacía, `{fecha}` sola, `main` o `master` (además de la
+        comprobación antes de integrar).
   - [x] A3: `solo_lectura` vale también para Bash; `.claude/**`, `.mcp.json`, `CLAUDE.md` y `.git` siempre
         protegidos; git de loopeable corre sin hooks.
   - [x] S3: `.env*`, `*.pem`, `*.key` y llaves SSH en `EXCLUIR` y `.gitignore`.

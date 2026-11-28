@@ -19,8 +19,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Sintaxis
         run: |
-          for f in $(git ls-files '*.sh'); do bash -n "$f"; done
-          for f in $(git ls-files '*.json'); do python3 -m json.tool "$f" > /dev/null; done
+          git ls-files -z '*.sh' | xargs -0 -r -n1 bash -n
+          git ls-files -z '*.json' | xargs -0 -r -n1 sh -c 'python3 -m json.tool "$1" > /dev/null' _
       - name: Pruebas (IA falsa, sin gastar)
         run: |
           git config --global user.email ci@ci && git config --global user.name ci
