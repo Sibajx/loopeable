@@ -82,6 +82,10 @@ def main(argv=None):
             sys.exit(str(e))
         cmds = cmds or detectar_pruebas(raiz)
         print(f"# {origen}", file=sys.stderr)  # a stderr: stdout queda limpio para copiarlo
+        from .git_ops import es_repo
+        if not es_repo(raiz):
+            print(f"# aviso: {raiz} no está en un repo git; una corrida no arrancaría aquí porque exige git "
+                  "(haz `git init` y un primer commit).", file=sys.stderr)
         print("\n".join(cmds))
         return
 

@@ -32,6 +32,24 @@ def test_pruebas_sin_loopeable_toml_muestra_lo_detectado(tmp_path, capsys):
     assert capsys.readouterr().out == "\n".join(detectar_pruebas(tmp_path)) + "\n"
 
 
+def test_pruebas_avisa_por_stderr_si_no_hay_repo_git(tmp_path, capsys):
+    r = _proyecto(tmp_path, '[hecho]\npruebas = ["make check"]\n')
+    main(["-C", str(r), "pruebas"])
+    salida = capsys.readouterr()
+    assert salida.out == "make check\n"          # stdout sigue siendo solo los comandos
+    assert "git" in salida.err and "git init" in salida.err
+
+
+def test_pruebas_no_avisa_dentro_de_un_repo_git(tmp_path, capsys):
+    import subprocess
+    r = _proyecto(tmp_path, '[hecho]\npruebas = ["make check"]\n')
+    subprocess.run(["git", "init", "-q", str(r)], check=True)
+    main(["-C", str(r), "pruebas"])
+    salida = capsys.readouterr()
+    assert salida.out == "make check\n"
+    assert "git init" not in salida.err
+
+
 @pytest.mark.parametrize("toml", [
     '[hecho]\npruebas = ["make check"]\n',                       # sin objetivo
     'objetivo = "x"\n[hecho]\npruebas = "uv run pytest -q"\n',   # cadena en vez de lista
