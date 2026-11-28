@@ -27,11 +27,25 @@ def archivos_git(raiz: Path) -> set[str] | None:
 
 
 def _leer(ruta: Path) -> str | None:
-    """Texto del archivo, o None si no se puede leer (p. ej. versionado pero borrado de la carpeta)."""
+    """Texto del archivo, o None si no se puede leer (p. ej. versionado pero borrado de la carpeta, o bytes
+    que no son UTF-8 válido)."""
     try:
-        return ruta.read_text()
-    except OSError:
+        return ruta.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
         return None
+
+
+def _scripts_npm(texto: str) -> dict[str, object]:
+    """Los "scripts" de un package.json; vacío si el JSON es inválido o no tiene la forma esperada."""
+    import json
+    try:
+        datos = json.loads(texto or "{}")
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(datos, dict):
+        return {}
+    scripts = datos.get("scripts", {})
+    return scripts if isinstance(scripts, dict) else {}
 
 
 def detectar_pruebas(raiz: Path) -> list[str]:
@@ -66,8 +80,7 @@ def detectar_pruebas(raiz: Path) -> list[str]:
         if hay_carpeta("tests") or hay_carpeta("test"):
             c.append("uv run pytest -q" if hay("uv.lock") else "python3 -m pytest -q")
     if hay("package.json") and (texto := _leer(raiz / "package.json")) is not None:
-        import json
-        scripts = json.loads(texto or "{}").get("scripts", {})
+        scripts = _scripts_npm(texto)
         gestor = "pnpm" if hay("pnpm-lock.yaml") else "npm"
         for s in ("lint", "typecheck", "test", "build"):
             if s in scripts:

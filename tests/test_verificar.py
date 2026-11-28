@@ -1,6 +1,8 @@
 """Pruebas de detectar_pruebas sobre carpetas y repos git temporales (git init, commit, worktree add), sin IA."""
 import subprocess
 
+import pytest
+
 from loopeable import verificar
 from loopeable.verificar import archivos_git, detectar_pruebas
 
@@ -112,3 +114,28 @@ def test_repo_sin_nada_versionado_usa_la_carpeta(tmp_path, monkeypatch):
     git(tmp_path, "init", "-q")
     assert archivos_git(tmp_path) is None
     assert detectar_pruebas(tmp_path)[0] == "python3 -m pytest -q"
+
+
+@pytest.mark.parametrize("nombre, contenido", [
+    ("package.json", b"[]"),
+    ("package.json", b'{"scripts": null}'),
+    ("package.json", b'{"scripts": []}'),
+    ("package.json", b"{no json"),
+    ("package.json", b"\xff\xfe"),
+    ("Makefile", b"\xff\xfe\ntest:\n\ttrue\n"),
+], ids=["package-lista", "package-scripts-null", "package-scripts-lista", "package-invalid-json",
+        "package-no-utf8", "makefile-no-utf8"])
+def test_archivo_malformado_se_ignora_y_sigue_la_deteccion(tmp_path, monkeypatch, nombre, contenido):
+    sin_git_alrededor(monkeypatch, tmp_path)
+    (tmp_path / nombre).write_bytes(contenido)
+    (tmp_path / "Cargo.toml").write_text("")
+    c = detectar_pruebas(tmp_path)
+    assert "cargo test -q" in c
+    assert not any(x.startswith(("npm run", "pnpm run")) or x == "make test" for x in c)
+
+
+def test_package_json_valido_sigue_dando_lint_y_test(tmp_path, monkeypatch):
+    sin_git_alrededor(monkeypatch, tmp_path)
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "x", "lint": "y"}}')
+    c = detectar_pruebas(tmp_path)
+    assert c[:2] == ["npm run lint", "npm run test"]

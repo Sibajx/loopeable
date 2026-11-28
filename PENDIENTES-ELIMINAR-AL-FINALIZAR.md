@@ -111,7 +111,10 @@ Quedan, todos de `detectar_pruebas` (afectan también a la corrida):
       .gitignore el CLI dice `uv run pytest -q` y la corrida usa `python3 -m pytest -q`. Detectar sobre `git ls-files`.
       → `archivos_git` (solo versionados, como el worktree); fuera de git, si git falla o no hay nada versionado, la carpeta. Un versionado borrado de la carpeta no
       lanza (no se añade su comando). tests/test_verificar.py
-- [ ] `package.json` malformado (`[]`, `"scripts": null`, JSON inválido) o un Makefile no UTF-8 → traceback.
+- [x] `package.json` malformado (`[]`, `"scripts": null`, JSON inválido) o un Makefile no UTF-8 → traceback.
+  Hecho: `_leer` lee en UTF-8 y devuelve None ante `UnicodeDecodeError`; `_scripts_npm` captura
+  `json.JSONDecodeError` y valida que la raíz y `scripts` sean dict. El archivo malo se ignora y el resto de la
+  detección sigue (pruebas parametrizadas en tests/test_verificar.py).
 - [ ] El chequeo detectado `… || exit 1; done` cierra una terminal interactiva si se pega; usar `|| e=1; done; [ -z "$e" ]`.
 - [ ] `bash tests/probar-*.sh` sin `shlex.quote`: un nombre con espacio rompe, uno con `$(…)` se ejecuta.
 - [x] Fuera de un repo git, `loopeable pruebas` no avisa que una corrida no arrancaría.
