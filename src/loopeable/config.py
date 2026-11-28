@@ -111,6 +111,15 @@ def cargar(raiz: Path) -> dict:
         raise ValueError(f"{ARCHIVO}: [cuenta] modo debe ser \"plan\" o \"api\".")
     if not 0 < cfg["limites"]["margen_saldo"] <= 1:
         raise ValueError(f"{ARCHIVO}: [limites] margen_saldo debe estar en (0, 1].")
+    rama = cfg["entrega"]["rama"]
+    if not isinstance(rama, str):
+        raise ValueError(f"{ARCHIVO}: [entrega] rama debe ser texto, p. ej. rama = \"loopeable/{{fecha}}\".")
+    # Sin {fecha}, espacios ni barras sobrantes: lo que queda no puede ser vacío ni la rama principal.
+    # (Antes de integrar se vuelve a comprobar; esto avisa al cargar, antes de gastar nada.)
+    base = rama.replace("{fecha}", "").strip().strip("/").strip()
+    if base in ("", "main", "master"):
+        raise ValueError(f"{ARCHIVO}: [entrega] rama no puede ser la rama principal (main/master) ni quedar vacía "
+                         f"(rama = \"{rama}\"); usa algo como rama = \"loopeable/{{fecha}}\".")
     return cfg
 
 
