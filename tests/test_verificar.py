@@ -1,0 +1,114 @@
+"""Pruebas de detectar_pruebas sobre carpetas y repos git temporales (git init, commit, worktree add), sin IA."""
+import subprocess
+
+from loopeable import verificar
+from loopeable.verificar import archivos_git, detectar_pruebas
+
+
+def sin_git_alrededor(monkeypatch, tmp_path):
+    """Que git no encuentre un repo por encima de tmp_path ni use GIT_DIR/GIT_WORK_TREE del entorno."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    monkeypatch.delenv("GIT_DIR", raising=False)
+    monkeypatch.delenv("GIT_WORK_TREE", raising=False)
+
+
+def git(cwd, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+                   cwd=cwd, check=True, capture_output=True)
+
+
+def test_repo_con_uv_lock_ignorado_detecta_igual_que_el_worktree(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    (repo / "pyproject.toml").write_text("[project]\nname = \"x\"\n")
+    (repo / "tests" / "test_a.py").write_text("def test_a():\n    pass\n")
+    (repo / "tests" / "probar-uno.sh").write_text("true\n")
+    (repo / ".gitignore").write_text("uv.lock\n")
+    git(repo, "init", "-q")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "inicio")
+    (repo / "uv.lock").write_text("")                         # existe en la carpeta, pero ignorado
+    (repo / "tests" / "probar-nuevo.sh").write_text("true\n")  # nuevo sin commitear: no estará en el worktree
+    wt = tmp_path / "wt"
+    git(repo, "worktree", "add", "-q", "--detach", str(wt), "HEAD")
+    en_repo, en_wt = detectar_pruebas(repo), detectar_pruebas(wt)
+    assert en_repo == en_wt
+    assert "uv run pytest -q" not in en_repo
+    assert "python3 -m pytest -q" in en_repo
+    assert "bash tests/probar-uno.sh" in en_repo
+    assert "bash tests/probar-nuevo.sh" not in en_repo
+
+
+def test_carpeta_sin_git_detecta_como_antes(tmp_path, monkeypatch):
+    sin_git_alrededor(monkeypatch, tmp_path)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "pyproject.toml").write_text("")
+    (tmp_path / "uv.lock").write_text("")
+    (tmp_path / "Cargo.toml").write_text("")
+    (tmp_path / "tests" / "probar-b.sh").write_text("true\n")
+    (tmp_path / "tests" / "probar-a.sh").write_text("true\n")
+    assert archivos_git(tmp_path) is None
+    c = detectar_pruebas(tmp_path)
+    assert c[:4] == ["uv run pytest -q", "cargo test -q", "bash tests/probar-a.sh", "bash tests/probar-b.sh"]
+
+
+def test_repo_sin_ignorados_detecta_lo_mismo_que_la_carpeta(tmp_path):
+    (tmp_path / "test").mkdir()
+    (tmp_path / "pytest.ini").write_text("")
+    (tmp_path / "test" / "test_a.py").write_text("")
+    (tmp_path / "uv.lock").write_text("")
+    (tmp_path / "go.mod").write_text("")
+    (tmp_path / "Makefile").write_text("test:\n\ttrue\n")
+    antes = detectar_pruebas(tmp_path)
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "inicio")
+    assert archivos_git(tmp_path) is not None
+    assert detectar_pruebas(tmp_path) == antes
+    assert antes[:3] == ["uv run pytest -q", "go test ./...", "make test"]
+
+
+def test_versionados_borrados_de_la_carpeta_no_lanzan(tmp_path):
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "x"}}')
+    (tmp_path / "Makefile").write_text("test:\n\ttrue\n")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "inicio")
+    (tmp_path / "package.json").unlink()
+    (tmp_path / "Makefile").unlink()
+    c = detectar_pruebas(tmp_path)
+    assert "npm run test" not in c and "make test" not in c
+
+
+def test_git_que_falla_usa_la_carpeta(tmp_path, monkeypatch):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "pyproject.toml").write_text("")
+    (tmp_path / "uv.lock").write_text("")
+
+    def lanza(*a, **k):
+        raise OSError("sin git")
+    monkeypatch.setattr(verificar.subprocess, "run", lanza)
+    assert archivos_git(tmp_path) is None
+    assert detectar_pruebas(tmp_path)[0] == "uv run pytest -q"
+
+    monkeypatch.setattr(verificar.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 128, b"", b"fatal"))
+    assert archivos_git(tmp_path) is None
+    assert detectar_pruebas(tmp_path)[0] == "uv run pytest -q"
+
+
+def test_nombre_versionado_no_utf8_no_tumba_la_deteccion(tmp_path, monkeypatch):
+    salida = b"pyproject.toml\0tests/t\xff.py\0uv.lock\0"
+    monkeypatch.setattr(verificar.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, salida, b""))
+    assert "tests/t\udcff.py" in archivos_git(tmp_path)
+    assert detectar_pruebas(tmp_path)[0] == "uv run pytest -q"
+
+
+def test_repo_sin_nada_versionado_usa_la_carpeta(tmp_path, monkeypatch):
+    sin_git_alrededor(monkeypatch, tmp_path)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "pyproject.toml").write_text("")
+    git(tmp_path, "init", "-q")
+    assert archivos_git(tmp_path) is None
+    assert detectar_pruebas(tmp_path)[0] == "python3 -m pytest -q"
