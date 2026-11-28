@@ -114,7 +114,7 @@ Quedan, todos de `detectar_pruebas` (afectan también a la corrida):
 - [ ] `package.json` malformado (`[]`, `"scripts": null`, JSON inválido) o un Makefile no UTF-8 → traceback.
 - [ ] El chequeo detectado `… || exit 1; done` cierra una terminal interactiva si se pega; usar `|| e=1; done; [ -z "$e" ]`.
 - [ ] `bash tests/probar-*.sh` sin `shlex.quote`: un nombre con espacio rompe, uno con `$(…)` se ejecuta.
-- [ ] Fuera de un repo git, `loopeable pruebas` no avisa que una corrida no arrancaría.
+- [x] Fuera de un repo git, `loopeable pruebas` no avisa que una corrida no arrancaría.
 
 ## 1c. Auditoría de seguridad 2026-11-26
 
@@ -124,6 +124,8 @@ Quedan, todos de `detectar_pruebas` (afectan también a la corrida):
   - [x] A1/E2: Read/Grep/Glob solo dentro del proyecto; prohibidas contra la ruta absoluta; sin WebFetch para el
         implementador ni sus subagentes.
   - [x] A2/E3: ningún `git` en el Bash de los agentes; main/master se comprueban antes de integrar y de entregar.
+  - [x] `config.cargar` rechaza `[entrega] rama` vacía, `{fecha}` sola, `main` o `master` (además de la
+        comprobación antes de integrar).
   - [x] A3: `solo_lectura` vale también para Bash; `.claude/**`, `.mcp.json`, `CLAUDE.md` y `.git` siempre
         protegidos; git de loopeable corre sin hooks.
   - [x] S3: `.env*`, `*.pem`, `*.key` y llaves SSH en `EXCLUIR` y `.gitignore`.
