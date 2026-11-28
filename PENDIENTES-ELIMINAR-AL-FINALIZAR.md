@@ -115,7 +115,7 @@ Quedan, todos de `detectar_pruebas` (afectan también a la corrida):
   Hecho: `_leer` lee en UTF-8 y devuelve None ante `UnicodeDecodeError`; `_scripts_npm` captura
   `json.JSONDecodeError` y valida que la raíz y `scripts` sean dict. El archivo malo se ignora y el resto de la
   detección sigue (pruebas parametrizadas en tests/test_verificar.py).
-- [ ] El chequeo detectado `… || exit 1; done` cierra una terminal interactiva si se pega; usar `|| e=1; done; [ -z "$e" ]`.
+- [x] El chequeo detectado `… || exit 1; done` cierra una terminal interactiva si se pega; usar `|| e=1; done; [ -z "$e" ]`.
 - [x] `bash tests/probar-*.sh` sin `shlex.quote`: un nombre con espacio rompe, uno con `$(…)` se ejecuta.
 - [x] Fuera de un repo git, `loopeable pruebas` no avisa que una corrida no arrancaría.
 
