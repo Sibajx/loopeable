@@ -88,7 +88,7 @@ loopeable parar                   # alto limpio
 | `[modelos]` | modelo por rol: planificador, implementador, revisor, integrador, vigía, subagentes | Opus para planear y revisar, Sonnet para implementar, Haiku para el vigía |
 | `[rutas]` | `prohibidas` (ni leer ni escribir: secretos), `solo_lectura` (CI, .git; también vale para Bash), `permitidas` | secretos · CI · .git · `.claude/`, `.mcp.json`, `CLAUDE.md` y `loopeable.toml` siempre |
 | `[puertas]` | `aprobar_plan`, `seguridad` (ruta a security-suite), `bloquear_en` | sí · apagada · 🔴 |
-| `[entrega]` | `rama`, `pr` (push de la rama + PR en borrador con `gh`) | `loopeable/{fecha}` · no |
+| `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`), `pr` (push de la rama + PR en borrador con `gh`) | `loopeable/{fecha}` · no |
 | `[cuenta]` | `modo`: `plan` (tu suscripción; los "$" son equivalente de API) o `api` (la key de `api_env`, p. ej. los créditos de API de Max/Ultra/Team); `plan`: free/pro/max/ultra/team/enterprise, para sugerir límites y avisar (Free no incluye Claude Code: solo `api`) | `plan` |
 | `[avisos]` | `ntfy`, `telegram_token_env`, `telegram_chat` | apagados |
 
