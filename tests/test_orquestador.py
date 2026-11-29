@@ -1724,6 +1724,22 @@ def test_estimado_de_costo_antes_de_aprobar_con_defectos_e_historia(tmp_path, ca
     assert "(1 × ~0.0" in salida                                         # solo la nueva está por hacer
 
 
+def test_costos_historicos_separa_revisor_chico_y_completo_y_deja_fuera_cero_y_error(tmp_path):
+    # Los textos son los que escribe sesion(): costo, etiqueta del revisor, «topó» y «error: …».
+    est = Estado(tmp_path / ".loopeable")
+    for tipo, texto in [("implementador", "0.120 USD"), ("implementador", "0.300 USD · topó"),
+                        ("implementador", "0.000 USD · error: sin red"),
+                        ("implementador", "0.080 USD · error: API Error: 529 overloaded"),
+                        ("revisor", "0.110 USD · chico (12 líneas, 1 archivos)"),
+                        ("revisor", "0.450 USD · completo (300 líneas, 9 archivos, 2 binarios)"),
+                        ("revisor", "0.200 USD · chico (5 líneas, 1 archivos) · error: timeout"),
+                        ("revisor", "0.600 USD"),                         # sin etiqueta: cuenta como completa
+                        ("seguridad", "0.700 USD"), ("planificador", "0.270 USD"), ("creada", "Tarea x")]:
+        est.evento("T01", tipo, texto)
+    assert est.costos_historicos() == {"implementador": [0.12, 0.3], "revisor chico": [0.11],
+                                       "revisor completo": [0.45, 0.6]}
+
+
 def test_punto_de_control_por_tarea_y_tags_solo_suben_si_se_pide(tmp_path, monkeypatch):
     r = repo(tmp_path, [{"titulo": "escribe a.txt uno"},
                         {"titulo": "escribe b.txt dos", "depende_de": ["escribe a.txt uno"]}], paralelo=1)

@@ -216,11 +216,12 @@ class Estado:
 
     def costos_historicos(self) -> dict[str, list[float]]:
         """Costo de cada sesión pasada por rol, leído de los eventos («0.123 USD · chico (…)»); la revisión se separa
-        en «revisor chico» y «revisor completo». Las sesiones sin costo (error antes de gastar) no cuentan."""
+        en «revisor chico» y «revisor completo». Las sesiones sin costo o con error no cuentan: cortadas a medias,
+        bajarían el promedio de una vuelta entera."""
         r: dict[str, list[float]] = {}
         for e in self.db.execute("SELECT tipo, texto FROM eventos WHERE tipo IN ('implementador','revisor')"):
             m = re.match(r"(\d+(?:\.\d+)?) USD(?: · (chico|completo))?", e["texto"] or "")
-            if not m or float(m.group(1)) <= 0:
+            if not m or float(m.group(1)) <= 0 or " · error: " in e["texto"]:
                 continue
             rol = e["tipo"] if e["tipo"] != "revisor" else f"revisor {m.group(2) or 'completo'}"
             r.setdefault(rol, []).append(float(m.group(1)))
