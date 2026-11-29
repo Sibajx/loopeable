@@ -1019,3 +1019,24 @@ def test_fuente_que_cambia_se_replanea_solo_con_el_diff(tmp_path):
     _, est = correr(r)
     assert not [s for _, s in falsa().SESIONES[antes:] if s.rol == "planificador"]    # solo quitó: sin sesión
     assert len(est.todas()) == 2
+
+
+def test_lecciones_se_guardan_en_loopeable_y_sirven_sin_merge(tmp_path):
+    # D08: la lección se commitea en la rama de integración; si nunca se hace merge, main no la tiene. Debe quedar
+    # también en .loopeable/aprendizajes.md y llegar a los prompts de la siguiente corrida, sin repetirse.
+    from loopeable.orquestador import ACUMULADAS, unir_lecciones
+    r = repo(tmp_path, [{"titulo": "rechaza-una-vez"}])
+    correr(r)
+    acumuladas = r / ".loopeable" / ACUMULADAS
+    assert "lección de prueba" in acumuladas.read_text()
+    sh(r, "git", "checkout", "-q", "main")                  # sin merge: main no trae LOOPEABLE-APRENDIZAJES.md
+    assert not (r / "LOOPEABLE-APRENDIZAJES.md").exists()
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    assert "lección de prueba sobre rechaza-una-vez" in orq.aprendizajes()
+    # la misma lección en el repo y en .loopeable/ (con otra marca de tarea o fecha) sale una sola vez
+    (r / "LOOPEABLE-APRENDIZAJES.md").write_text(
+        "# x\n\n- Lección de prueba sobre rechaza-una-vez  _(T09, 2027-01-01)_\n- otra del repo  _(T02, 2026-01-01)_\n")
+    texto = orq.aprendizajes()
+    assert texto.lower().count("lección de prueba sobre rechaza-una-vez") == 1 and "otra del repo" in texto
+    assert unir_lecciones("- a  _(T1, d)_\n- b\n", "- A\n- c  _(T3, d)_\n# no\n") == ["- a  _(T1, d)_", "- b",
+                                                                                    "- c  _(T3, d)_"]

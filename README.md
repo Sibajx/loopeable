@@ -38,7 +38,8 @@ ORQUESTADOR (código, no modelo: límites, frenos, git, estado)
 - **Nada se pierde ni se ensucia.** Cada loop trabaja en su propio `git worktree`; lo que pasa se integra con un
   commit por tarea en la rama `loopeable/<fecha>`; lo que falla se descarta. `main` no se toca.
 - **Aprende.** `LOOPEABLE-APRENDIZAJES.md` guarda una lección por tarea difícil; el planificador y los
-  implementadores la leen en la siguiente corrida.
+  implementadores la leen en la siguiente corrida. Se commitea en la rama de integración y además se acumula en
+  `.loopeable/aprendizajes.md`, así llega a las corridas siguientes aunque no hagas merge (sin repetirse).
 - **Reanudable.** Estado en SQLite (`.loopeable/estado.db`). Si se corta la luz, vuelves a correrlo y sigue.
   Ctrl-C (o SIGTERM: `systemctl stop`, `docker stop`) corta sin pedir lecciones ni gastar más: las tareas en
   curso vuelven a la cola al reanudar.

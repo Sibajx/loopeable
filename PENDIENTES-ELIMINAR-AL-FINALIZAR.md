@@ -223,8 +223,9 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [x] `frenos.py` filtra comandos con regex: atrapa los errores honestos de un agente, no a uno que intente
       esconderse (p. ej. un script que arma `git push` en otro lenguaje). Docker es la caja real; documentarlo.
       > D07: sección «Seguridad» en README.md y README.en.md (qué protege, qué no, Docker con firewall).
-- [ ] Las lecciones se commitean en la rama de integración; si nunca se hace merge, no llegan a la siguiente rama.
+- [x] Las lecciones se commitean en la rama de integración; si nunca se hace merge, no llegan a la siguiente rama.
       Considerar guardarlas también en `.loopeable/` o en el perfil.
+      > D08: también se acumulan en `.loopeable/aprendizajes.md`; los prompts unen ambas sin repetir.
 - [ ] `config.PLANTILLA` (la de `loopeable iniciar`) no muestra `[rutas]` ni `[modelos]`.
 - [ ] Solo Linux/macOS (bash, git worktrees). Windows: probar con WSL.
 

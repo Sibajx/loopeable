@@ -26,6 +26,24 @@ from .estado import Estado
 from .verificar import detectar_pruebas, huella, prueba_en_worktree, verificar
 
 APRENDIZAJES = "LOOPEABLE-APRENDIZAJES.md"
+ACUMULADAS = "aprendizajes.md"   # en .loopeable/: copia de todas las lecciones, sobrevive aunque no se haga merge
+CABECERA_APRENDIZAJES = "# Lo que loopeable aprendió de este repo\n\n"
+
+
+def clave_leccion(linea: str) -> str:
+    """La lección sin «- », sin la marca «_(T01, fecha)_» y en minúsculas: para no repetirla."""
+    return re.sub(r"\s*_\([^)]*\)_\s*$", "", linea.removeprefix("- ")).strip().lower()
+
+
+def unir_lecciones(*textos: str) -> list[str]:
+    """Las líneas «- …» de varios archivos de lecciones, en orden y sin repetir la misma lección."""
+    vistas, lineas = set(), []
+    for texto in textos:
+        for l in texto.splitlines():
+            if l.startswith("- ") and (k := clave_leccion(l)) and k not in vistas:
+                vistas.add(k)
+                lineas.append(l)
+    return lineas
 
 
 def diff_fuente(previo: str, texto: str) -> str:
@@ -128,12 +146,13 @@ class Orquestador:
             return str(e)
         return None
 
+    def _textos_lecciones(self) -> tuple[str, str]:
+        """(acumuladas en .loopeable/, las del repo): las de la rama base pueden faltar si nunca se hizo merge."""
+        return tuple(p.read_text() if p.exists() else ""
+                     for p in (self.dir / ACUMULADAS, self.raiz / APRENDIZAJES))
+
     def aprendizajes(self) -> str:
-        p = self.raiz / APRENDIZAJES
-        if not p.exists():
-            return "(todavía ninguno)"
-        lineas = [l for l in p.read_text().splitlines() if l.startswith("- ")]
-        return "\n".join(lineas[-40:]) or "(todavía ninguno)"
+        return "\n".join(unir_lecciones(*self._textos_lecciones())[-40:]) or "(todavía ninguno)"
 
     async def sesion(self, rol: str, prompt: str, cwd: Path, tid: str, herramientas: list[str], editar: bool,
                      esquema: dict | None, subagentes: list[str] | None = None, plugins: list[str] | None = None,
@@ -610,11 +629,17 @@ class Orquestador:
         if not leccion:
             return
         async with self.lock:
-            p = self.raiz / APRENDIZAJES
-            previo = p.read_text() if p.exists() else "# Lo que loopeable aprendió de este repo\n\n"
-            if leccion.lower() in previo.lower():
+            linea = f"- {leccion}  _({t['id']}, {time.strftime('%Y-%m-%d')})_\n"
+            acumuladas, del_repo = self._textos_lecciones()
+            todas = unir_lecciones(acumuladas, del_repo)
+            if clave_leccion(linea) in {clave_leccion(l) for l in todas}:
                 return
-            p.write_text(previo + f"- {leccion}  _({t['id']}, {time.strftime('%Y-%m-%d')})_\n")
+            # Primero la copia en .loopeable/ (no depende de git ni de que se haga merge; suma las que ya estaban
+            # en el repo), luego el archivo del repo.
+            self.dir.mkdir(parents=True, exist_ok=True)
+            (self.dir / ACUMULADAS).write_text(CABECERA_APRENDIZAJES + "".join(l + "\n" for l in todas) + linea)
+            p = self.raiz / APRENDIZAJES
+            p.write_text((del_repo or CABECERA_APRENDIZAJES) + linea)
             git_ops.git(self.raiz, "add", APRENDIZAJES)
             git_ops.git(self.raiz, "-c", "user.name=loopeable", "-c", "user.email=loopeable@localhost",
                         "commit", "-q", "-m", f"loopeable: lección de {t['id']}", "--", APRENDIZAJES)

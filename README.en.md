@@ -25,7 +25,9 @@ ORCHESTRATOR (code, not the model: limits, brakes, git, state)
   pass, in a fresh session that didn't write the code.
 - **Clean history.** Each loop works in its own `git worktree`; passing tasks become one commit each on
   `loopeable/<date>`; failures are discarded. `main` is never touched.
-- **Learns.** `LOOPEABLE-APRENDIZAJES.md` keeps one lesson per hard task, read by the next run.
+- **Learns.** `LOOPEABLE-APRENDIZAJES.md` keeps one lesson per hard task, read by the next run. It is committed on
+  the integration branch and also accumulated in `.loopeable/aprendizajes.md`, so it reaches later runs even if you
+  never merge (without duplicates).
 - **Resumable.** SQLite state in `.loopeable/estado.db`. Ctrl-C (or SIGTERM: `systemctl stop`, `docker stop`) stops without asking
   for lessons or spending more; tasks in progress go back to the queue on resume. Only one `correr` or `planear` per project at a time
   (lock in `.loopeable/corrida.lock`); a second one exits without touching anything. Hitting the plan's usage
