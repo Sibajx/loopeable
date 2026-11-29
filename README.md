@@ -78,9 +78,10 @@ loopeable estado                  # tablero en texto
 loopeable tablero                 # página con el avance en vivo: http://127.0.0.1:8787
 loopeable ver T03                 # detalle y eventos
 loopeable responder T03 "Mercado Pago"   # contesta una ❓ decisión
-loopeable reintentar T05
+loopeable reintentar T05          # solo FALLÓ / ESTANCADA / NO_PUDE
 loopeable parar                   # alto limpio
 ```
+`aprobar`, `reintentar` y `responder` solo tocan tareas en el estado que les toca (PROPUESTA; FALLÓ, ESTANCADA o NO_PUDE; DECISIÓN): un ID que no existe o una tarea HECHA o EN_CURSO se rechaza con su estado y el comando sale con error.
 ¿Llegó más información? Otro `.md` a `.loopeable/bandeja/` y `loopeable correr`: solo procesa lo nuevo.
 
 ## Configuración (`loopeable.toml`)

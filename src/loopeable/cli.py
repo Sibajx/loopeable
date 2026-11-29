@@ -40,10 +40,33 @@ def _raiz(a) -> Path:
     return Path(a.proyecto).expanduser().resolve()
 
 
-def _ids(est: Estado, texto: str, estados: set[str]) -> list[str]:
+def _tarea(est: Estado, tid: str) -> dict:
+    try:
+        return est.tarea(tid)
+    except KeyError:
+        sys.exit(f"No existe la tarea {tid}. Mira los IDs con `loopeable estado`.")
+
+
+def _ids(est: Estado, texto: str, estados: set[str]) -> tuple[list[str], list[str]]:
+    """IDs a tocar y rechazos. Un ID explícito también tiene que existir y estar en `estados`: un error al
+    escribirlo no reabre una tarea HECHA o EN_CURSO ni se reporta como hecho."""
     if texto in ("", "todas", "todo"):
-        return [t["id"] for t in est.todas() if t["estado"] in estados]
-    return [x.strip() for x in texto.split(",") if x.strip()]
+        return [t["id"] for t in est.todas() if t["estado"] in estados], []
+    actual = {t["id"]: t["estado"] for t in est.todas()}
+    ok, malos = [], []
+    for i in dict.fromkeys(x.strip() for x in texto.split(",") if x.strip()):
+        if i not in actual:
+            malos.append(f"{i} no existe")
+        elif actual[i] not in estados:
+            malos.append(f"{i} está {actual[i]}")
+        else:
+            ok.append(i)
+    return ok, malos
+
+
+def _rechazos(malos: list[str], estados: set[str]):
+    if malos:
+        sys.exit(f"Sin tocar: {'; '.join(malos)} (solo aplica a {' / '.join(sorted(estados))}).")
 
 
 def main(argv=None):
@@ -112,7 +135,7 @@ def main(argv=None):
         print(tablero.read_text() if tablero.exists() else "Sin tareas todavía.")
         return
     if a.cmd == "ver":
-        t = est.tarea(a.id)
+        t = _tarea(est, a.id)
         prueba = f"\n\nPrueba propia (se ejecuta con bash): `{t['prueba']}`" if t["prueba"] else ""
         print(f"# {t['id']} · {t['titulo']}  [{t['estado']}]\n\n{t['cuerpo']}{prueba}\n\nNota: {t['nota']}\n")
         for e in reversed(est.eventos(a.id, 30)):
@@ -123,24 +146,30 @@ def main(argv=None):
                 print(f"  {'':14} {linea}")
         return
     if a.cmd == "aprobar":
-        ids = _ids(est, a.ids, {"PROPUESTA"})
+        estados = {"PROPUESTA"}
+        ids, malos = _ids(est, a.ids, estados)
         for i in ids:
             est.cambiar(i, estado="PENDIENTE")
             if est.tarea(i)["prueba"]:
                 print(f"{i} correrá su prueba propia: {est.tarea(i)['prueba']}")
         print(f"Aprobadas: {', '.join(ids) or 'ninguna'}. Corre `loopeable correr`.")
+        _rechazos(malos, estados)
         return
     if a.cmd == "responder":
-        t = est.tarea(a.id)
+        t = _tarea(est, a.id)
+        if t["estado"] != "DECISIÓN":
+            sys.exit(f"{a.id} está {t['estado']}, no espera una decisión; no se tocó.")
         est.cambiar(a.id, cuerpo=t["cuerpo"] + f"\n\nRespuesta del dueño a «{t['nota']}»: {a.respuesta}",
                     estado="PENDIENTE", nota="", intentos=0)
         print(f"{a.id} vuelve a la cola con tu respuesta.")
         return
     if a.cmd == "reintentar":
-        ids = _ids(est, a.ids, {"FALLÓ", "ESTANCADA", "NO_PUDE"})
+        estados = {"FALLÓ", "ESTANCADA", "NO_PUDE"}
+        ids, malos = _ids(est, a.ids, estados)
         for i in ids:
             est.cambiar(i, estado="PENDIENTE", intentos=0)
         print(f"De vuelta a la cola: {', '.join(ids) or 'ninguna'}.")
+        _rechazos(malos, estados)
         return
     if a.cmd == "parar":
         (raiz / ".loopeable" / "PARAR").touch()

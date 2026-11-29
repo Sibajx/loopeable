@@ -98,3 +98,31 @@ def test_sigterm_corta_como_ctrl_c():
         assert vio == ["cancelada"]
     finally:
         signal.signal(signal.SIGTERM, antes)
+
+
+def test_ids_explicitos_se_validan_por_existencia_y_estado(tmp_path, capsys):
+    from loopeable.estado import Estado
+    est = Estado(tmp_path / ".loopeable")
+    t1 = est.nueva("hecha", "x", estado="HECHA")
+    t2 = est.nueva("en curso", "x", estado="EN_CURSO")
+    t3 = est.nueva("falló", "x", estado="FALLÓ")
+    t4 = est.nueva("propuesta", "x", estado="PROPUESTA")
+    c = ["-C", str(tmp_path)]
+    errores = []
+    for argv in (["reintentar", f"{t1},{t3},T3"], ["aprobar", f"{t1},{t2},{t4}"]):
+        with pytest.raises(SystemExit) as e:
+            main(c + argv)
+        errores.append(str(e.value.code))            # sys.exit(texto): sale con código 1, no como éxito
+    salida = capsys.readouterr()
+    assert "De vuelta a la cola: T03." in salida.out and "Aprobadas: T04." in salida.out
+    assert "T3 no existe" in errores[0] and "T01 está HECHA" in errores[0]
+    assert "T02 está EN_CURSO" in errores[1]
+    assert est.tarea(t1)["estado"] == "HECHA" and est.tarea(t2)["estado"] == "EN_CURSO"
+    assert est.tarea(t3)["estado"] == "PENDIENTE" and est.tarea(t4)["estado"] == "PENDIENTE"
+    assert not est.eventos("T3", 5)                  # sin eventos huérfanos
+    with pytest.raises(SystemExit, match="no espera una decisión"):
+        main(c + ["responder", t1, "ok"])
+    assert est.tarea(t1)["estado"] == "HECHA"
+    for argv in (["ver", "T9"], ["responder", "T9", "ok"]):
+        with pytest.raises(SystemExit, match="No existe la tarea T9"):
+            main(c + argv)
