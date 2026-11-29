@@ -19,6 +19,7 @@
     "limite-uso"                  la cuenta agotó su límite de uso: error del API con HTTP 429 y costo 0
     "token-vencido"               el token OAuth del plan venció: error del API con HTTP 401 y costo 0
     "choca <archivo> <texto>"     como "escribe", pero el integrador no resuelve sus choques → NO_PUDE
+    "deja-idea", "deja-topa", "deja-falla"  dejan planes en la bandeja a media corrida (ver más abajo)
 - integrador: resuelve conflictos quedándose con las dos versiones, sin marcadores (salvo las "choca").
 - revisor: aprueba todo salvo "rechaza-una-vez" la primera vez.
 """
@@ -196,3 +197,33 @@ def responder(rol, prompt, cwd, esquema, sesion=None):     # noqa: F811
         (bandeja / "nueva.md").write_text("Nueva\n```json\n" + json.dumps(plan) + "\n```\n")
         return {"datos": {"estado": "LISTO"}, "costo": 0.02}
     return _responder_e01(rol, prompt, cwd, esquema, sesion=sesion)
+
+
+_responder_e01r = responder
+
+
+def responder(rol, prompt, cwd, esquema, sesion=None):     # noqa: F811
+    """"deja-topa": escribe topa.txt y deja en la bandeja a-nueva.md (plan con «escribe n.txt n») y z-topa.md, cuyo
+    planificador topa su parte del saldo (Freno). "deja-falla": igual, pero z-falla.md hace fallar al planificador."""
+    m = re.search(r"Tu tarea: (T\d+) · (.+?) \(intento", prompt)
+    if rol == "implementador" and m and m.group(2).strip() in ("deja-topa", "deja-falla"):
+        titulo = m.group(2).strip()
+        LLAMADAS.append((rol, titulo))
+        SESIONES.append((titulo, sesion))
+        cwd = Path(cwd)
+        (cwd / f"{titulo}.txt").write_text("x\n")
+        bandeja = cwd.parent.parent / "bandeja"
+        plan = {"tareas": [{"titulo": "escribe n.txt n", "prioridad": 2, "descripcion": "d", "criterios": ["c"]}]}
+        (bandeja / "a-nueva.md").write_text("Nueva\n```json\n" + json.dumps(plan) + "\n```\n")
+        marca = "PLANIFICADOR-TOPA" if titulo == "deja-topa" else "PLANIFICADOR-FALLA"
+        (bandeja / f"z-{titulo[5:]}.md").write_text(f"{marca}\n")
+        return {"datos": {"estado": "LISTO"}, "costo": 0.02}
+    if rol == "planificador" and "PLANIFICADOR-TOPA" in prompt:
+        LLAMADAS.append((rol, ""))
+        SESIONES.append(("", sesion))
+        return _cortar(float("inf"), sesion) | {"costo": 0.01}
+    if rol == "planificador" and "PLANIFICADOR-FALLA" in prompt:
+        LLAMADAS.append((rol, ""))
+        SESIONES.append(("", sesion))
+        return {"error": "ResultError: el planificador no devolvió nada útil", "costo": 0.01}
+    return _responder_e01r(rol, prompt, cwd, esquema, sesion=sesion)

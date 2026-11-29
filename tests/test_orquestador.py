@@ -1360,6 +1360,19 @@ def test_fuente_del_repo_que_cambia_una_tarea_no_se_replanea_a_media_corrida(tmp
     assert sum(s.rol == "planificador" for _, s in falsa().SESIONES[antes:]) == 1
 
 
+def test_freno_del_planificador_a_media_corrida_se_mantiene(tmp_path):
+    # E01 (revisión): si el planificador topa su parte del saldo a media corrida, el Freno vale hasta el final: no
+    # se lanzan más tareas ni se vuelve a pagar al planificador por la misma fuente cada vez que termina una tarea.
+    r = repo(tmp_path, [{"titulo": "deja-topa", "prioridad": 1}, {"titulo": "escribe b.txt b"},
+                        {"titulo": "escribe c.txt c"}], paralelo=2)
+    antes = len(falsa().SESIONES)
+    res, est = correr(r)
+    assert sum(s.rol == "planificador" for _, s in falsa().SESIONES[antes:]) == 3     # ideas, a-nueva y z-topa
+    assert "topó su parte del saldo" in res["motivo"]
+    assert estados(est)["escribe n.txt n"] == "PENDIENTE"                            # planeada antes del Freno
+    assert (r / ".loopeable" / "bandeja" / "z-topa.md").exists()                     # queda para la próxima
+
+
 def test_metricas_por_tarea_en_estado_json_ver_y_tablero(tmp_path, capsys):
     from loopeable.tablero import datos
     r = repo(tmp_path, [{"titulo": "rechaza-una-vez"}, {"titulo": "rompe"}])

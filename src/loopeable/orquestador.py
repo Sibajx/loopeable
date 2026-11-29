@@ -506,8 +506,12 @@ class Orquestador:
                 "planificador", raiz=self.raiz, objetivo=self.cfg["objetivo"], perfil_contexto=self.perfil_ctx,
                 aprendizajes=self.aprendizajes(), tareas=existentes or "(ninguna)", fuente=fuente, info=info,
                 pruebas=" ; ".join(self.pruebas) or "(ninguna)")
-            r = await self.sesion("planificador", prompt, self.raiz, "plan", herramientas,
-                                  False, roles.ESQUEMA_PLAN, roles.PARA_PLANEAR)
+            try:
+                r = await self.sesion("planificador", prompt, self.raiz, "plan", herramientas,
+                                      False, roles.ESQUEMA_PLAN, roles.PARA_PLANEAR)
+            except Freno:
+                self._plan_fallido.add((str(p), h))     # tampoco se reintenta en esta corrida tras un Freno
+                raise
             if r.error or not isinstance(r.datos, dict):
                 self.log(f"   ⚠️  el planificador falló: {r.error or 'sin JSON'}; {nombre} se queda para la próxima")
                 self._plan_fallido.add((str(p), h))
@@ -1011,9 +1015,11 @@ class Orquestador:
                 return self.resumen("esperando aprobación del plan")
 
         activas: dict[str, asyncio.Task] = {}
-        motivo = None
+        motivo = freno_plan = None
         while True:
-            motivo = self.freno() or self.sin_saldo     # sin saldo: las en curso terminan, no se lanzan más
+            # Sin saldo o con un Freno del planificador (p. ej. topó su parte del saldo, que no deja ni corte ni
+            # sin_saldo): las en curso terminan y no se lanzan más hasta el final de la corrida.
+            motivo = self.freno() or self.sin_saldo or freno_plan
             if not motivo and self.fuentes_por_planear(en_marcha=True):
                 # Replaneación a media corrida: lo nuevo de la bandeja, issues o Notion se planea entre sesiones,
                 # con el mismo tope de tareas, la reserva de saldo de sesion() y el candado ya tomado. Las tareas
@@ -1023,7 +1029,7 @@ class Orquestador:
                 try:
                     nuevas = await self.planear(en_marcha=True)
                 except Freno as f:
-                    motivo = str(f)
+                    motivo = freno_plan = str(f)
                 propuestas = [t for tid in nuevas if (t := self.est.tarea(tid))["estado"] == "PROPUESTA"]
                 if propuestas:
                     e = self.estimado(len(propuestas))
