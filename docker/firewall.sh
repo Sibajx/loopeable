@@ -26,6 +26,7 @@ REFRESCO=${LOOPEABLE_FIREWALL_REFRESCO:-45}
 if ! [[ "$REFRESCO" =~ ^[0-9]+$ ]]; then
   echo "firewall: LOOPEABLE_FIREWALL_REFRESCO tiene que ser minutos enteros (0 apaga)" >&2; exit 1
 fi
+REFRESCO=$((10#$REFRESCO))   # en base 10: con cero inicial bash lo leería como octal (08 falla, 060 son 48)
 
 iptables -F OUTPUT
 ipset destroy permitidos 2>/dev/null || true

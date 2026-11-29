@@ -154,6 +154,15 @@ def test_firewall_re_resuelve_y_solo_agrega(tmp_path):
     assert malo.returncode != 0 and not (tmp_path / "malo" / "iptables").exists()
 
 
+def test_firewall_refresco_con_cero_inicial_es_decimal(tmp_path):
+    """08 o 060 no se leen como octal: 08 haría fallar el bucle y 060 esperaría 48 min."""
+    for valor, minutos in (("08", 8), ("060", 60)):
+        r = _correr_firewall(tmp_path / valor, LOOPEABLE_FIREWALL_REFRESCO=valor, VUELTAS="1")
+        assert r.returncode == 0, r.stderr
+        assert f"cada {minutos} min" in r.stdout
+        assert (tmp_path / valor / "sleep").read_text().split() == [str(minutos * 60)] * 2
+
+
 def test_gh_token_va_por_el_descriptor_y_no_al_entorno(tmp_path):
     """entrada.sh saca GH_TOKEN del entorno (lo heredarían los agentes) y se lo da a loopeable por el descriptor."""
     bin_ = tmp_path / "bin"
