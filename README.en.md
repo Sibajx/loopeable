@@ -144,8 +144,8 @@ itself fails, the action is denied.
 **What it covers:** honest mistakes by an agent working in good faith — a habitual `git push`, `cat .env` to "check
 the config", editing `loopeable.toml`, `CLAUDE.md`, `.claude/` or `.github/workflows/`, reading outside the project,
 `npm publish`, `wrangler deploy`. That's what agents actually do, and they get denied with the reason.
-`loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json` and `.git/` are always read-only; `.github/workflows/` only by
-default (your own `[rutas] solo_lectura` replaces it), and the rest of `.github/` (`dependabot.yml`, `CODEOWNERS`…)
+`loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json` and `.git/` are always read-only, in subfolders too
+(`sub/.claude/`); `.github/workflows/` (and `sub/.github/workflows/`) only by default (your own `[rutas] solo_lectura` replaces it), and the rest of `.github/` (`dependabot.yml`, `CODEOWNERS`…)
 can be edited.
 From Bash, a path outside the project (absolute, with `~`, `$HOME`, `$XDG_CONFIG_HOME` or `..`) is denied even if
 the file doesn't exist; only system paths pass: `/usr`, `/bin`, `/sbin`, `/lib*`, `/opt`, `/etc` (minus `shadow`,

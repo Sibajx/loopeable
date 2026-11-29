@@ -61,8 +61,10 @@ DEFECTO: dict = {
         # se pueden leer pero no escribir
         # (también desde Bash: ahí no se distingue leer de escribir). .claude/, .mcp.json y CLAUDE.md los carga el
         # SDK en la siguiente sesión: un agente que los cambie se daría permisos o instrucciones a sí mismo.
-        "solo_lectura": [".git", ".git/**", "**/.git/**", ".github/workflows/**", "loopeable.toml",
-                         ".claude/**", ".mcp.json", "CLAUDE.md"],
+        # `*/**/X/**`: X en una subcarpeta (sub/.github/workflows/), sin mirar la ruta absoluta (un `**/` al inicio
+        # también la compara, y un proyecto bajo ~/.github/ o ~/.claude/ quedaría entero de solo lectura).
+        "solo_lectura": [".git", ".git/**", "**/.git/**", ".github/workflows/**", "*/**/.github/workflows/**",
+                         "loopeable.toml", ".claude/**", "*/**/.claude/**", ".mcp.json", "CLAUDE.md"],
     },
     "puertas": {
         "aprobar_plan": True,   # el plan espera tu `loopeable aprobar`
@@ -359,8 +361,9 @@ bloquear_en = ["🔴"]
 #               "**/.credentials.json", "**/.netrc", "**/.git-credentials", "**/.npmrc", "**/.pypirc",
 #               "**/.aws/**", "**/.config/gh/**", "**/.ssh/**", "**/.docker/config.json",
 #               "**/.kube/config"]                                   # ni leer ni escribir
-# solo_lectura = [".git", ".git/**", "**/.git/**", ".github/workflows/**", "loopeable.toml",
-#                 ".claude/**", ".mcp.json", "CLAUDE.md"]            # leer sí, escribir no
+# solo_lectura = [".git", ".git/**", "**/.git/**", ".github/workflows/**", "*/**/.github/workflows/**",
+#                 "loopeable.toml", ".claude/**", "*/**/.claude/**", ".mcp.json",
+#                 "CLAUDE.md"]                                       # leer sí, escribir no
 
 [entrega]
 rama = "loopeable/{fecha}"

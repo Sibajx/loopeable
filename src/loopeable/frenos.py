@@ -927,8 +927,11 @@ def _nombra_principal(cmd: str, raiz: Path, principal: Path) -> str | None:
 
 
 # Solo lectura aunque el loopeable.toml del proyecto reemplace la lista: git, la config de loopeable y lo que el SDK
-# carga en cada sesión (.claude/, .mcp.json, CLAUDE.md).
-SIEMPRE_SOLO_LECTURA = [".git", ".git/**", "**/.git/**", "loopeable.toml", ".claude/**", ".mcp.json", "CLAUDE.md"]
+# carga en cada sesión (.claude/, .mcp.json, CLAUDE.md). Los nombres sin `/` valen en cualquier nivel; para carpetas,
+# `*/**/.claude/**` atrapa sub/.claude/settings.json (el SDK lo carga si una sesión corre en sub/) solo dentro del
+# proyecto: con `**/` al inicio también miraría la ruta absoluta y un proyecto bajo ~/.claude/ quedaría bloqueado.
+SIEMPRE_SOLO_LECTURA = [".git", ".git/**", "**/.git/**", "loopeable.toml", ".claude/**", "*/**/.claude/**",
+                        ".mcp.json", "CLAUDE.md"]
 
 
 def decidir(herramienta: str, entrada: dict, raiz: Path, rutas: dict, principal: Path | None = None,

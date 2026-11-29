@@ -518,3 +518,21 @@ def test_bash_frena_ofuscacion_barata(tmp_path):
                 "cat > f.py <<'EOF'\nimport os\neval(x)\nset\nEOF\npytest", "find . -name '*.py' | xargs wc -l",
                 "cat /proc/cpuinfo", "pytest -k environ", "for f in a b; do echo $f; done"]:
         assert not n(cmd), cmd
+
+
+def test_solo_lectura_en_subcarpetas():
+    """`.claude/` y `.github/workflows/` de una subcarpeta también son de solo lectura (el SDK carga sub/.claude/ si
+    una sesión corre ahí; un workflow anidado corre igual en CI). El resto de .github/ anidado sigue editable."""
+    for ruta in ["/proy/sub/.claude/settings.json", "/proy/a/b/.claude/agents/x.md", "/proy/sub/CLAUDE.md",
+                 "/proy/sub/.github/workflows/ci.yml", "/proy/a/b/.github/workflows/x.yml"]:
+        assert negar("Write", {"file_path": ruta}), ruta
+    for cmd in ["echo '{}' > sub/.claude/settings.json", "echo x > pkg/.github/workflows/p.yml"]:
+        assert negar("Bash", {"command": cmd}), cmd
+    # siempre, aunque el toml reemplace la lista; los workflows anidados no (como los de la raíz)
+    assert negar("Write", {"file_path": "/proy/sub/.claude/settings.json"}, rutas={"solo_lectura": []})
+    assert not negar("Write", {"file_path": "/proy/sub/.github/workflows/ci.yml"}, rutas={"solo_lectura": []})
+    for ruta in ["/proy/sub/.github/dependabot.yml", "/proy/src/claude.py", "/proy/.claudeignore"]:
+        assert not negar("Write", {"file_path": ruta}), ruta
+    # un proyecto que vive bajo una carpeta .claude/ o .github/ no queda entero de solo lectura
+    for raiz in [Path("/home/u/.claude/skills/p"), Path("/home/u/.github/workflows/p")]:
+        assert not frenos.decidir("Write", {"file_path": str(raiz / "src/a.py")}, raiz, RUTAS)
