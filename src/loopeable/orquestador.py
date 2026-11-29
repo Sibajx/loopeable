@@ -1065,9 +1065,7 @@ class Orquestador:
                     git_ops.git(wt, "merge", "--abort", check=False)
                     git_ops.descartar(wt, antes)
                     raise
-                marcadores = subprocess.run(["git", "-C", str(wt), *git_ops.heredadas(), "grep", "-nE",
-                                             "^(<<<<<<<|>>>>>>>)( |$)"], capture_output=True, text=True,
-                                            env=git_ops.entorno()).stdout
+                marcadores = git_ops.marcadores_conflicto(wt)
                 ok, _ = await asyncio.to_thread(verificar, wt, comandos, timeout)
                 if r.error or (r.datos or {}).get("estado") != "LISTO" or marcadores or not ok:
                     git_ops.git(wt, "merge", "--abort", check=False)

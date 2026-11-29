@@ -13,6 +13,8 @@ import shlex
 import subprocess
 from pathlib import Path
 
+from . import git_ops
+
 # Lo que nunca se hace solo: queda para una puerta humana.
 # git, completo: con opciones globales (`git -C . push`), plomería (`update-ref`) o `branch -f` se mueve main o se
 # hace push; una lista de subcomandos siempre deja huecos. Los agentes ven el cambio con el diff que les da loopeable.
@@ -226,8 +228,9 @@ def _archivos_bajo(carpeta: Path, gitignore: bool, excluir_dirs: list[str]) -> l
     ignora; sin eso (grep -r) o fuera de un repo, todo salvo .git."""
     if gitignore:
         try:
-            r = subprocess.run(["git", "ls-files", "-z", "-co", "--exclude-standard"], cwd=carpeta,
-                               capture_output=True, timeout=30)
+            # Sin fsmonitor ni hooks: un core.fsmonitor plantado en .git/config correría en este ls-files.
+            r = subprocess.run(["git", *git_ops.SIN_HOOKS, "ls-files", "-z", "-co", "--exclude-standard"],
+                               cwd=carpeta, capture_output=True, timeout=30)
             if r.returncode == 0:
                 return [x for x in r.stdout.decode("utf-8", "surrogateescape").split("\0") if x]
         except (OSError, subprocess.SubprocessError):

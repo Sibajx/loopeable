@@ -156,3 +156,23 @@ def test_config_ext_tolerada(tmp_path):
                          ("url.https://github.com/.insteadOf", "git@github.com:")]:
         sh(r, "git", "config", clave, valor)
     assert git_ops.config_peligrosa(r) == []
+
+
+def test_fsmonitor_plantado_no_corre_en_los_git_fuera_de_git_ops(tmp_path):
+    """Q08 (revisión): core.fsmonitor con una ruta es un hook que corre en grep y ls-files. El `git grep` de
+    marcadores, `verificar.archivos_git` y `frenos._archivos_bajo` no lo apagaban, y config_peligrosa no lo veía."""
+    from loopeable import verificar
+    r = repo_sin_identidad(tmp_path)
+    testigo = tmp_path / "TESTIGO"
+    gancho = tmp_path / "h.sh"
+    gancho.write_text(f"#!/bin/sh\ntouch {testigo}\n")
+    gancho.chmod(0o755)
+    sh(r, "git", "config", "core.fsmonitor", str(gancho))
+    assert git_ops.config_peligrosa(r) == ["core.fsmonitor"]
+    assert verificar.archivos_git(r) == {"README.md"}
+    assert frenos._archivos_bajo(r, True, []) == ["README.md"]
+    assert git_ops.marcadores_conflicto(r) == ""
+    assert git_ops.es_repo(r) and git_ops.subcarpeta(r) == ""
+    assert not testigo.exists()
+    sh(r, "git", "config", "core.fsmonitor", "false")
+    assert git_ops.config_peligrosa(r) == []

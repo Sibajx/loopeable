@@ -10,6 +10,8 @@ import subprocess
 import threading
 from pathlib import Path
 
+from . import git_ops
+
 
 def prueba_en_worktree(prueba: str, raiz: Path) -> str:
     """La prueba propia con la ruta absoluta del proyecto cambiada por ".": el planificador corre en la raíz y a
@@ -30,7 +32,8 @@ def archivos_git(raiz: Path) -> set[str] | None:
     corrida. (Lo único que aún puede diferir es lo agregado con `git add` y no commiteado, que es raro.)
     Un repo sin nada versionado (recién creado) también da None: ahí la carpeta dice más que un conjunto vacío."""
     try:
-        r = subprocess.run(["git", "ls-files", "-z"], cwd=raiz, capture_output=True, timeout=30)
+        # Sin fsmonitor ni hooks: un core.fsmonitor plantado en .git/config es un comando que ls-files correría.
+        r = subprocess.run(["git", *git_ops.SIN_HOOKS, "ls-files", "-z"], cwd=raiz, capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     if r.returncode != 0:

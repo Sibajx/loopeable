@@ -189,7 +189,7 @@ commits and without your global or system config
 `[entrega] pr` push does use your config (credentials, SSH). Before every add, commit, merge or checkout it checks the
 repo's local config (`.git/config` and `config.worktree`): if it has a key that would run a command
 (`filter.*.clean|smudge|process`, `diff.*.textconv|command`, `merge.*.driver`, `core.sshCommand|editor|pager|askPass`,
-`credential.helper` with `!`, `gpg.ssh.defaultKeyCommand`, `protocol.ext.allow`, a remote URL or `insteadOf` with
+`credential.helper` with `!`, `gpg.ssh.defaultKeyCommand`, `core.fsmonitor` with a path, `protocol.ext.allow`, a remote URL or `insteadOf` with
 `ext::`, `include.path`, `includeIf`, `alias.*`…), it won't start, or it stops the run, with the
 list and how to remove them. Your own alias or editor in the local config stops it too: move it to your global config.
 From Bash, a path outside the project (absolute, with `~`, `$HOME`, `$XDG_CONFIG_HOME` or `..`, also glued to an

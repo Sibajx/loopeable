@@ -36,6 +36,8 @@ PELIGROSAS = re.compile(
     r"|remote\..+\.(uploadpack|receivepack))$")
 # Las que solo son peligrosas con cierto valor: habilitar el transporte ext:: (cualquier valor salvo never) o una URL
 # de remoto (o un insteadOf, cuya subsección es la URL nueva) que lo usa.
+# core.fsmonitor con una ruta (no un booleano) es un hook que git corre en status, add, diff, grep y ls-files.
+BOOLEANOS = {"", "true", "yes", "on", "1", "false", "no", "off", "0"}
 PROTOCOLO_EXT = re.compile(r"^protocol\.(ext\.)?allow$")
 URL_EXT = re.compile(r"^remote\..+\.(url|pushurl)$")
 INSTEADOF_EXT = re.compile(r"^url\.ext::.*\.(insteadof|pushinsteadof)$", re.I)
@@ -86,6 +88,7 @@ def _leer_config(cwd: Path, alcance: str) -> list[tuple[str, str]]:
 def _peligrosa(clave: str, valor: str) -> bool:
     v = valor.strip()
     return bool(PELIGROSAS.match(clave) or (CREDENCIAL.match(clave) and v[:1] in ("!", "/"))
+                or (clave == "core.fsmonitor" and v.lower() not in BOOLEANOS)
                 or (PROTOCOLO_EXT.match(clave) and v.lower() != "never")
                 or (URL_EXT.match(clave) and v.lower().startswith("ext::")) or INSTEADOF_EXT.match(clave))
 
@@ -130,14 +133,14 @@ def git(cwd: Path, *args, check: bool = True, env: dict | None = None, config_gl
 
 
 def es_repo(raiz: Path) -> bool:
-    return subprocess.run(["git", "-C", str(raiz), *heredadas(), "rev-parse", "--git-dir"], capture_output=True,
+    return subprocess.run(["git", "-C", str(raiz), *SIN_HOOKS, *heredadas(), "rev-parse", "--git-dir"], capture_output=True,
                           env=entorno()).returncode == 0
 
 
 def subcarpeta(raiz: Path) -> str:
     """Ruta de raiz dentro de su repo ("" si es la raíz). Un worktree es del repo entero, así que el agente y las
     pruebas correrían en su raíz y no en la subcarpeta: loopeable no lo soporta."""
-    r = subprocess.run(["git", "-C", str(raiz), *heredadas(), "rev-parse", "--show-prefix"], capture_output=True,
+    r = subprocess.run(["git", "-C", str(raiz), *SIN_HOOKS, *heredadas(), "rev-parse", "--show-prefix"], capture_output=True,
                        text=True, env=entorno())
     return r.stdout.strip().rstrip("/") if r.returncode == 0 else ""
 
@@ -313,6 +316,13 @@ def traer_base(wt: Path, base: str) -> list[str]:
     if r.returncode == 0:
         return []
     return git(wt, "diff", "--name-only", "--diff-filter=U").splitlines() or ["(merge falló)"]
+
+
+def marcadores_conflicto(wt: Path) -> str:
+    """Líneas versionadas con marcadores de conflicto (`<<<<<<<`, `>>>>>>>`) que dejó el integrador. Sin
+    exigir_config_segura (grep no corre filtros ni drivers), pero sí sin fsmonitor ni hooks (SIN_HOOKS)."""
+    return subprocess.run(["git", "-C", str(wt), *SIN_HOOKS, *heredadas(), "grep", "-nE", "^(<<<<<<<|>>>>>>>)( |$)"],
+                          capture_output=True, text=True, env=entorno()).stdout
 
 
 PROTEGIDAS = ("main", "master")

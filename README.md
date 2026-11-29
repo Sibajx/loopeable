@@ -281,7 +281,7 @@ y Git LFS con sus valores de siempre, y la identidad de sus commits va en la lí
 pr` sí usa tu config (credenciales, SSH). Antes de cada add, commit, merge o checkout revisa la config local del repo
 (`.git/config` y `config.worktree`): si trae una clave que haría correr un comando (`filter.*.clean|smudge|process`,
 `diff.*.textconv|command`, `merge.*.driver`, `core.sshCommand|editor|pager|askPass`, `credential.helper` con `!`,
-`gpg.ssh.defaultKeyCommand`, `protocol.ext.allow`, una URL de remoto o un `insteadOf` con `ext::`, `include.path`,
+`gpg.ssh.defaultKeyCommand`, `core.fsmonitor` con una ruta, `protocol.ext.allow`, una URL de remoto o un `insteadOf` con `ext::`, `include.path`,
 `includeIf`, `alias.*`…), no arranca o frena la corrida con la lista y cómo borrarlas. Un alias o un
 editor tuyo en la config local también lo frena: muévelo a tu config global.
 Desde Bash, una ruta fuera del proyecto (absoluta, con `~`, `$HOME`, `$XDG_CONFIG_HOME` o `..`, también pegada a una
