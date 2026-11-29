@@ -115,3 +115,43 @@ cambié o decidí, para revisarla en la mañana.
 - Cierre-1 Plantilla de `iniciar` con todas las llaves: `[control]` (E06) remitía a `telegram_token_env`/`telegram_chat` de `[avisos]`, que la plantilla no mostraba; también faltaban `timeout_pruebas` y `turnos_por_sesion`. Los agregué con sus valores por defecto (sin cambiar lo que carga) y una prueba exige que cada llave de DEFECTO aparezca en la plantilla, para que el próximo trabajo que agregue una no la deje sin documentar.
 - Cierre-2 README al día con la v1.0: README.en.md no nombraba los perfiles (E13 agregó `node`, `rust`, `go`) ni el hook Stop (E14), y «Lo que sigue» del README.md no contaba el estimado (E10), los puntos de control (E11) ni los perfiles. Agregué un párrafo corto en inglés que remite al ejemplo de settings.json del README en español (en vez de duplicarlo) y reescribí «Lo que sigue» con lo que falta de verdad (banco con Claude real, `--grupo` con `--cada`). Prueba: los dos README nombran cada perfil de `src/loopeable/perfiles/` y `stop_hook.py`.
 - Cierre-3 La entrevista de `/loopeable` ofrece lo nuevo: el paso «Trabajo» solo hablaba de bandeja y archivos del repo, sin las fuentes `"github"` (E04) y `"notion"` (E05) ni las recetas (E07), y «Avisos» no mencionaba `[control]` (E06). Lo agregué en una línea cada uno, con la advertencia de un bot por proyecto. Prueba: SKILL.md nombra `"github"`, `"notion"`, `[control]` y `loopeable receta`.
+- Cierre-4 PENDIENTES ordenado: la casilla v1.0 pasa a [x] (E09–E14 hechos), la T01 de /tmp/prueba-loop-2 a [x] «ya no aplica», y una sección §5 nueva junta lo que sigue abierto (pruebas contra servicios reales y decisiones por revisar) para no tener que leer las notas de cada casilla [x].
+
+## Lo que queda abierto
+
+Estado al cierre: suite completa en verde (336 pasan, 1 se salta). Nada se mezcló a `main` ni se subió.
+
+**No probado contra el servicio real** (todo pasa con la IA falsa o con `gh`/HTTP simulados; aquí no había
+credenciales ni cuentas para probarlo de verdad):
+- Corrida completa dentro de Docker: necesita tu `claude setup-token`. La imagen construye y el firewall (IPv4 e IPv6)
+  se probó solo. Tampoco `[entrega] pr` dentro del contenedor (D05).
+- R06: frenar por límite del plan, 429, 5xx o credencial vencida, con el CLI real.
+- E04 issues de GitHub, E05 Notion, E06 `[control]` por PR y Telegram, E03 Cloudflare Tunnel + Access: ninguno se
+  probó contra el servicio real.
+- E08 `--cada` y el timer nocturno, E09 banco con `--real` (no hay comparación de modelos todavía), E14 hook Stop
+  en una sesión real de Claude Code, D10 Windows/WSL2.
+
+**NO HECHO** esta noche:
+- La revisión independiente de `src/loopeable/` (PENDIENTES §1) sigue sin hacerse en una sesión aparte; las revisiones
+  de la noche fueron por arreglo, no del conjunto.
+- PENDIENTES §4 (security-suite): copiar el toml a la suite, planear su bandeja y decidir si la puerta de seguridad
+  la usa en todos los proyectos. Necesita tu clon y tu decisión.
+- `--grupo`/varios `-C` combinados con `--cada` (hoy corta con un mensaje).
+- Quedan dos imports sin usar en pruebas (`tests/test_orquestador.py:222`, `tests/test_verificar.py:214`, ruff F401):
+  no rompen nada y no los toqué para no mezclar limpieza con el cierre.
+
+**DECISIONES TOMADAS que conviene revisar** (las que más cambian el uso; el resto está en cada viñeta de «Cambios»):
+- R06: cualquier 5xx frena la corrida entera, no solo 429/529.
+- R21: un proyecto en subcarpeta de un repo (monorepo) no arranca; soportarlo es un cambio grande.
+- D02: el reintento automático tras un choque al integrar vale una vez en toda la vida de la tarea.
+- R18: una prueba propia que los frenos bloquean deja la tarea en DECISIÓN; hay que volver a planearla si relajas `[rutas]`.
+- C01: el mínimo por sesión sube a 0.5 USD y `fraccion_util_sesion` = 0.5 sobre min(`usd_por_sesion`, `usd`).
+- C02: la puerta de seguridad usa siempre `[modelos] revisor`, aunque el diff sea chico.
+- E04: solo entran issues de OWNER/MEMBER/COLLABORATOR; un miembro con membresía privada puede quedar fuera.
+- E06: con `[control]` encendido, `correr` espera órdenes hasta `espera_horas` (2 h) en vez de cortar; un bot de
+  Telegram por proyecto.
+- E08: `usd` es del proyecto entero entre vueltas de `--cada`, no por vuelta.
+- E09: el banco sale con código 2 (no 1) cuando una tarea no pudo correr.
+- E12: varios proyectos corren en serie, no en paralelo.
+- Cierre: la plantilla de `iniciar` ahora trae `timeout_pruebas`, `turnos_por_sesion` y las llaves de Telegram sin
+  comentar, con sus valores por defecto (no cambia lo que carga).

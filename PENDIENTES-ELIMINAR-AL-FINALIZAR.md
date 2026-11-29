@@ -114,7 +114,8 @@ Costos: planificador 0.27 · implementador 0.14–0.15 · revisor chico 0.12 · 
 - [x] Sin confirmar todavía: que el hook aplique a los subagentes (el revisor completo se cortó antes de verlo) y
       que `total_cost_usd` incluya a los subagentes (0.334 > 0.25 lo sugiere).
       → 29-nov: confirmados los dos (ver §1 y §1e).
-- [ ] T01 quedó PENDIENTE: `loopeable correr` en /tmp/prueba-loop-2 con más saldo la retoma.
+- [x] T01 quedó PENDIENTE: `loopeable correr` en /tmp/prueba-loop-2 con más saldo la retoma.
+      → 29-nov: ya no aplica (la limpieza de /tmp borró la carpeta).
 
 ## 1e. loopeable sobre sí mismo 2026-11-28 (clon en /tmp/loopeable-auto: 4/4 tareas, 2.26/3 USD)
 
@@ -279,7 +280,7 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       >     Falta el modo "cada X tiempo" y el modo noche.
       > [x] E08 (29-nov): `loopeable correr --cada 2h` (`--vueltas N`; para con PARAR o sin presupuesto) y
       >     `despliegue/loopeable-noche@.timer` (23:00, lanza `loopeable@<proyecto>`). Sin probar con Claude real.
-- [ ] v1.0 — Banco de pruebas con tareas de resultado conocido (como el fixture de 28 fallas de security-suite)
+- [x] v1.0 — Banco de pruebas con tareas de resultado conocido (como el fixture de 28 fallas de security-suite)
       para medir que nunca dé por HECHA una tarea que no pasó y para comparar modelos. Más perfiles. Estimado de
       costo del plan antes de aprobar. Puntos de control (tag por tarea). Varios repos en una corrida. Motor
       "interno" con Stop hook para loops cortos dentro de la sesión.
@@ -306,3 +307,27 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       (`[puertas] seguridad = "<ruta a la suite>"`). Probarla primero en un repo chico: es la sesión más cara.
 - [ ] La carpeta `maidros/` que armé antes dentro de tu clon de security-suite quedó obsoleta (Maidros es otro
       proyecto): no la subas.
+
+## 5. Abierto tras la noche del 29-nov (rama `noche-29nov`)
+
+Hecho en código y probado con la IA falsa; falta comprobarlo contra el servicio real:
+
+- [ ] Corrida completa dentro de Docker con `claude setup-token` (la imagen construye y el firewall se probó solo).
+- [ ] `[entrega] pr` dentro de Docker con `GH_TOKEN` por el descriptor y origin SSH subido por HTTPS (D05).
+- [ ] Límite de uso / 429 / 5xx / 401-403 con el CLI real (R06, ver §1).
+- [ ] Issues de GitHub como fuente contra un repo real, incluido el filtro `author_association` (E04).
+- [ ] Base de Notion como fuente contra Notion real (E05).
+- [ ] `[control]` desde el celular contra GitHub y Telegram reales (E06).
+- [ ] `correr --cada` y el timer `loopeable-noche@` con Claude real (E08).
+- [ ] Banco de pruebas con `--real` para comparar modelos (E09).
+- [ ] Tablero detrás de Cloudflare Tunnel + Access real (E03).
+- [ ] Hook Stop en una sesión real de Claude Code (E14, experimental).
+- [ ] Windows con WSL2 (D10).
+
+Por decidir (las DECISIONES TOMADAS de la noche que más cambian el uso; detalle en el informe):
+
+- [ ] Cualquier 5xx frena la corrida entera (R06), o solo 429/529.
+- [ ] Monorepos (`-C repo/sub`): hoy no arranca (R21); soportarlo toca frenos y worktrees.
+- [ ] El reintento sobre la base nueva tras un choque vale una vez en la vida de la tarea (D02).
+- [ ] `--grupo` en serie y sin `--cada` (E12).
+- [ ] La puerta de seguridad siempre con `[modelos] revisor`, aunque el diff sea chico (C02).
