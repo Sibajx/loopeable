@@ -315,9 +315,10 @@ Hecho en código y probado con la IA falsa; falta comprobarlo contra el servicio
 - [ ] Corrida completa dentro de Docker con `claude setup-token` (la imagen construye y el firewall se probó solo).
 - [ ] `[entrega] pr` dentro de Docker con `GH_TOKEN` por el descriptor y origin SSH subido por HTTPS (D05).
 - [ ] Límite de uso / 429 / 5xx / 401-403 con el CLI real (R06, ver §1).
-- [ ] Issues de GitHub como fuente contra un repo real, incluido el filtro `author_association` (E04).
+- [ ] Issues de GitHub como fuente contra un repo real, incluido el filtro `author_association` y el permiso de
+  escritura por `collaborators/<login>/permission` (E04, Q11b).
 - [ ] Base de Notion como fuente contra Notion real (E05).
-- [ ] `[control]` desde el celular contra GitHub y Telegram reales (E06).
+- [ ] `[control]` desde el celular contra GitHub y Telegram reales (E06), con un grupo y `telegram_usuarios` (Q09).
 - [ ] `correr --cada` y el timer `loopeable-noche@` con Claude real (E08).
 - [ ] Banco de pruebas con `--real` para comparar modelos (E09).
 - [ ] Tablero detrás de Cloudflare Tunnel + Access real (E03).
@@ -328,6 +329,18 @@ Por decidir (las DECISIONES TOMADAS de la noche que más cambian el uso; detalle
 
 - [ ] Cualquier 5xx frena la corrida entera (R06), o solo 429/529.
 - [ ] Monorepos (`-C repo/sub`): hoy no arranca (R21); soportarlo toca frenos y worktrees.
-- [ ] El reintento sobre la base nueva tras un choque vale una vez en la vida de la tarea (D02).
+- [ ] El reintento sobre la base nueva tras un choque vale una vez por tarea y otra tras cada `reintentar` o
+  `responder` (D02, Q12a).
 - [ ] `--grupo` en serie y sin `--cada` (E12).
 - [ ] La puerta de seguridad siempre con `[modelos] revisor`, aunque el diff sea chico (C02).
+
+Decisiones pendientes de la segunda tanda (revisión de código y seguridad, opciones en el informe):
+
+- [ ] Q07, exfiltración desde Docker: DNS abierto al resolvedor, `api.anthropic.com` multi-inquilino y la credencial
+  en el entorno de los agentes; `github.com` siempre abierto. Opciones: dnsmasq con lista (A), proxy local de la API
+  (B), documentarlo (C), GitHub solo si el toml lo usa (D). Recomendación: A, luego B o D según el proyecto.
+- [ ] Q08, carrera con la config de git: con tareas en paralelo un agente puede plantar config entre la revisión y
+  el git de loopeable; hoy se detecta después y frena. Opciones: `.git` de solo lectura a nivel del sistema (A),
+  pausar sesiones durante el git de loopeable (B), documentarlo (C). Recomendación: A en Docker y C en el host.
+- [ ] Revisión independiente del conjunto de `src/loopeable/` (§1): las de la noche fueron por arreglo.
+- [ ] Dos imports sin usar en pruebas (`tests/test_orquestador.py:222`, `tests/test_verificar.py:214`, ruff F401).

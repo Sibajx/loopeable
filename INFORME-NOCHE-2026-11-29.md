@@ -222,7 +222,7 @@ cambié o decidí, para revisarla en la mañana.
 
 ## Lo que queda abierto
 
-Estado al cierre: suite completa en verde (336 pasan, 1 se salta). Nada se mezcló a `main` ni se subió.
+Estado al cierre: suite completa en verde (422 pasan, 1 se salta; eran 336 antes de la segunda tanda). Nada se mezcló a `main` ni se subió.
 
 **No probado contra el servicio real** (todo pasa con la IA falsa o con `gh`/HTTP simulados; aquí no había
 credenciales ni cuentas para probarlo de verdad):
@@ -250,7 +250,8 @@ credenciales ni cuentas para probarlo de verdad):
 - R18: una prueba propia que los frenos bloquean deja la tarea en DECISIÓN; hay que volver a planearla si relajas `[rutas]`.
 - C01: el mínimo por sesión sube a 0.5 USD y `fraccion_util_sesion` = 0.5 sobre min(`usd_por_sesion`, `usd`).
 - C02: la puerta de seguridad usa siempre `[modelos] revisor`, aunque el diff sea chico.
-- E04: solo entran issues de OWNER/MEMBER/COLLABORATOR; un miembro con membresía privada puede quedar fuera.
+- E04: solo entran issues de OWNER/MEMBER/COLLABORATOR; un miembro con membresía privada puede quedar fuera. Desde
+  Q11b además hace falta permiso de escritura real en el repo (API `collaborators/<login>/permission`).
 - E06: con `[control]` encendido, `correr` espera órdenes hasta `espera_horas` (2 h) en vez de cortar; un bot de
   Telegram por proyecto.
 - E08: `usd` es del proyecto entero entre vueltas de `--cada`, no por vuelta.
@@ -291,3 +292,25 @@ credencial del CLI está en el entorno de los agentes. Cerrarlo agrega piezas a 
   `LOOPEABLE_DOMINIOS_EXTRA`. Costo: rompe sin aviso las instalaciones `git+https` de proyectos que hoy funcionan.
 Recomendación: A primero (barato y cierra el canal más fácil); B si vas a correr de noche proyectos con secretos
 valiosos montados; D si tus proyectos no bajan dependencias de GitHub.
+
+### Revisión de código y seguridad (segunda tanda)
+
+Puntos Q01-Q14 de la revisión de código y la auditoría de seguridad; tras «rev.» van los commits de su revisión independiente (Q02 y Q12 no necesitaron). Las dos DECISIONES PENDIENTES (Q07 y Q08) están arriba con sus opciones.
+
+| id | estado | commits |
+|---|---|---|
+| Q01 | HECHO | 3fd662c · rev. 90d9ed7 |
+| Q02 | HECHO | 2004635, a38480c |
+| Q03 | HECHO | 6f0b917, 11b9c26 · rev. b07d4bf, 542579a |
+| Q04 | HECHO | 1891378, 7dfdd84, 9cdb468 · rev. 9ffd478, d9369d9, 4eb1068, c478711 |
+| Q05 | HECHO (parcial: ofuscación barata; el resto lo cubre Docker) | 733c7ff · rev. 3d411c3 |
+| Q06 | HECHO | d9ffe72, 59702a1, c5c24d9 · rev. 79a7bd6 |
+| Q07 | DECISIÓN PENDIENTE (exfiltración desde Docker); la revisión quedó HECHA | b042977, ce032b7 · rev. 29fd498, 4baea5c |
+| Q08 | HECHO; la revisión deja DECISIÓN PENDIENTE (carrera con la config de git) | 22edfe6 · rev. 573375f, 411c9a9, ffba434, c180035 |
+| Q09 | HECHO | a4c6c1c, d7b32d6, 9d599fd · rev. 9ebde6e |
+| Q10 | HECHO | 325ca0a · rev. 46bb45d |
+| Q11 | HECHO | f515f6c, 34e0f23 · rev. 5929178, 1be3a10, eab77a4 |
+| Q12 | HECHO | 319f215, b6967b7, 60ae4bd |
+| Q13 | HECHO | 983248a, 0f3fd42, 54350fa, 7a37faf · rev. b85a4d2 |
+| Q14 | HECHO | 6c73c4e · rev. 0ee4d67 |
+| Cierre | HECHO | 1f8512b (README: dominios del firewall y hooks en una corrida) |
