@@ -373,3 +373,25 @@ def test_alcance_del_hook_documentado_en_readme():
     for readme, titulo in [("README.md", "## Seguridad"), ("README.en.md", "## Security")]:
         texto = (raiz / readme).read_text(encoding="utf-8")
         assert titulo in texto and "LOOPEABLE_FIREWALL=1" in texto and "subagent" in texto, readme
+
+
+def test_readme_seguridad_dice_el_alcance_real():
+    """«Seguridad» no promete más de lo que hay: de `.github/` solo los workflows son de solo lectura, y por
+    defecto (un toml los puede soltar); el firewall deja pasar dominios que reciben datos de cualquiera."""
+    assert ".github/workflows/**" in DEFECTO["rutas"]["solo_lectura"]
+    assert not any(r.startswith(".github") for r in frenos.SIEMPRE_SOLO_LECTURA)
+    assert not negar("Write", {"file_path": "/proy/.github/dependabot.yml"})
+    assert not negar("Write", {"file_path": "/proy/.github/workflows/ci.yml"}, rutas={"solo_lectura": []})
+    raiz = Path(__file__).resolve().parent.parent
+    firewall = (raiz / "docker" / "firewall.sh").read_text(encoding="utf-8")
+    lista = firewall.split("DOMINIOS=(", 1)[1].split(")", 1)[0].split()
+    salidas = [d for d in ["sentry.io", "statsig.anthropic.com", "claude.ai", "raw.githubusercontent.com",
+                           "objects.githubusercontent.com"] if d in lista]
+    assert "sentry.io" in salidas
+    for readme, inicio, fin in [("README.md", "## Seguridad", "**Corre los agentes"),
+                                ("README.en.md", "## Security", "Tests:")]:
+        seccion = (raiz / readme).read_text(encoding="utf-8").split(inicio, 1)[1].split(fin, 1)[0]
+        assert "`.github/`" not in seccion.replace("el resto de `.github/`", "").replace("the rest of `.github/`", ""), readme
+        assert "`.github/workflows/`" in seccion and "dependabot.yml" in seccion, readme
+        for d in salidas + ["LOOPEABLE_DOMINIOS_EXTRA"]:
+            assert d in seccion, (readme, d)

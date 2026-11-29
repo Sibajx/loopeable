@@ -239,6 +239,7 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [x] `frenos.py` filtra comandos con regex: atrapa los errores honestos de un agente, no a uno que intente
       esconderse (p. ej. un script que arma `git push` en otro lenguaje). Docker es la caja real; documentarlo.
       > D07: sección «Seguridad» en README.md y README.en.md (qué protege, qué no, Docker con firewall).
+      > D07 (revisión): de `.github/` solo `workflows/`, y por defecto; el firewall no evita fugas (sentry.io, extras).
       > R08: cubre las rutas del principal nombradas desde un worktree, absolutas en cualquier parte del texto;
       > no una relativa (`../`) dentro de una cadena o un script, ni escribir fuera del repo.
       > R10: Grep en carpetas, `grep -r` y `rg` no leen archivos prohibidos de debajo; los comodines sin comillas se

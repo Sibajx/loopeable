@@ -130,8 +130,11 @@ real run on 29 Nov, when an implementer's tester subagent had `git status` and `
 itself fails, the action is denied.
 
 **What it covers:** honest mistakes by an agent working in good faith — a habitual `git push`, `cat .env` to "check
-the config", editing `loopeable.toml`, `.github/` or `CLAUDE.md`, reading outside the project, `npm publish`,
-`wrangler deploy`. That's what agents actually do, and they get denied with the reason.
+the config", editing `loopeable.toml`, `CLAUDE.md`, `.claude/` or `.github/workflows/`, reading outside the project,
+`npm publish`, `wrangler deploy`. That's what agents actually do, and they get denied with the reason.
+`loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json` and `.git/` are always read-only; `.github/workflows/` only by
+default (your own `[rutas] solo_lectura` replaces it), and the rest of `.github/` (`dependabot.yml`, `CODEOWNERS`…)
+can be edited.
 
 **What it doesn't:** an agent trying to hide (say, after a prompt injection in something it read). The hook matches
 each call's text with regular expressions, not what happens afterwards:
@@ -142,10 +145,18 @@ each call's text with regular expressions, not what happens afterwards:
 
 **When to use Docker:** whenever something valuable is nearby (`~/.ssh` keys, other repos, `.env` files with
 production credentials) or you'll run unattended overnight. Docker is the real box: the container only sees the
-mounted project, runs unprivileged and, with `LOOPEABLE_FIREWALL=1` (set by `compose.yml`), only reaches Anthropic,
-GitHub, PyPI and npm. Still, the mounted project can be modified (review the branch before merging) and the Claude
-credential is in the container's environment because the CLI needs it (use one from `claude setup-token`, which you
-can revoke). The hook stays active inside Docker; the two layers add up.
+mounted project, runs unprivileged and, with `LOOPEABLE_FIREWALL=1` (set by `compose.yml`), only reaches a list of
+domains (`docker/firewall.sh`). It still has three gaps:
+- the mounted project can be modified (review the branch before merging);
+- the Claude credential is in the container's environment because the CLI needs it (use one from
+  `claude setup-token`, which you can revoke);
+- the firewall limits where traffic goes, not what is sent. Besides Anthropic, GitHub, PyPI and npm it allows the
+  CLI's telemetry domains (`sentry.io`, `statsig.anthropic.com`), `claude.ai`, `raw.githubusercontent.com` and
+  `objects.githubusercontent.com`, whatever is in `LOOPEABLE_DOMINIOS_EXTRA` and the configured notification
+  domains. `sentry.io` accepts events for any DSN, which anyone can create for free: a prompt-injected agent could
+  send the mounted code or its environment's credential there. Docker limits the damage; it doesn't prevent a leak.
+
+The hook stays active inside Docker; the two layers add up.
 
 Tests: `uv run --extra dev pytest` exercises the whole orchestrator with a fake AI — no cost.
 Benchmark: `bench/tareas/` holds tasks with a known outcome and hidden acceptance tests; `python -m loopeable.bench`

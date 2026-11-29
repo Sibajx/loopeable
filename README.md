@@ -220,8 +220,11 @@ subagentes (herramienta `Task`): confirmado en real el 29-nov, un subagente prob
 `git status` y `cat .env` negados. Si el hook falla, niega la acción.
 
 **Qué protege:** los errores honestos de un agente que trabaja de buena fe. Un `git push` por costumbre, un
-`cat .env` para "revisar la config", editar `loopeable.toml`, `.github/` o `CLAUDE.md`, leer fuera del proyecto,
-un `npm publish` o un `wrangler deploy`. Eso es lo que un agente hace de verdad, y se le niega con el motivo.
+`cat .env` para "revisar la config", editar `loopeable.toml`, `CLAUDE.md`, `.claude/` o `.github/workflows/`, leer
+fuera del proyecto, un `npm publish` o un `wrangler deploy`. Eso es lo que un agente hace de verdad, y se le niega con
+el motivo. `loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json` y `.git/` son de solo lectura siempre;
+`.github/workflows/` solo por defecto (un `[rutas] solo_lectura` propio lo reemplaza) y el resto de `.github/`
+(`dependabot.yml`, `CODEOWNERS`…) se puede editar.
 
 **Qué no protege:** a un agente que intente esconderse (por una inyección de prompt en algo que leyó, por ejemplo).
 El hook mira el texto de cada llamada con expresiones regulares, no lo que pasa después:
@@ -232,17 +235,25 @@ El hook mira el texto de cada llamada con expresiones regulares, no lo que pasa 
 
 **Cuándo usar Docker:** siempre que el proyecto tenga algo valioso cerca (llaves en `~/.ssh`, otros repos, `.env`
 con credenciales de producción) o vayas a correr de noche sin mirar. Docker es la caja real: el contenedor solo ve
-el proyecto montado, corre sin privilegios y, con `LOOPEABLE_FIREWALL=1` (lo pone `compose.yml`), solo sale a
-Anthropic, GitHub, PyPI y npm. Aun así: el proyecto montado se puede modificar (revisa la rama antes de mezclar) y
-la credencial de Claude está en el entorno del contenedor porque el CLI la necesita (usa una de
-`claude setup-token`, que puedes revocar). El hook sigue activo dentro de Docker; las dos capas se suman.
+el proyecto montado, corre sin privilegios y, con `LOOPEABLE_FIREWALL=1` (lo pone `compose.yml`), solo sale a una
+lista de dominios (`docker/firewall.sh`). Aun así tiene tres huecos:
+- el proyecto montado se puede modificar (revisa la rama antes de mezclar);
+- la credencial de Claude está en el entorno del contenedor porque el CLI la necesita (usa una de
+  `claude setup-token`, que puedes revocar);
+- el firewall limita a dónde se sale, no qué se manda. Además de Anthropic, GitHub, PyPI y npm deja pasar los
+  dominios de telemetría del CLI (`sentry.io`, `statsig.anthropic.com`), `claude.ai`, `raw.githubusercontent.com` y
+  `objects.githubusercontent.com`, los de `LOOPEABLE_DOMINIOS_EXTRA` y los de los avisos configurados. `sentry.io`
+  acepta eventos de cualquier DSN, que cualquiera crea gratis: un agente con una inyección de prompt podría mandar
+  ahí el código montado o la credencial de su entorno. Docker reduce el daño, no evita una fuga.
+
+El hook sigue activo dentro de Docker; las dos capas se suman.
 
 **Corre los agentes dentro de Docker** si el proyecto tiene algo valioso cerca: los agentes tienen Bash.
 `docker/` trae una imagen que solo ve el proyecto montado, corre sin privilegios y, con el firewall, solo sale a
-Anthropic, GitHub, PyPI y npm por IPv4 (IPv6 queda cerrado). Si al arrancar api.anthropic.com no responde, el
-contenedor sale con error en vez de correr sin salida a la API. Cada 45 minutos (`LOOPEABLE_FIREWALL_REFRESCO`,
-0 lo apaga) vuelve a resolver los mismos dominios y solo agrega las IP nuevas, para que una corrida larga no pierda
-un dominio que rota de IP; dominios propios en `LOOPEABLE_DOMINIOS_EXTRA`:
+Anthropic, GitHub, PyPI, npm y la telemetría del CLI (ver arriba) por IPv4 (IPv6 queda cerrado). Si al arrancar
+api.anthropic.com no responde, el contenedor sale con error en vez de correr sin salida a la API. Cada 45 minutos
+(`LOOPEABLE_FIREWALL_REFRESCO`, 0 lo apaga) vuelve a resolver los mismos dominios y solo agrega las IP nuevas, para
+que una corrida larga no pierda un dominio que rota de IP; dominios propios en `LOOPEABLE_DOMINIOS_EXTRA`:
 ```bash
 PROYECTO=$PWD docker compose -f ~/loopeable/docker/compose.yml run --rm loopeable correr
 ```
