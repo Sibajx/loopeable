@@ -12,6 +12,7 @@
     "pyproyecto"                  escribe calc.py y tests/test_calc.py (pasa con pytest) → LISTO
     "pytest-rojo"                 escribe tests/test_rojo.py con una prueba que falla → LISTO
     "grande"                      escribe grande.txt de 100 líneas → LISTO (diff grande para el revisor)
+    "binario"                     escribe datos.bin (8 bytes, binario para git) → LISTO (diff de 0 líneas)
     "revisor-caro"                escribe revisor-caro.txt → LISTO; su revisión cuesta 0.60 y, si no cabe, el CLI sale
                                   con ProcessError y el motivo solo en stderr (como en la corrida real del 27-nov)
     "sin-saldo"                   la sesión siempre topa su presupuesto (error "Reached maximum budget")
@@ -82,6 +83,9 @@ def responder(rol, prompt, cwd, esquema, sesion=None):
             return {"datos": {"estado": "LISTO"}, "costo": 0.02}
         if titulo == "grande":
             (cwd / "grande.txt").write_text("".join(f"línea {i}\n" for i in range(100)))
+            return {"datos": {"estado": "LISTO"}, "costo": 0.02}
+        if titulo == "binario":
+            (cwd / "datos.bin").write_bytes(b"\x00\x01\x02\xff\x00\x10\x20\x30")
             return {"datos": {"estado": "LISTO"}, "costo": 0.02}
         if titulo == "revisor-caro":
             (cwd / "revisor-caro.txt").write_text("caro\n")

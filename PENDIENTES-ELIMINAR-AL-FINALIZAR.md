@@ -65,7 +65,8 @@ tope de presupuesto, reanudar. Bugs que salieron (el prompt completo para arregl
         las pruebas lo quitan con monkeypatch.
   - [ ] Si `[hecho] pruebas` tiene comandos explícitos, no se vuelven a detectar (el usuario manda).
   - [ ] La puerta de seguridad sigue usando el modelo `[modelos] revisor` sin importar el tamaño del diff.
-  - [ ] Un archivo binario cuenta como archivo pero 0 líneas para el umbral de diff chico.
+  - [x] Un archivo binario cuenta como archivo pero 0 líneas para el umbral de diff chico.
+        → C02: un binario fuera de `diff_chico_ignorar` manda siempre a revisión completa (el diff no lo muestra).
   - [ ] Repetir la corrida real (/tmp/prueba-loop desde cero, tope 2 USD) para confirmar los 8 arreglos con Claude.
 - [x] Entrevista pregunta con qué se paga: `[cuenta] modo = "plan" | "api"` (key en archivo aparte, chmod 600).
 - [x] Entrevista pregunta el tipo de plan (`[cuenta] plan`): Free se niega con modo plan; avisos y sugerencias por plan.

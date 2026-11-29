@@ -129,18 +129,19 @@ def _ignorado(ruta: str, patrones: list[str]) -> bool:
     return any(fnmatch.fnmatch(ruta, p) and ("/" in p or "/" not in ruta) for p in patrones)
 
 
-def tamano_diff(wt: Path, base: str, ignorar: list[str] | None = None) -> tuple[int, int]:
-    """(líneas agregadas + quitadas, archivos) del cambio contra base, sin contar las rutas de `ignorar` (docs).
-    Los binarios cuentan como archivo."""
+def tamano_diff(wt: Path, base: str, ignorar: list[str] | None = None) -> tuple[int, int, int]:
+    """(líneas agregadas + quitadas, archivos, binarios) del cambio contra base, sin contar las rutas de `ignorar`
+    (docs). Un binario cuenta como archivo y aparte: git no da sus líneas y el diff no lo muestra."""
     git(wt, "add", "-A")
-    lineas = archivos = 0
+    lineas = archivos = binarios = 0
     for fila in git(wt, "diff", "--cached", "--numstat", base).splitlines():
         mas, menos, ruta = fila.split("\t", 2)
         if _ignorado(ruta, ignorar or []):
             continue
         archivos += 1
+        binarios += mas == "-"
         lineas += (int(mas) if mas.isdigit() else 0) + (int(menos) if menos.isdigit() else 0)
-    return lineas, archivos
+    return lineas, archivos, binarios
 
 
 def hay_cambios(wt: Path) -> bool:

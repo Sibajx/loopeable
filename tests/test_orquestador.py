@@ -390,8 +390,8 @@ def test_tamano_diff_no_cuenta_docs_de_la_raiz(tmp_path):
     (r / "src" / "prompt.md").write_text("p\n" * 5)                     # un prompt en src/ sí cuenta
     (r / "a.py").write_text("x = 1\n")
     ignorar = config.DEFECTO["limites"]["diff_chico_ignorar"]
-    assert git_ops.tamano_diff(r, base, ignorar) == (6, 2)
-    assert git_ops.tamano_diff(r, base) == (66, 5)
+    assert git_ops.tamano_diff(r, base, ignorar) == (6, 2, 0)
+    assert git_ops.tamano_diff(r, base) == (66, 5, 0)
 
 
 def test_reanudar_reinicia_intentos_de_en_curso(tmp_path):
@@ -513,6 +513,19 @@ def test_revision_proporcional_al_cambio(tmp_path):
         return [e["texto"] for e in est.eventos(tid, 200) if e["tipo"] == "revisor"]
     assert any("chico" in x for x in ev(ids["escribe a.txt uno"]))
     assert any("completo" in x for x in ev(ids["grande"]))
+
+
+def test_binario_va_a_revision_completa(tmp_path):
+    # un binario suma 0 líneas: antes pasaba como cambio chico y lo revisaba el modelo barato sin verlo
+    r = repo(tmp_path, [{"titulo": "binario"}])
+    falsa().SESIONES.clear()
+    res, est = correr(r)
+    assert set(estados(est).values()) == {"HECHA"}
+    rv = next(s for titulo, s in falsa().SESIONES if s.rol == "revisor")
+    assert rv.modelo == config.DEFECTO["modelos"]["revisor"] and rv.subagentes
+    tid = est.todas()[0]["id"]
+    assert any("completo (0 líneas, 1 archivos, 1 binarios)" in e["texto"]
+               for e in est.eventos(tid, 200) if e["tipo"] == "revisor")
 
 
 def test_verificar_sin_credenciales_en_el_entorno(tmp_path, monkeypatch):

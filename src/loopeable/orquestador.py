@@ -437,9 +437,11 @@ class Orquestador:
                     retro = motivo
                     continue
 
-                # Revisión proporcional: un cambio chico no paga Opus + 3 subagentes.
-                lineas, archivos = git_ops.tamano_diff(wt, base, self.L["diff_chico_ignorar"])
-                chico = lineas <= self.L["diff_chico_lineas"] and archivos <= self.L["diff_chico_archivos"]
+                # Revisión proporcional: un cambio chico no paga Opus + 3 subagentes. Un binario (fuera de
+                # diff_chico_ignorar) siempre va a revisión completa: no suma líneas, pero puede ser cualquier cosa.
+                lineas, archivos, binarios = git_ops.tamano_diff(wt, base, self.L["diff_chico_ignorar"])
+                chico = (lineas <= self.L["diff_chico_lineas"] and archivos <= self.L["diff_chico_archivos"]
+                         and not binarios)
                 rv = await self.sesion("revisor", roles.plantilla(
                     "revisor", perfil_contexto=self.perfil_ctx, perfil_revision=self.perfil_rev or "(nada extra)",
                     tid=tid, titulo=t["titulo"], cuerpo=t["cuerpo"],
@@ -447,7 +449,8 @@ class Orquestador:
                     diff=cambio[:80000], como_revisar=roles.REVISAR_CHICO if chico else roles.REVISAR_COMPLETO),
                     wt, tid, roles.LECTURA, False, roles.ESQUEMA_REVISION, None if chico else roles.PARA_REVISAR,
                     modelo=self.M.get("implementador", "") if chico else None,
-                    etiqueta=f"{'chico' if chico else 'completo'} ({lineas} líneas, {archivos} archivos)")
+                    etiqueta=f"{'chico' if chico else 'completo'} ({lineas} líneas, {archivos} archivos"
+                             + (f", {binarios} binarios)" if binarios else ")"))
                 dv = rv.datos if isinstance(rv.datos, dict) else {}
                 if rv.error or not dv.get("aprobado"):
                     cambios = dv.get("cambios") or [rv.error or "el revisor no dio veredicto"]
