@@ -10,6 +10,7 @@ Todos los límites los revisa este código, no el modelo.
 from __future__ import annotations
 
 import asyncio
+import difflib
 import fcntl
 import hashlib
 import os
@@ -25,6 +26,15 @@ from .estado import Estado
 from .verificar import detectar_pruebas, huella, prueba_en_worktree, verificar
 
 APRENDIZAJES = "LOOPEABLE-APRENDIZAJES.md"
+
+
+def diff_fuente(previo: str, texto: str) -> str:
+    """Lo que cambió en una fuente desde el último plan, como diff unificado sin cabecera (3 líneas de contexto).
+    Vacío si no hay líneas nuevas: quitar o mover nada no da trabajo que planear."""
+    lineas = list(difflib.unified_diff(previo.splitlines(), texto.splitlines(), lineterm="", n=3))[2:]
+    if not any(l.startswith("+") for l in lineas):
+        return ""
+    return "\n".join(lineas) + "\n"
 
 
 class Freno(Exception):
@@ -267,6 +277,10 @@ class Orquestador:
                 r.append(self.raiz / f)
         return r
 
+    def _copia_fuente(self, p: Path) -> Path:
+        """Dónde queda lo último planeado de una fuente del repo (.loopeable/fuentes/)."""
+        return self.dir / "fuentes" / f"{hashlib.sha1(str(p).encode()).hexdigest()[:10]}-{p.name}"
+
     async def planear(self) -> list[str]:
         nuevas = []
         for p in self._fuentes():
@@ -274,11 +288,25 @@ class Orquestador:
             h = hashlib.sha1(texto.encode()).hexdigest()
             if self.est.fuente_vista(str(p), h) or not texto.strip():
                 continue
-            self.log(f"📥 Planeando con {p.name}")
+            # Una fuente del repo (no la bandeja, que se procesa una vez) guarda lo último planeado: si cambia,
+            # el planificador ve solo el diff y las tareas existentes, no la fuente entera otra vez.
+            copia = None if p.parent == self.dir / "bandeja" else self._copia_fuente(p)
+            info, fuente = texto, p.name
+            solo_diff = copia is not None and copia.is_file()
+            if solo_diff:
+                info = diff_fuente(copia.read_text(), texto)
+                fuente = f"{p.name}: solo lo que cambió desde el último plan, diff unificado; `+` nuevo, `-` quitado"
+                if not info:
+                    self.log(f"📥 {p.name} cambió sin líneas nuevas: nada que planear")
+                    self.est.evento("plan", "fuente-sin-nuevo", p.name)
+                    self.est.marcar_fuente(str(p), h)
+                    copia.write_text(texto)
+                    continue
+            self.log(f"📥 Planeando con {p.name}" + (" (solo el diff)" if solo_diff else ""))
             existentes = "\n".join(f"- {t['id']} · {t['titulo']} ({t['estado']})" for t in self.est.todas())
             prompt = roles.plantilla(
                 "planificador", raiz=self.raiz, objetivo=self.cfg["objetivo"], perfil_contexto=self.perfil_ctx,
-                aprendizajes=self.aprendizajes(), tareas=existentes or "(ninguna)", fuente=p.name, info=texto,
+                aprendizajes=self.aprendizajes(), tareas=existentes or "(ninguna)", fuente=fuente, info=info,
                 pruebas=" ; ".join(self.pruebas) or "(ninguna)")
             r = await self.sesion("planificador", prompt, self.raiz, "plan", roles.LECTURA + ["WebSearch", "WebFetch"],
                                   False, roles.ESQUEMA_PLAN, roles.PARA_PLANEAR)
@@ -323,6 +351,9 @@ class Orquestador:
             for d in r.datos.get("descartado", []):
                 self.est.evento("plan", "descartado", d)
             self.est.marcar_fuente(str(p), h)
+            if copia is not None:
+                copia.parent.mkdir(parents=True, exist_ok=True)
+                copia.write_text(texto)
             if p.parent == self.dir / "bandeja":
                 (p.parent / "procesadas").mkdir(exist_ok=True)
                 p.rename(p.parent / "procesadas" / p.name)

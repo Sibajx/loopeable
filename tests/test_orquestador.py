@@ -944,3 +944,45 @@ def test_proyecto_en_subcarpeta_de_un_repo_no_arranca(tmp_path, capsys):
     main(["-C", str(sub), "pruebas"])
     assert "subcarpeta sub/" in capsys.readouterr().err
     assert git_ops.subcarpeta(r) == ""
+
+
+def test_fuente_que_cambia_se_replanea_solo_con_el_diff(tmp_path):
+    from loopeable.orquestador import diff_fuente
+    assert diff_fuente("a\nb\n", "a\n") == ""                          # solo quitar no da trabajo
+    assert "+c" in diff_fuente("a\nb\n", "a\nb\nc\n")
+
+    def bloque(titulo):
+        plan = {"tareas": [{"titulo": titulo, "prioridad": 2, "descripcion": "d", "criterios": ["c"]}]}
+        return "```json\n" + json.dumps(plan) + "\n```\n"
+
+    r = repo(tmp_path, [])
+    (r / ".loopeable" / "bandeja" / "ideas.md").unlink()
+    toml = r / "loopeable.toml"
+    toml.write_text('fuentes = ["PENDIENTES.md"]\n' + toml.read_text())
+    v1 = "# Pendientes\n- primera idea, larga y vieja\n" + "relleno\n" * 6 + bloque("escribe a.txt uno")
+    (r / "PENDIENTES.md").write_text(v1)
+    sh(r, "git", "add", "-A")
+    sh(r, "git", "commit", "-qm", "pendientes")
+    _, est = correr(r)
+    assert estados(est) == {"escribe a.txt uno": "HECHA"}
+    copias = list((r / ".loopeable" / "fuentes").glob("*-PENDIENTES.md"))
+    assert len(copias) == 1 and copias[0].read_text() == v1
+
+    v2 = v1 + "- segunda idea\n" + bloque("escribe b.txt dos")
+    (r / "PENDIENTES.md").write_text(v2)
+    sh(r, "git", "commit", "-qam", "más pendientes")
+    antes = len(falsa().SESIONES)
+    _, est = correr(r)
+    assert estados(est) == {"escribe a.txt uno": "HECHA", "escribe b.txt dos": "HECHA"}   # sin duplicar la vieja
+    plan = [s.prompt for _, s in falsa().SESIONES[antes:] if s.rol == "planificador"]
+    assert len(plan) == 1
+    assert "primera idea" not in plan[0]                                # lo ya planeado no se manda otra vez
+    assert "+- segunda idea" in plan[0] and "T01 · escribe a.txt uno (HECHA)" in plan[0]
+    assert copias[0].read_text() == v2
+
+    (r / "PENDIENTES.md").write_text(v2.replace("- primera idea, larga y vieja\n", ""))
+    sh(r, "git", "commit", "-qam", "quita una")
+    antes = len(falsa().SESIONES)
+    _, est = correr(r)
+    assert not [s for _, s in falsa().SESIONES[antes:] if s.rol == "planificador"]    # solo quitó: sin sesión
+    assert len(est.todas()) == 2

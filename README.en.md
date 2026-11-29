@@ -51,6 +51,7 @@ paths not to touch, gates, notifications), writes `loopeable.toml`, shows the pl
 
 CLI: `iniciar` (template) · `planear` · `aprobar todas` · `correr` · `estado` · `ver T03` · `responder T03 "..."` ·
 `reintentar` · `parar` · `pruebas`. New information? Drop another `.md` in `.loopeable/bandeja/` and run again.
+A repo source such as `PENDIENTES.md` is re-planned from its diff only (last planned copy in `.loopeable/fuentes/`).
 Commit your project before creating `.loopeable/bandeja/` (if `.loopeable/` ends up in git, loopeable refuses to
 start, since switching branches would overwrite or delete `.loopeable/estado.db`; run
 `git rm -r --cached .loopeable && git commit` on that branch).

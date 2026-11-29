@@ -207,8 +207,10 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [x] Si el integrador no resuelve un conflicto, la tarea queda FALLÓ. Mejor: reintentarla sobre la base nueva.
       > D02: vuelve a PENDIENTE una vez (respaldo de lo aprobado, rama sobre la base nueva, intentos a 0);
       > si vuelve a chocar, FALLÓ. La marca es el evento `reintento-base`: cuenta para toda la vida de la tarea.
-- [ ] Una fuente tipo `PENDIENTES.md` se vuelve a planear entera cuando cambia (el planificador ve las tareas
+- [x] Una fuente tipo `PENDIENTES.md` se vuelve a planear entera cuando cambia (el planificador ve las tareas
       existentes y no debería duplicarlas, pero gasta). Mejor: mandar solo el diff de la fuente.
+      > D03: lo último planeado queda en `.loopeable/fuentes/`; si cambia, el planificador ve solo el diff
+      > (con las tareas existentes). Si solo se quitaron líneas, no hay sesión.
 - [ ] Con el árbol sucio no arranca; la skill hace commit de `loopeable.toml`, pero a mano hay que hacerlo.
 - [ ] `entrega.pr` dentro de Docker no funciona: la imagen no trae `gh` ni credenciales de push. Pasar `GH_TOKEN`
       e instalar `gh`, o entregar el PR desde el host.

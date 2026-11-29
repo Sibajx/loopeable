@@ -83,6 +83,8 @@ loopeable parar                   # alto limpio
 ```
 `aprobar`, `reintentar` y `responder` solo tocan tareas en el estado que les toca (PROPUESTA; FALLÓ, ESTANCADA o NO_PUDE; DECISIÓN): un ID que no existe o una tarea HECHA o EN_CURSO se rechaza con su estado y el comando sale con error.
 ¿Llegó más información? Otro `.md` a `.loopeable/bandeja/` y `loopeable correr`: solo procesa lo nuevo.
+Una fuente del repo (p. ej. `PENDIENTES.md` en `fuentes`) guarda lo último planeado en `.loopeable/fuentes/`; si
+cambia, el planificador recibe solo el diff y las tareas que ya existen, y si solo se quitaron líneas no se planea.
 El proyecto tiene que ser la raíz de su repo: con `-C repo/sub` (monorepo) `planear` y `correr` se niegan a
 arrancar, porque cada tarea corre en un worktree del repo entero y el agente y las pruebas trabajarían en su raíz;
 `loopeable pruebas` lo avisa.

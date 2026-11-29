@@ -1,6 +1,6 @@
 """IA falsa para probar loopeable sin llamar a Claude.
 
-- planificador: devuelve el bloque ```json de la información de la bandeja.
+- planificador: devuelve el bloque ```json de la información de la bandeja (si le llega un diff, de sus líneas `+`).
 - implementador: actúa según el título de la tarea:
     "escribe <archivo> <texto>"   escribe el archivo → LISTO
     "rompe"                       deja un .sh con error de sintaxis (siempre el mismo) → LISTO
@@ -47,6 +47,8 @@ def responder(rol, prompt, cwd, esquema, sesion=None):
     SESIONES.append((titulo, sesion))
 
     if rol == "planificador":
+        if "solo lo que cambió desde el último plan" in prompt:     # diff: solo cuentan las líneas nuevas
+            prompt = "\n".join(l[1:] for l in prompt.splitlines() if l.startswith("+"))
         plan = re.search(r"```json\s*(.*?)```", prompt, re.S)
         return {"datos": json.loads(plan.group(1)), "costo": 0.01}
 
