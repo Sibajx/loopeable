@@ -118,7 +118,12 @@ def opciones_sdk(s: Sesion, stderr=None):
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[s.hook_pre])]} if s.hook_pre else None,
         max_budget_usd=s.usd_max,
         max_turns=s.turnos_max,
-        env=dict(s.env),
+        # Sin los conectores de claude.ai ni los MCP de tu config personal: el CLI los mete como herramientas
+        # diferidas en cada sesión (~150 000 tokens con una cuenta con muchos conectores) y un plan de una línea
+        # costaba 1.8 USD en Opus. tools= no los quita de esa lista. ENABLE_CLAUDEAI_MCP_SERVERS se puede pisar
+        # desde env= si un proyecto de verdad los necesita.
+        env={"ENABLE_CLAUDEAI_MCP_SERVERS": "false", **s.env},
+        strict_mcp_config=True,
         stderr=stderr,
         setting_sources=["project"],      # respeta CLAUDE.md y .claude/ del proyecto, no tu config personal
     )

@@ -22,7 +22,7 @@ def test_opciones_implementador_con_subagentes_y_hook():
     assert o.agents["explorador"].tools == ["Read", "Grep", "Glob"]
     assert o.output_format["type"] == "json_schema"
     assert o.max_budget_usd == 2.0 and o.hooks["PreToolUse"]
-    assert o.env == {"ANTHROPIC_API_KEY": "sk-ant-x"}
+    assert o.env == {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", "ANTHROPIC_API_KEY": "sk-ant-x"}
 
 
 def test_opciones_revisor_solo_lectura():
@@ -143,3 +143,14 @@ def test_modelos_de_la_sesion_salen_de_model_usage(monkeypatch):
     sin = _correr_con(monkeypatch, ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False,
                                                  num_turns=1, session_id="s", result="ok"))
     assert sin.modelos == []
+
+
+def test_sin_conectores_de_claude_ai_ni_mcp_personales():
+    # Corrida real del 29-nov: los conectores de claude.ai entraban como herramientas diferidas (~150k tokens) y un
+    # plan de una línea costó 1.8 USD. Ninguna sesión los carga, salvo que el proyecto lo pida en env.
+    o = ia.opciones_sdk(ia.Sesion(rol="planificador", prompt="x", cwd=Path("/tmp")))
+    assert o.strict_mcp_config is True
+    assert o.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false"
+    pisado = ia.opciones_sdk(ia.Sesion(rol="planificador", prompt="x", cwd=Path("/tmp"),
+                                      env={"ENABLE_CLAUDEAI_MCP_SERVERS": "true"}))
+    assert pisado.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "true"
