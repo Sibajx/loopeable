@@ -23,7 +23,8 @@ MAX_ERROR = 3000   # caracteres del final de la salida que se devuelven a la ses
 def correr(cmd: str, cwd: str, tiempo: int) -> tuple[int, str]:
     """Corre el comando en su propio grupo, sin stdin y con CI=1; al pasarse del tiempo mata el grupo."""
     p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True, start_new_session=True,
+                         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                         start_new_session=True,
                          env={**os.environ, "CI": "1"})
     try:
         salida, _ = p.communicate(timeout=tiempo)

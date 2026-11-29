@@ -42,3 +42,8 @@ def test_sin_comando_o_entrada_rara_deja_parar(tmp_path):
 def test_session_id_no_escapa_de_la_carpeta(tmp_path):
     ruta = stop_hook._archivo(str(tmp_path), "../../etc/x")
     assert ruta.parent == tmp_path / ".loopeable" / "stop-hook"
+
+
+def test_salida_que_no_es_utf8_no_tumba_el_hook(tmp_path):
+    s = _hook(tmp_path, "printf 'antes \\377\\376 despues'; exit 1")
+    assert s["decision"] == "block" and "antes" in s["reason"] and "despues" in s["reason"]
