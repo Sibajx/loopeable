@@ -175,8 +175,10 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 
 ## 2. Limitaciones conocidas de la v0.1
 
-- [ ] Si se cumple un freno (USD/horas/parar) a media tarea, el trabajo sin commit de ese worktree se descarta y la
+- [x] Si se cumple un freno (USD/horas/parar) a media tarea, el trabajo sin commit de ese worktree se descarta y la
       tarea vuelve a PENDIENTE desde cero. Mejor: guardar un commit WIP en su rama y retomarlo.
+      > R04: freno o Ctrl-C guardan un commit WIP en `<rama>--Txx`; al reanudar se retoma sin commit sobre la base.
+      > Lo ya aprobado no se vuelve a pagar: va directo a integrar.
 - [ ] Si el integrador no resuelve un conflicto, la tarea queda FALLÓ. Mejor: reintentarla sobre la base nueva.
 - [ ] Una fuente tipo `PENDIENTES.md` se vuelve a planear entera cuando cambia (el planificador ve las tareas
       existentes y no debería duplicarlas, pero gasta). Mejor: mandar solo el diff de la fuente.

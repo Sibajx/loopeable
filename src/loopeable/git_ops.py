@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import fnmatch
 import subprocess
+import time
 from pathlib import Path
 
 
@@ -75,12 +76,35 @@ def preparar_rama(raiz: Path, rama: str):
     git(raiz, "checkout", "-q", *([rama] if existe else ["-b", rama]))
 
 
-def crear_worktree(raiz: Path, base: str, ruta: Path, rama: str) -> Path:
+def crear_worktree(raiz: Path, base: str, ruta: Path, rama: str) -> bool:
+    """Worktree de la tarea en `rama`. Si la rama ya tiene commits que no están en base (trabajo aprobado o un WIP
+    que dejó un freno), la conserva y devuelve True; si no, la apunta a base. Un `branch -f` ciego tiraba ese trabajo."""
     if ruta.exists():
         quitar_worktree(raiz, ruta)
-    git(raiz, "branch", "-f", rama, base)
+    retomar = bool(git(raiz, "rev-parse", "--verify", "-q", f"refs/heads/{rama}", check=False)) and \
+        int(git(raiz, "rev-list", "--count", f"{base}..{rama}")) > 0
+    if not retomar:
+        git(raiz, "branch", "-f", rama, base)
     git(raiz, "worktree", "add", "-q", str(ruta), rama)
-    return ruta
+    return retomar
+
+
+def guardar_wip(wt: Path, mensaje: str) -> bool:
+    """Commit de lo que haya sin commit en el worktree (antes aborta un merge a medias). True si había algo."""
+    git(wt, "merge", "--abort", check=False)
+    if not hay_cambios(wt):
+        return False
+    commit(wt, mensaje)
+    return True
+
+
+def respaldar(wt: Path, rama: str, base: str) -> str:
+    """Copia `rama` a `<rama>--respaldo-<fecha>` y deja el worktree (y la rama) en base. Devuelve la copia."""
+    copia = f"{rama}--respaldo-{time.strftime('%Y%m%d-%H%M%S')}"
+    git(wt, "branch", "-f", copia, rama)
+    git(wt, "merge", "--abort", check=False)
+    descartar(wt, base)
+    return copia
 
 
 def quitar_worktree(raiz: Path, ruta: Path):

@@ -587,3 +587,71 @@ def test_candado_impide_dos_corridas_a_la_vez(tmp_path):
     primera.soltar_candado()
     segunda.preparar()                                                   # libre: ahora sí recupera la tarea
     assert est.tarea(tid)["estado"] == "PENDIENTE"
+
+
+def _freno_en(monkeypatch, r, rol):
+    """La primera sesión de `rol` se topa un freno (como PARAR creado justo antes) y la corrida se detiene."""
+    from loopeable.orquestador import Freno
+    original, visto = Orquestador.sesion, []
+
+    async def sesion(self, rol_, *a, **k):
+        if rol_ == rol and not visto:
+            visto.append(rol_)
+            (r / ".loopeable" / "PARAR").touch()
+            raise Freno("pediste parar (.loopeable/PARAR)")
+        return await original(self, rol_, *a, **k)
+
+    monkeypatch.setattr(Orquestador, "sesion", sesion)
+
+
+def test_freno_al_integrar_no_tira_el_trabajo_aprobado(tmp_path, monkeypatch):
+    # Hallazgo 4/9: T02 pasa pruebas y revisor, se commitea y choca al integrar; un freno antes del integrador la
+    # devolvía a PENDIENTE y al reanudar `branch -f` tiraba su commit: se pagaban otra vez implementador y revisor.
+    r = repo(tmp_path, [{"titulo": "escribe comun.txt version-1"}, {"titulo": "escribe comun.txt version-2"}],
+             paralelo=2)
+    _freno_en(monkeypatch, r, "integrador")
+    res, est = correr(r)
+    assert sorted(estados(est).values()) == ["HECHA", "PENDIENTE"]
+    tid = next(t["id"] for t in est.todas() if t["estado"] == "PENDIENTE")
+    assert sh(r, "git", "log", "-1", "--format=%s", f"{res['rama']}--{tid}").startswith(f"loopeable {tid}: ")
+    llamadas = falsa().LLAMADAS
+    antes = len(llamadas)
+    res, est = correr(r)
+    assert set(estados(est).values()) == {"HECHA"}
+    roles_nuevos = [rol for rol, _ in llamadas[antes:]]
+    assert "implementador" not in roles_nuevos and "revisor" not in roles_nuevos and "integrador" in roles_nuevos
+    comun = sh(r, "git", "show", f"{res['rama']}:comun.txt")
+    assert "version-1" in comun and "version-2" in comun and "<<<<<<<" not in comun
+
+
+def test_freno_a_media_tarea_guarda_wip_y_lo_retoma(tmp_path, monkeypatch):
+    # PENDIENTES §2: un freno a media tarea descartaba lo sin commit. Ahora queda un commit WIP en la rama de la
+    # tarea y la siguiente corrida lo deja sin commit sobre la base para que el implementador siga desde ahí.
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], paralelo=1)
+    _freno_en(monkeypatch, r, "revisor")
+    res, est = correr(r)
+    assert estados(est) == {"escribe a.txt uno": "PENDIENTE"}
+    rama_t = f"{res['rama']}--T01"
+    assert sh(r, "git", "log", "-1", "--format=%s", rama_t).startswith("loopeable T01 WIP")
+    assert sh(r, "git", "show", f"{rama_t}:a.txt") == "uno\n"
+    antes = len(falsa().SESIONES)
+    res, est = correr(r)
+    assert estados(est) == {"escribe a.txt uno": "HECHA"}
+    prompts = [s.prompt for _, s in falsa().SESIONES[antes:] if s is not None and s.rol == "implementador"]
+    assert prompts and "se cortó a media tarea" in prompts[0]
+    assert "WIP" not in sh(r, "git", "log", "--format=%s", res["rama"])          # el WIP no llega a la integración
+    assert sh(r, "git", "show", f"{res['rama']}:a.txt") == "uno\n"
+
+
+def test_crear_worktree_conserva_commits_y_respaldar_los_guarda(tmp_path):
+    r = repo(tmp_path, [])
+    wt = tmp_path / "wt"
+    assert not git_ops.crear_worktree(r, "main", wt, "t--T01")
+    (wt / "x.txt").write_text("x\n")
+    git_ops.commit(wt, "loopeable T01: x")
+    assert git_ops.crear_worktree(r, "main", wt, "t--T01")                 # no hace `branch -f` sobre el commit
+    assert (wt / "x.txt").exists()
+    copia = git_ops.respaldar(wt, "t--T01", "main")
+    assert not (wt / "x.txt").exists() and sh(r, "git", "rev-parse", "t--T01") == sh(r, "git", "rev-parse", "main")
+    assert sh(r, "git", "log", "-1", "--format=%s", copia).strip() == "loopeable T01: x"
+    assert not git_ops.crear_worktree(r, "main", wt, "t--T01")             # ya sin commits propios: desde la base

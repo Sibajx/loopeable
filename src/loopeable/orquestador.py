@@ -254,7 +254,8 @@ class Orquestador:
         wt = self.dir / "worktrees" / tid
         rama_t = f"{self.rama}--{tid}"
         async with self.lock:
-            git_ops.crear_worktree(self.raiz, self.rama, wt, rama_t)
+            retomada = git_ops.crear_worktree(self.raiz, self.rama, wt, rama_t)
+            aprobada, retro = self._retomar(tid, wt, rama_t) if retomada else (False, "")
         base = git_ops.git(wt, "rev-parse", "HEAD")
         # La prueba propia viene de su columna (la llena solo el planificador) y pasa otra vez por los frenos:
         # se ejecuta con bash -c, fuera del hook.
@@ -266,9 +267,25 @@ class Orquestador:
             # Sin [hecho] pruebas, se detectan en el worktree cada vez: en un repo nuevo tests/ aparece a media tarea.
             return (self.cfg["hecho"]["pruebas"] or detectar_pruebas(wt)) + prueba_propia
 
-        retro, huellas, historia, resultado = "", [], [], "FALLÓ"
+        huellas, historia, resultado = [], [], "FALLÓ"
         self.log(f"🔁 {tid} · {t['titulo']}")
+
+        async def integrar(intento: int) -> str:
+            if not await self._integrar(t, wt, rama_t, comandos_ahora()):
+                # Lo aprobado queda en un respaldo y la rama vuelve a la base: `reintentar` empieza de cero sobre la
+                # base nueva en vez de llamar otra vez a un integrador que ya no pudo.
+                copia = git_ops.respaldar(wt, rama_t, self.rama)
+                self.est.cambiar(tid, nota=f"conflicto de merge que el integrador no pudo resolver; lo aprobado "
+                                           f"quedó en la rama {copia}")
+                return "FALLÓ"
+            self.est.cambiar(tid, nota="")
+            self.log(f"✅ {tid} integrada (intento {intento}, {self.est.tarea(tid)['costo']:.2f} USD)")
+            return "HECHA"
+
         try:
+            if aprobada:                               # ya pasó pruebas y revisor en una corrida anterior
+                resultado = await integrar(0)
+                return resultado
             for intento in range(1, self.L["intentos"] + 1):
                 self.est.cambiar(tid, intentos=intento)
                 comandos = comandos_ahora()
@@ -344,18 +361,14 @@ class Orquestador:
                     continue
 
                 git_ops.commit(wt, f"loopeable {tid}: {t['titulo']}")
-                if not await self._integrar(t, wt, rama_t, comandos):
-                    self.est.cambiar(tid, nota="conflicto de merge que el integrador no pudo resolver")
-                    return resultado
-                resultado = "HECHA"
-                self.est.cambiar(tid, nota="")
-                self.log(f"✅ {tid} integrada (intento {intento}, {self.est.tarea(tid)['costo']:.2f} USD)")
+                resultado = await integrar(intento)
                 return resultado
             self.est.cambiar(tid, nota="; ".join(historia)[-1000:])
             return resultado
         except Freno as f:
             self.log(f"⏸️  {tid} vuelve a pendiente: {f}")
             self.est.evento(tid, "freno", str(f))
+            self._guardar_wip(tid, wt, str(f))
             self.est.cambiar(tid, intentos=0)          # vuelve a la cola con todos sus intentos
             resultado = "PENDIENTE"
             return resultado
@@ -363,6 +376,7 @@ class Orquestador:
             # Ctrl-C: es un corte, no un fracaso. Sin lección (sería una sesión pagada y una lección falsa);
             # la tarea queda EN_CURSO y preparar() la devuelve a PENDIENTE al reanudar.
             resultado = "PENDIENTE"
+            self._guardar_wip(tid, wt, "Ctrl-C")
             raise
         finally:
             if resultado not in ("PENDIENTE",) and (historia or resultado != "HECHA"):
@@ -374,6 +388,34 @@ class Orquestador:
                 git_ops.quitar_worktree(self.raiz, wt)
                 if resultado == "HECHA":
                     git_ops.git(self.raiz, "branch", "-D", rama_t, check=False)
+
+    def _guardar_wip(self, tid: str, wt: Path, motivo: str):
+        """Freno o Ctrl-C a media tarea: lo hecho queda en un commit WIP en la rama de la tarea y se retoma al
+        reanudar (_retomar). Si falla, se pierde lo sin commit, como antes, pero no tumba la corrida."""
+        try:
+            if git_ops.guardar_wip(wt, f"loopeable {tid} WIP: {motivo}"[:200]):
+                self.est.evento(tid, "wip", f"trabajo sin commit guardado en su rama ({motivo})")
+        except Exception as e:
+            self.est.evento(tid, "wip-fallo", str(e)[:500])
+
+    def _retomar(self, tid: str, wt: Path, rama_t: str) -> tuple[bool, str]:
+        """La rama de la tarea traía commits de una corrida anterior. Devuelve (aprobada, retro):
+        - commit `loopeable Txx: …` (pasó pruebas y revisor): se va directo a integrar;
+        - WIP de un freno: se mezcla la base y se deshace el commit, así el trabajo queda sin commit sobre la base
+          y el implementador sigue desde ahí;
+        - otra cosa o un WIP que choca con la base: respaldo en otra rama y se empieza de cero."""
+        ultimo = git_ops.git(wt, "log", "-1", "--format=%s")
+        if ultimo.startswith(f"loopeable {tid}: "):
+            self.est.evento(tid, "retoma", "trabajo ya aprobado en su rama: solo falta integrar")
+            return True, ""
+        if ultimo.startswith(f"loopeable {tid} WIP") and not git_ops.traer_base(wt, self.rama):
+            git_ops.git(wt, "reset", "-q", "--soft", self.rama)
+            self.est.evento(tid, "retoma", "trabajo a medias (WIP) de una corrida anterior")
+            return False, ("Una corrida anterior se cortó a media tarea. Lo que llevaba ya está en el repo, sin "
+                           "commit: revísalo y continúa desde ahí en vez de empezar de cero.")
+        copia = git_ops.respaldar(wt, rama_t, self.rama)
+        self.est.evento(tid, "respaldo", f"no pude retomar «{ultimo[:80]}»: quedó en {copia}; empiezo de cero")
+        return False, ""
 
     def _subtareas(self, padre: dict, subs: list[dict]):
         """Los loops crean loops: lo que un loop descubre se vuelve otra tarea (con tope de profundidad y total)."""

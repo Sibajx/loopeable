@@ -102,7 +102,8 @@ Perfiles incluidos: `generico`, `python`, `security-suite`, `firmware-esp32`. Un
 
 | Freno | Qué pasa |
 |---|---|
-| Tope de USD / horas | Ninguna sesión nueva arranca; las tareas en curso vuelven a pendiente; resumen y aviso. |
+| Tope de USD / horas | Ninguna sesión nueva arranca; las tareas en curso vuelven a pendiente con lo que llevaban en un commit WIP en su rama (`<rama>--Txx`), que se retoma al reanudar; si ya estaba aprobada, solo se integra. Resumen y aviso. |
+| Conflicto que el integrador no resuelve | ❌ FALLÓ; lo aprobado queda en `<rama>--Txx--respaldo-<fecha>` y `loopeable reintentar` empieza de cero sobre la base nueva. |
 | `loopeable parar` | Igual, a mano. |
 | Otro `correr`/`planear` en el mismo proyecto | Sale de inmediato sin tocar tareas, `PARAR` ni worktrees. |
 | Mismo error 2 veces | El vigía propone otro enfoque. 3 veces → 🧱 ESTANCADA. |
