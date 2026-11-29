@@ -821,10 +821,17 @@ class Orquestador:
                     detalle = ("(ninguno de texto: git mezcló sin conflictos, pero las pruebas fallan con lo ya "
                                f"integrado; corrígelo sin perder ninguno de los dos lados)\n```\n{log[-4000:]}\n```")
             if detalle:
-                r = await self.sesion("integrador", roles.plantilla(
-                    "integrador", tid=t["id"], titulo=t["titulo"], cwd=wt, conflictos=detalle,
-                    cuerpo=t["cuerpo"], pruebas=" ; ".join(comandos)), wt, t["id"], roles.TRABAJO, True,
-                    roles.ESQUEMA_IMPLEMENTAR, permitidos=comandos)
+                try:
+                    r = await self.sesion("integrador", roles.plantilla(
+                        "integrador", tid=t["id"], titulo=t["titulo"], cwd=wt, conflictos=detalle,
+                        cuerpo=t["cuerpo"], pruebas=" ; ".join(comandos)), wt, t["id"], roles.TRABAJO, True,
+                        roles.ESQUEMA_IMPLEMENTAR, permitidos=comandos)
+                except BaseException:
+                    # Freno o Ctrl-C: la rama vuelve al commit aprobado (el merge limpio ya estaba commiteado y
+                    # `merge --abort` no lo deshace); si no, _guardar_wip dejaría un WIP que se rehace de cero.
+                    git_ops.git(wt, "merge", "--abort", check=False)
+                    git_ops.descartar(wt, antes)
+                    raise
                 marcadores = subprocess.run(["git", "-C", str(wt), "grep", "-nE", "^(<<<<<<<|>>>>>>>)( |$)"],
                                             capture_output=True, text=True).stdout
                 ok, _ = await asyncio.to_thread(verificar, wt, comandos, timeout)

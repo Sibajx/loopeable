@@ -859,6 +859,40 @@ def test_merge_limpio_que_rompe_las_pruebas_no_se_integra(tmp_path):
     assert sh(r, "git", "log", "-1", "--format=%s", copia).startswith(f"loopeable {fallo['id']}: ")
 
 
+def test_freno_en_el_integrador_tras_merge_limpio_no_tira_lo_aprobado(tmp_path, monkeypatch):
+    # Revisión R13: en el merge limpio con pruebas rotas el merge ya está commiteado al llamar al integrador. Un freno
+    # a media sesión (con el integrador ya editando) dejaba la mezcla y un WIP encima: al reanudar se tomaba por
+    # trabajo a medias y se pagaban otra vez implementador y revisor por una tarea ya aprobada.
+    from loopeable.orquestador import Freno
+    prueba = "! test -f uso.txt || grep -qxf uso.txt lib.txt"
+    r = repo(tmp_path, [{"titulo": "escribe lib.txt bar"}, {"titulo": "escribe uso.txt foo"}], paralelo=2,
+             archivos={"lib.txt": "foo\n"}, toml=["[hecho]", f"pruebas = ['{prueba}']"])
+    original, vistos = Orquestador.sesion, []
+
+    async def sesion(self, rol, prompt, cwd, *a, **k):
+        if rol == "integrador":
+            vistos.append(rol)
+            if len(vistos) == 1:                       # edita a medias y se topa el freno
+                (Path(cwd) / "lib.txt").write_text("a medias\n")
+                (r / ".loopeable" / "PARAR").touch()
+                raise Freno("pediste parar (.loopeable/PARAR)")
+            (Path(cwd) / "lib.txt").write_text("bar\nfoo\n")   # al reanudar sí lo arregla
+        return await original(self, rol, prompt, cwd, *a, **k)
+
+    monkeypatch.setattr(Orquestador, "sesion", sesion)
+    res, est = correr(r)
+    assert sorted(estados(est).values()) == ["HECHA", "PENDIENTE"]
+    tid = next(t["id"] for t in est.todas() if t["estado"] == "PENDIENTE")
+    assert sh(r, "git", "log", "-1", "--format=%s", f"{res['rama']}--{tid}").startswith(f"loopeable {tid}: ")
+    llamadas = falsa().LLAMADAS
+    antes = len(llamadas)
+    res, est = correr(r)
+    assert set(estados(est).values()) == {"HECHA"}
+    roles_nuevos = [rol for rol, _ in llamadas[antes:]]
+    assert "implementador" not in roles_nuevos and "revisor" not in roles_nuevos and "integrador" in roles_nuevos
+    assert subprocess.run(["bash", "-c", prueba], cwd=r).returncode == 0
+
+
 def test_choque_sin_resolver_se_rehace_una_vez_sobre_la_base_nueva(tmp_path):
     # D02: si el integrador no resuelve el choque, la tarea vuelve a PENDIENTE (una vez) con su rama sobre la base
     # nueva, en vez de quedar FALLÓ. Las dos "choca" escriben comun.txt; la que integra segunda choca y el
