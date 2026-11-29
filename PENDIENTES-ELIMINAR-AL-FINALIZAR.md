@@ -220,8 +220,9 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [x] El firewall resuelve las IP una sola vez al arrancar; corridas de muchas horas pueden perder dominios con IP
       rotativa. Re-resolver cada hora o usar un proxy con lista de dominios.
       > D06: bucle root en segundo plano cada 45 min (`LOOPEABLE_FIREWALL_REFRESCO`, 0 apaga); solo agrega IP.
-- [ ] `frenos.py` filtra comandos con regex: atrapa los errores honestos de un agente, no a uno que intente
+- [x] `frenos.py` filtra comandos con regex: atrapa los errores honestos de un agente, no a uno que intente
       esconderse (p. ej. un script que arma `git push` en otro lenguaje). Docker es la caja real; documentarlo.
+      > D07: sección «Seguridad» en README.md y README.en.md (qué protege, qué no, Docker con firewall).
 - [ ] Las lecciones se commitean en la rama de integración; si nunca se hace merge, no llegan a la siguiente rama.
       Considerar guardarlas también en `.loopeable/` o en el perfil.
 - [ ] `config.PLANTILLA` (la de `loopeable iniciar`) no muestra `[rutas]` ni `[modelos]`.

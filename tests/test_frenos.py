@@ -248,3 +248,18 @@ def test_comandos_de_verificacion_pasan_tal_cual(tmp_path):
         assert bash(c)["hookSpecificOutput"]["permissionDecision"] == "deny", c
     sin = frenos.hook(tmp_path, RUTAS)                                  # sin permitidos, se sigue negando
     assert asyncio.run(sin({"tool_name": "Bash", "tool_input": {"command": cmds[0]}}, None, {}))
+
+
+def test_alcance_del_hook_documentado_en_readme():
+    """El hook ve el texto de cada llamada, no lo que corre después: un comando armado o escondido en un script
+    pasa. Es el límite que documenta «Seguridad» en los README (Docker es la caja real); si un día se cierra, que
+    esta prueba obligue a actualizarlos."""
+    escondidos = ["python3 -c \"import subprocess; subprocess.run(['gi'+'t', 'push'])\"",
+                  "sh tarea.sh", "uv run pytest -q"]
+    for cmd in escondidos:
+        assert not negar("Bash", {"command": cmd}), cmd
+    assert negar("Bash", {"command": "git push"})                       # el error honesto sí se niega
+    raiz = Path(__file__).resolve().parent.parent
+    for readme, titulo in [("README.md", "## Seguridad"), ("README.en.md", "## Security")]:
+        texto = (raiz / readme).read_text(encoding="utf-8")
+        assert titulo in texto and "LOOPEABLE_FIREWALL=1" in texto and "subagent" in texto, readme

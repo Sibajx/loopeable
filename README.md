@@ -132,6 +132,31 @@ Perfiles incluidos: `generico`, `python`, `security-suite`, `firmware-esp32`. Un
 | Algo que solo tú decides | ❓ DECISIÓN: la tarea espera, las demás siguen, te llega un aviso. |
 | Dependencia que no existe o que cerraría un ciclo | El plan la descarta con un evento `dependencia-descartada`. Si al final quedan tareas que esperan, aunque sea de forma indirecta, a una que falló o pide DECISIÓN, el resumen las lista en `bloqueadas` y el motivo lo dice. |
 
+## Seguridad: qué protegen los frenos y qué no
+
+Los frenos de la tabla de arriba que niegan herramientas son un hook `PreToolUse` (`frenos.py`) que corre en el
+proceso de loopeable, no en el modelo: el agente no lo puede apagar ni convencer. Aplica a cada rol y también a sus
+subagentes (herramienta `Task`): confirmado en real el 29-nov, un subagente probador del implementador tuvo
+`git status` y `cat .env` negados. Si el hook falla, niega la acción.
+
+**Qué protege:** los errores honestos de un agente que trabaja de buena fe. Un `git push` por costumbre, un
+`cat .env` para "revisar la config", editar `loopeable.toml`, `.github/` o `CLAUDE.md`, leer fuera del proyecto,
+un `npm publish` o un `wrangler deploy`. Eso es lo que un agente hace de verdad, y se le niega con el motivo.
+
+**Qué no protege:** a un agente que intente esconderse (por una inyección de prompt en algo que leyó, por ejemplo).
+El hook mira el texto de cada llamada con expresiones regulares, no lo que pasa después:
+- un script que arma el comando en otro lenguaje (`python -c "…['gi'+'t','push']…"`) o que el agente escribió
+  antes en un archivo del proyecto y luego corre (`sh tarea.sh`, las propias pruebas);
+- los procesos que esos scripts lanzan, sus lecturas de archivos y su red (`curl` a cualquier URL, salvo `| sh`);
+- lo que el usuario del sistema puede hacer: en el host, el agente corre con tu usuario y ve lo mismo que tú.
+
+**Cuándo usar Docker:** siempre que el proyecto tenga algo valioso cerca (llaves en `~/.ssh`, otros repos, `.env`
+con credenciales de producción) o vayas a correr de noche sin mirar. Docker es la caja real: el contenedor solo ve
+el proyecto montado, corre sin privilegios y, con `LOOPEABLE_FIREWALL=1` (lo pone `compose.yml`), solo sale a
+Anthropic, GitHub, PyPI y npm. Aun así: el proyecto montado se puede modificar (revisa la rama antes de mezclar) y
+la credencial de Claude está en el entorno del contenedor porque el CLI la necesita (usa una de
+`claude setup-token`, que puedes revocar). El hook sigue activo dentro de Docker; las dos capas se suman.
+
 **Corre los agentes dentro de Docker** si el proyecto tiene algo valioso cerca: los agentes tienen Bash.
 `docker/` trae una imagen que solo ve el proyecto montado, corre sin privilegios y, con el firewall, solo sale a
 Anthropic, GitHub, PyPI y npm por IPv4 (IPv6 queda cerrado). Si al arrancar api.anthropic.com no responde, el

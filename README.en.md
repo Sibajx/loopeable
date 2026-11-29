@@ -70,6 +70,31 @@ file (`LOOPEABLE_AVISOS_ENV`, HTTPS origin); `entrada.sh` hands it to loopeable 
 the agents. For 24/7 on a server with systemd and phone notifications, see
 [`despliegue/SERVER.md`](despliegue/SERVER.md).
 
+## Security: what the brakes cover and what they don't
+
+The tool brakes are a `PreToolUse` hook (`frenos.py`) running in loopeable's process, not in the model: an agent
+can't turn it off or talk it down. It applies to every role and to their subagents (`Task` tool): confirmed in a
+real run on 29 Nov, when an implementer's tester subagent had `git status` and `cat .env` denied. If the hook
+itself fails, the action is denied.
+
+**What it covers:** honest mistakes by an agent working in good faith — a habitual `git push`, `cat .env` to "check
+the config", editing `loopeable.toml`, `.github/` or `CLAUDE.md`, reading outside the project, `npm publish`,
+`wrangler deploy`. That's what agents actually do, and they get denied with the reason.
+
+**What it doesn't:** an agent trying to hide (say, after a prompt injection in something it read). The hook matches
+each call's text with regular expressions, not what happens afterwards:
+- a script that builds the command in another language (`python -c "…['gi'+'t','push']…"`), or one the agent first
+  wrote into a project file and then runs (`sh task.sh`, the tests themselves);
+- the processes those scripts start, their file reads and their network (`curl` to any URL, except `| sh`);
+- whatever the OS user can do: on the host, the agent runs as you and sees what you see.
+
+**When to use Docker:** whenever something valuable is nearby (`~/.ssh` keys, other repos, `.env` files with
+production credentials) or you'll run unattended overnight. Docker is the real box: the container only sees the
+mounted project, runs unprivileged and, with `LOOPEABLE_FIREWALL=1` (set by `compose.yml`), only reaches Anthropic,
+GitHub, PyPI and npm. Still, the mounted project can be modified (review the branch before merging) and the Claude
+credential is in the container's environment because the CLI needs it (use one from `claude setup-token`, which you
+can revoke). The hook stays active inside Docker; the two layers add up.
+
 Tests: `uv run --extra dev pytest` exercises the whole orchestrator with a fake AI — no cost.
 
 > ⚠️ loopeable automates; it doesn't guarantee. Review the branch before merging. MIT licensed.
