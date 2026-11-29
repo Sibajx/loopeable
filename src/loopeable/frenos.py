@@ -27,9 +27,10 @@ COMANDOS_PROHIBIDOS = [
      r"terraform\s+(apply|destroy)|docker\s+push|npm\s+publish|twine\s+upload|uv\s+publish)\b",
      "despliegues y publicaciones: requieren tu OK"),
     (r"\bcat\s+[^|;]*\.env\b|\bsecurity\s+find-generic-password\b", "leer secretos"),
-    # Volcar el entorno: printenv con o sin nombre; env, set, export -p o declare -p/-x solos o con | > ; & ).
-    (r"(?<![\w.-])printenv\b|(?<![\w.$/-])env\s*($|[|>;&)])|"
-     r"(^|[;&|(`]\s*)(set|export(\s+-p)?|declare\s+-[a-z]*[px][a-z]*)\s*($|[|>;&)])", "leer secretos del entorno"),
+    # Volcar el entorno: printenv con o sin nombre; en posición de comando, env (también /usr/bin/env o con opciones,
+    # env -0), set, export -p o declare -p/-x solos o con | > ; & ) `. `cd env &&` o `venv env` (virtualenv) no.
+    (r"(?<![\w.-])printenv\b|(^|[;&|(`\n]\s*)((\S*/)?env(\s+-\S+)*|set|export(\s+-p)?|declare\s+-[a-z]*[px][a-z]*)"
+     r"\s*($|[|>;&)`])", "leer secretos del entorno"),
     (r"\$\{?\w*(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL)\w*", "leer secretos del entorno"),
     # os.environ["X_KEY"], os.getenv('GH_TOKEN'), process.env.API_SECRET, ENV.fetch("…"): el nombre en mayúsculas.
     (r"(environ|getenv|process\.env|(?-i:ENV))(\.get|\.fetch)?\W{1,4}"

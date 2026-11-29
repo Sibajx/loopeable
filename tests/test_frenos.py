@@ -70,6 +70,16 @@ def test_bash_el_valor_de_exclude_filtra_aunque_nombre_un_prohibido(tmp_path):
         assert n(cmd), cmd
 
 
+def test_env_solo_cuenta_en_posicion_de_comando():
+    # Una carpeta env (virtualenv) no es volcar el entorno; /usr/bin/env y env con opciones sí.
+    for cmd in ["/usr/bin/env | grep KEY", "env -0 | grep KEY", "echo $(/usr/bin/env)", "echo `env`", "x=1; env",
+                "cd src\nenv | grep KEY"]:
+        assert negar("Bash", {"command": cmd}), cmd
+    for cmd in ["cd env && ls", "ls env;", "ls env", "python -m venv env", "source env/bin/activate && pytest",
+                "./env/bin/python -m pytest", "env -i FOO=1 make"]:
+        assert not negar("Bash", {"command": cmd}), cmd
+
+
 def test_hook_devuelve_deny():
     h = frenos.hook(Path("/proy"), RUTAS)
     r = asyncio.run(h({"tool_name": "Bash", "tool_input": {"command": "git push"}}, None, {}))
