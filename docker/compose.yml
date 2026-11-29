@@ -34,7 +34,8 @@ services:
     # saca del entorno y se los pasa a loopeable por un descriptor, para que los agentes no los vean.
     # Pasan por el descriptor todos los nombres definidos en este archivo, los de [avisos] ntfy_env y
     # telegram_token_env y [notion] token_env del toml, y los de LOOPEABLE_SECRETOS_AVISOS (ver entrada.sh); la
-    # credencial del CLI (ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN) no, porque el CLI la necesita.
+    # credencial y la configuración del CLI y del sistema (ANTHROPIC_*, CLAUDE_*, DISABLE_*, TZ, LANG, LC_*, proxies)
+    # no: se quedan en el entorno porque el CLI las necesita, y entrada.sh lo dice al arrancar.
     # GH_TOKEN (para [entrega] pr) también va en este archivo y siempre pasa por el descriptor. En el contenedor no
     # hay llaves SSH: un origin SSH de GitHub se sube por HTTPS con el token (solo en ese push).
     env_file:

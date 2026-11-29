@@ -257,3 +257,31 @@ def test_archivo_de_avisos_montado_donde_solo_root_entra():
     compose = (RAIZ / "docker" / "compose.yml").read_text()
     assert "target: /etc/loopeable/avisos.env" in compose and "create_host_path: false" in compose
     assert "install -d -m 0700 /etc/loopeable" in DOCKERFILE.read_text()
+
+
+def test_entrada_deja_la_configuracion_del_cli_del_archivo_de_avisos(tmp_path):
+    """El archivo de avisos es el único env_file: ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, TZ o un proxy puestos ahí
+    llegan a loopeable (y al CLI) y no al descriptor; lo dice en la terminal. Los demás nombres sí salen, y un nombre
+    de configuración que el toml pide como secreto sale igual."""
+    import sys
+    archivo = tmp_path / "avisos.env"
+    archivo.write_text("NTFY_URL=https://ntfy.example/tema\nANTHROPIC_BASE_URL=http://proxy.local\n"
+                       "ANTHROPIC_AUTH_TOKEN=tok-alt\nTZ=America/Mexico_City\nHTTPS_PROXY=http://p:3128\n"
+                       "ANTHROPIC_CUSTOM_HEADERS=x\n")
+    toml = tmp_path / "loopeable.toml"
+    toml.write_text('[avisos]\ntelegram_token_env = "ANTHROPIC_CUSTOM_HEADERS"\ntelegram_chat = "1"\n')
+    quedan = {"ANTHROPIC_BASE_URL": "http://proxy.local", "ANTHROPIC_AUTH_TOKEN": "tok-alt",
+              "TZ": "America/Mexico_City", "HTTPS_PROXY": "http://p:3128"}
+    r = _correr_entrada(tmp_path / "f", LOOPEABLE_ARCHIVO_AVISOS=str(archivo), LOOPEABLE_PYTHON=sys.executable,
+                        LOOPEABLE_TOML=str(toml), NTFY_URL="https://ntfy.example/tema", ANTHROPIC_CUSTOM_HEADERS="x",
+                        **quedan)
+    assert r.returncode == 0, r.stderr
+    entorno = (tmp_path / "f" / "env").read_text().splitlines()
+    fd = (tmp_path / "f" / "fd").read_text().splitlines()
+    for nombre, valor in quedan.items():
+        assert f"{nombre}={valor}" in entorno, nombre
+        assert not any(l.startswith(f"{nombre}=") for l in fd), nombre
+        assert f"entrada: {nombre} viene del archivo de avisos" in r.stderr, nombre
+    assert "NTFY_URL=https://ntfy.example/tema" in fd and not any(l.startswith("NTFY_URL=") for l in entorno)
+    assert "ANTHROPIC_CUSTOM_HEADERS=x" in fd and not any(l.startswith("ANTHROPIC_CUSTOM_HEADERS=") for l in entorno)
+    assert "ANTHROPIC_CUSTOM_HEADERS viene" not in r.stderr

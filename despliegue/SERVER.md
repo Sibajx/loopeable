@@ -77,7 +77,10 @@ Sin timer, `correr --cada 2h` repite dentro del mismo contenedor hasta `parar`; 
 
   Puedes usar el nombre que quieras en `ntfy_env`: `entrada.sh` saca del entorno de los agentes todo nombre definido
   en ese archivo y los que el toml pone en `ntfy_env`, `telegram_token_env` y `[notion] token_env`, y se los pasa a
-  loopeable por un descriptor. Si alguno siguiera en el entorno, o un valor trae un salto de línea, no arranca.
+  loopeable por un descriptor. Si alguno siguiera en el entorno, o un valor trae un salto de línea, no arranca. La
+  configuración del CLI y del sistema que pongas en ese archivo (`ANTHROPIC_*`, `CLAUDE_*`, `DISABLE_*`, `TZ`, `LANG`,
+  `LC_*`, proxies) se queda en el entorno (los agentes la ven) y lo dice al arrancar: no pongas ahí un secreto con
+  esos nombres si no es para el CLI.
 - **Tablero:** `.loopeable/TABLERO.md` se actualiza en cada cambio (por SSH: `loopeable estado`). Para verlo por web
   en vivo, sigue «Tablero desde el celular» (abajo): `loopeable tablero` detrás de Cloudflare Tunnel + Access.
   Nunca lo publiques sin Access: incluye nombres de archivos y notas de tu código.

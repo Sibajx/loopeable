@@ -346,7 +346,8 @@ PROYECTO=$PWD docker compose -f ~/loopeable/docker/compose.yml run --rm loopeabl
 La imagen trae `gh` para `[entrega] pr`. El token va en el archivo de secretos (`LOOPEABLE_AVISOS_ENV`, una línea
 `GH_TOKEN=…`, con permiso de push y PR solo en ese repo). Si el origin es SSH de GitHub (`git@github.com:…`), ese
 push va por HTTPS con el token (`pushInsteadOf` solo en ese comando; la config del repo no cambia). `entrada.sh` saca el token del
-entorno (y todo nombre definido en ese archivo, más los que el toml pone en `ntfy_env`, `telegram_token_env` y
+entorno (y todo nombre definido en ese archivo salvo la configuración del CLI y del sistema: `ANTHROPIC_*`, `CLAUDE_*`,
+`DISABLE_*`, `TZ`, `LANG`, `LC_*` y los proxies, que se quedan y lo avisa al arrancar; más los que el toml pone en `ntfy_env`, `telegram_token_env` y
 `[notion] token_env`; un valor con salto de línea no arranca) y se lo pasa a loopeable por un descriptor, así los
 agentes nunca lo ven; solo loopeable lo usa para el push y
 el PR. Si prefieres no meter un token al contenedor, deja `pr = false` y sube la rama desde el host.

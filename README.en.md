@@ -140,7 +140,8 @@ Needs git, Python ≥ 3.11 and Claude credentials (`ANTHROPIC_API_KEY` or `CLAUD
 `claude setup-token`). Run agents inside Docker (`docker/`, sandboxed, optional egress firewall that re-resolves its
 domains every 45 min, `LOOPEABLE_FIREWALL_REFRESCO`, 0 disables) when anything valuable is nearby — agents have Bash. The image ships `gh` for `[entrega] pr`: put `GH_TOKEN` in the secrets
 file (`LOOPEABLE_AVISOS_ENV`; a GitHub SSH origin is pushed over HTTPS); `entrada.sh` hands it to loopeable through a file descriptor, never to
-the agents (likewise every name defined in that file and the ones the toml sets in `ntfy_env`, `telegram_token_env`
+the agents (likewise every name defined in that file except CLI and system settings — `ANTHROPIC_*`,
+`CLAUDE_*`, `DISABLE_*`, `TZ`, `LANG`, `LC_*` and proxies stay, with a note at startup — and the ones the toml sets in `ntfy_env`, `telegram_token_env`
 and `[notion] token_env`; a value with a line break stops the start). For 24/7 on a server with systemd and phone notifications, see
 [`despliegue/SERVER.md`](despliegue/SERVER.md); it also walks through viewing the live dashboard from your phone
 behind Cloudflare Tunnel + Access (email policy; the dashboard still listens only on 127.0.0.1).
