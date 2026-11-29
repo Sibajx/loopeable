@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import time
+import unicodedata
 from pathlib import Path
 
 from . import avisos, control, frenos, git_ops, ia, notion, roles
@@ -105,6 +106,32 @@ class ControlSinAprobar(Exception):
         super().__init__(", ".join(archivos))
         self.archivos = archivos
 
+
+
+_VACIAS = {"a", "al", "con", "de", "del", "el", "en", "la", "las", "lo", "los", "para", "por", "que", "un", "una",
+           "y", "o", "the", "an", "of", "to", "for", "and", "in", "on", "with"}
+
+
+def _palabras(titulo: str) -> set[str]:
+    sin_acentos = unicodedata.normalize("NFKD", titulo.lower()).encode("ascii", "ignore").decode()
+    palabras = re.findall(r"[a-z0-9_.]+", sin_acentos)
+    return {_raiz(w) for w in palabras if w not in _VACIAS}
+
+
+def _raiz(w: str) -> str:
+    """Raíz burda: «pruebas»/«prueba», «sesiones»/«sesión», «fixtures»/«fixture» cuentan igual."""
+    for fin in ("s", "e"):
+        if w.endswith(fin) and len(w) > 3:
+            w = w[:-1]
+    return w
+
+
+def titulo_parecido(a: str, b: str, umbral: float = 0.8) -> bool:
+    """Dos títulos de tarea dicen lo mismo: Jaccard de sus palabras (sin acentos, vacías ni plurales) ≥ umbral."""
+    pa, pb = _palabras(a), _palabras(b)
+    if not pa or not pb:
+        return a.strip().lower() == b.strip().lower()
+    return len(pa & pb) / len(pa | pb) >= umbral
 
 class Orquestador:
     def __init__(self, raiz: Path, cfg: dict, log=print):
@@ -775,6 +802,7 @@ class Orquestador:
             return (self.cfg["hecho"]["pruebas"] or detectar_pruebas(wt)) + prueba_propia
 
         huellas, historia, resultado = [], [], "FALLÓ"
+        pedidos: list[str] = []                      # lo que el revisor ya pidió: se lo recordamos en cada intento
         self.log(f"🔁 {tid} · {t['titulo']}")
 
         async def integrar(intento: int) -> str:
@@ -889,17 +917,34 @@ class Orquestador:
                     "revisor", perfil_contexto=self.perfil_ctx, perfil_revision=self.perfil_rev or "(nada extra)",
                     tid=tid, titulo=t["titulo"], cuerpo=t["cuerpo"],
                     criterios_globales="\n".join(f"- {c}" for c in self.cfg["hecho"]["criterios"]) or "- (ninguno)",
-                    diff=cambio[:80000], como_revisar=roles.REVISAR_CHICO if chico else roles.REVISAR_COMPLETO),
+                    diff=cambio[:80000], como_revisar=roles.REVISAR_CHICO if chico else roles.REVISAR_COMPLETO,
+                    pedidos_anteriores="\n".join(f"- {c}" for c in pedidos[-30:]) or "(es la primera revisión)",
+                    otras_tareas=self._otras_tareas(tid)),
                     wt, tid, roles.LECTURA, False, roles.ESQUEMA_REVISION, None if chico else roles.PARA_REVISAR,
                     modelo=self.M.get("implementador", "") if chico else None,
                     etiqueta=f"{'chico' if chico else 'completo'} ({lineas} líneas, {archivos} archivos"
                              + (f", {binarios} binarios)" if binarios else ")"))
                 dv = rv.datos if isinstance(rv.datos, dict) else {}
+                fuera = [s for s in dv.get("fuera_de_alcance") or [] if isinstance(s, dict) and s.get("titulo")]
+                if fuera and not rv.error:
+                    # Lo que no pide esta tarea no la bloquea: se vuelve otra (con los topes de _subtareas).
+                    self.est.evento(tid, "fuera-de-alcance", "; ".join(s["titulo"] for s in fuera)[:1000])
+                    self._subtareas(t, [{"criterios": [], **s} for s in fuera])
                 if rv.error or not dv.get("aprobado"):
                     cambios = dv.get("cambios") or [rv.error or "el revisor no dio veredicto"]
                     historia.append(f"intento {intento}: el revisor pidió {len(cambios)} cambios")
                     self._rechazo(tid, "revisor pidió:\n" + "\n".join(f"- {c}" for c in cambios))
                     retro = "El revisor pidió:\n" + "\n".join(f"- {c}" for c in cambios)
+                    pedidos += [c for c in cambios if c not in pedidos]
+                    if intento == self.L["intentos"] and not rv.error and dv.get("severidad") != "alta":
+                        # Pasó las pruebas y lo que falta no es grave: no se tira a FALLÓ, lo decide el dueño.
+                        # Lo hecho queda en su rama (_rescatar) y se retoma al responder.
+                        self.est.cambiar(tid, nota=(
+                            f"pasa las pruebas, pero tras {intento} intentos el revisor sigue pidiendo cambios "
+                            f"(severidad {dv.get('severidad') or 'sin indicar'}): "
+                            + "; ".join(cambios)[:600] + ". Responde «acepta tal cual» o di qué hacer"))
+                        resultado = "DECISIÓN"
+                        return resultado
                     continue
 
                 git_ops.commit(wt, f"loopeable {tid}: {t['titulo']}")
@@ -1008,13 +1053,23 @@ class Orquestador:
         self.est.evento(tid, "respaldo", f"no pude retomar «{ultimo[:80]}»: quedó en {copia}; empiezo de cero")
         return False, ""
 
+    def _otras_tareas(self, tid: str) -> str:
+        """Títulos de las demás tareas vivas del plan, para que el revisor no pida aquí lo que hace otra."""
+        otras = [f"- {x['id']} · {x['titulo']} ({x['estado']})" for x in self.est.todas() if x["id"] != tid]
+        return "\n".join(otras[:60]) or "(ninguna)"
+
     def _subtareas(self, padre: dict, subs: list[dict]):
-        """Los loops crean loops: lo que un loop descubre se vuelve otra tarea (con tope de profundidad y total)."""
+        """Los loops crean loops: lo que un loop descubre se vuelve otra tarea (con tope de profundidad y total).
+        Una con un título casi igual a otra que ya existe no se crea (en la corrida real del 29-nov el revisor y el
+        implementador crearon «la misma» tarea con dos títulos apenas distintos)."""
         for s in subs:
             if padre["profundidad"] + 1 > self.L["profundidad"] or len(self.est.todas()) >= self.L["tareas"]:
                 self.est.evento(padre["id"], "subtarea-descartada", s.get("titulo", ""))
                 continue
-            if any(x["titulo"].strip().lower() == s["titulo"].strip().lower() for x in self.est.todas()):
+            igual = next((x for x in self.est.todas() if titulo_parecido(x["titulo"], s["titulo"])), None)
+            if igual:
+                if igual["titulo"].strip().lower() != s["titulo"].strip().lower():
+                    self.est.evento(padre["id"], "subtarea-repetida", f"{s['titulo']} ≈ {igual['id']}")
                 continue
             tid = self.est.nueva(s["titulo"], roles.cuerpo_tarea(s), min(3, padre["prioridad"] + 1),
                                  depende=[padre["id"]], profundidad=padre["profundidad"] + 1, padre=padre["id"],

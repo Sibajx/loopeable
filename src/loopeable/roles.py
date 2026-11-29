@@ -91,7 +91,16 @@ ESQUEMA_IMPLEMENTAR = {
 
 ESQUEMA_REVISION = {
     "type": "object",
-    "properties": {"aprobado": {"type": "boolean"}, "cambios": _lista, "resumen": _str},
+    "properties": {
+        "aprobado": {"type": "boolean"},
+        "cambios": _lista,
+        # La más alta de los `cambios`: en el último intento, un rechazo que no es "alta" pasa a DECISIÓN.
+        "severidad": {"type": "string", "enum": ["alta", "media", "baja"]},
+        # Mejoras reales pero fuera de lo que pide la tarea: se vuelven otras tareas, no bloquean esta.
+        "fuera_de_alcance": {"type": "array", "items": {"type": "object", "properties": {
+            "titulo": _str, "descripcion": _str, "criterios": _lista}, "required": ["titulo"]}},
+        "resumen": _str,
+    },
     "required": ["aprobado"],
 }
 

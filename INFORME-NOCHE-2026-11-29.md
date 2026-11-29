@@ -220,9 +220,20 @@ cambié o decidí, para revisarla en la mañana.
 
 - Cierre de la segunda tanda (README.md, README.en.md): revisé juntos los commits de Q01-Q14 y sus revisiones buscando cambios que se pisaran. En el código no encontré choques (suite verde, ruff sin redefiniciones; los dos cambios al hook Stop, Q13b y Q13c, se suman; Q14 apaga los hooks del repo en las sesiones y el hook Stop ya dice que es para tus sesiones de Claude Code). Sí había dos incoherencias de documentación: (1) tras Q07 los README listaban los dominios que el firewall abre siempre sin `codeload.github.com` (que SERVER.md y `firewall.sh` sí tienen) y decían «PyPI, npm» sin nombrar `pypi.org`, `files.pythonhosted.org` ni `registry.npmjs.org`; (2) README.en no decía que dentro de una corrida de loopeable los hooks del proyecto no corren (Q14), como sí dice el español. Prueba: `test_los_readme_nombran_cada_dominio_fijo_del_firewall` (cada dominio de la lista fija de `firewall.sh` aparece en los dos README).
 
+- Corrida real del clon de security-suite (29-nov, 08:10-08:45, con C03-C05 y sin conectores; copia en /tmp, tu repo de la suite no se tocó): `planear` sacó 10 tareas por 1.02 USD; la corrida gastó 13.56 USD y no terminó ninguna. T01, T03 y T05 pasaban las pruebas pero terminaron FALLÓ tras 3 intentos: el revisor pedía 6-12 cambios en cada vuelta, distintos cada vez, y varios eran trabajo de otras tareas del plan (el fixture de T06, una subtarea de ejemplo). Las otras 14 quedaron bloqueadas por dependencias: el planificador hizo depender T02 de T01 sin necesidad. Además salieron subtareas duplicadas con títulos casi iguales: T11/T14 y T12/T15. El rescate de C03 funcionó: lo hecho está en las ramas `loopeable/2026-11-29_0333--T0x--respaldo-*` de esa copia. DECISIÓN TOMADA en T10 (modo rápido «app hecha con IA»): un quinto modo explícito `rapido-ia` que se elige a mano, sin autodetección.
+- H01 (convergencia del revisor; roles.py, agentes/revisor.md, orquestador.py), el arreglo de lo anterior:
+  - El revisor recibe lo que ya pidió en los intentos anteriores y los títulos de las demás tareas del plan. Se le dice que no repita pedidos de otra forma ni sume pedidos nuevos salvo de severidad alta.
+  - El esquema suma `severidad` (alta, media o baja) y `fuera_de_alcance`: lo que mejoraría el proyecto pero no pide la tarea se vuelve otra tarea (con los topes de siempre) y no bloquea esta.
+  - DECISIÓN TOMADA: en el último intento, un rechazo que no es de severidad alta (o sin severidad) deja la tarea en DECISIÓN en vez de FALLÓ. La nota trae los pedidos y lo hecho queda en su rama; respondes «acepta tal cual» o qué hacer. Un error de la sesión del revisor sigue contando como FALLÓ.
+  - `_subtareas` ya no crea una tarea con un título casi igual a otra existente: compara las palabras sin acentos, sin palabras vacías y sin plurales (Jaccard ≥ 0.8) y deja un evento `subtarea-repetida`.
+  - Pruebas nuevas: `test_revisor_que_sigue_pidiendo_cosas_menores_pasa_a_decision_y_recuerda_lo_pedido`, `test_lo_fuera_de_alcance_del_revisor_es_otra_tarea_y_no_bloquea` y `test_subtareas_con_titulo_casi_igual_no_se_duplican`. Las tres fallan sin el arreglo.
+  - Suite: 425 pasan y 1 se salta.
+  - No lo probé con Claude real: falta volver a correr el clon de la suite con `loopeable reintentar`, que costaría unos 10 USD más.
+  - Queda abierto: las dependencias innecesarias del planificador (T02→T01) no las toqué. El prompt del planificador ya pide depender solo cuando hace falta; un freno en código necesitaría saber qué archivos toca cada tarea.
+
 ## Lo que queda abierto
 
-Estado al cierre: suite completa en verde (422 pasan, 1 se salta; eran 336 antes de la segunda tanda). Nada se mezcló a `main` ni se subió.
+Estado al cierre: suite completa en verde (425 pasan, 1 se salta, con H01; eran 336 antes de la segunda tanda). Nada se mezcló a `main` ni se subió.
 
 **No probado contra el servicio real** (todo pasa con la IA falsa o con `gh`/HTTP simulados; aquí no había
 credenciales ni cuentas para probarlo de verdad):

@@ -22,7 +22,9 @@
     "enlaza <carpeta> <enlace>"   escribe <carpeta>/settings.json y el symlink <enlace> → <carpeta> → LISTO
     "deja-idea", "deja-topa", "deja-falla"  dejan planes en la bandeja a media corrida (ver más abajo)
 - integrador: resuelve conflictos quedándose con las dos versiones, sin marcadores (salvo las "choca").
-- revisor: aprueba todo salvo "rechaza-una-vez" la primera vez.
+- revisor: aprueba todo salvo "rechaza-una-vez" la primera vez. Con títulos "escribe … rechaza-media" o
+  "… rechaza-alta" rechaza siempre (un pedido nuevo cada vez, con esa severidad); con "… fuera-alcance" aprueba y
+  manda "escribe extra.txt extra" como fuera de alcance. Cada prompt del revisor queda en REVISIONES.
 """
 import json
 import os
@@ -31,6 +33,7 @@ from pathlib import Path
 
 LLAMADAS = []
 SESIONES = []          # (titulo, ia.Sesion) de cada llamada: modelo, subagentes, tope de USD…
+REVISIONES = []        # (titulo, prompt) de cada llamada al revisor
 _rechazos = set()
 
 
@@ -134,6 +137,15 @@ def responder(rol, prompt, cwd, esquema, sesion=None):
             return {"costo": 0.60, "error": "ProcessError: Command failed with exit code 1 (exit code: 1)\n"
                                             "Error output: Check stderr output for details",
                     "stderr": f"Budget limit reached ($0.60 of ${sesion.usd_max:.2f}); stopping background agents."}
+        REVISIONES.append((titulo, prompt))
+        for sev in ("media", "alta"):
+            if titulo.endswith(f"rechaza-{sev}"):
+                n = sum(1 for t, _ in REVISIONES if t == titulo)
+                return {"datos": {"aprobado": False, "severidad": sev, "cambios": [f"pedido {n} de {titulo}"]},
+                        "costo": 0.01}
+        if titulo.endswith("fuera-alcance"):
+            return {"datos": {"aprobado": True, "fuera_de_alcance": [
+                {"titulo": "escribe extra.txt extra", "criterios": ["existe extra.txt"]}]}, "costo": 0.01}
         if titulo == "rechaza-una-vez" and (titulo, str(cwd)) not in _rechazos:   # una vez por proyecto
             _rechazos.add((titulo, str(cwd)))
             return {"datos": {"aprobado": False, "cambios": ["agrega una prueba"]}, "costo": 0.01}

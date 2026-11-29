@@ -2642,3 +2642,48 @@ def test_settings_del_repo_sin_comandos_no_frena(tmp_path):
     (r / ".claude" / "settings.json").unlink()
     (r / "sub" / ".claude" / "settings.json").unlink()
     assert ia.ajustes_que_ejecutan(r / "sub") is None
+
+
+def test_revisor_que_sigue_pidiendo_cosas_menores_pasa_a_decision_y_recuerda_lo_pedido(tmp_path):
+    # H01, corrida real del 29-nov (clon de security-suite): el revisor pedía 6-12 cambios nuevos en cada intento y
+    # tres tareas que pasaban las pruebas terminaron FALLÓ. Ahora ve lo que ya pidió y, en el último intento, un
+    # rechazo que no es de severidad alta lo decide el dueño (lo hecho queda en su rama).
+    r = repo(tmp_path, [{"titulo": "escribe m.txt rechaza-media"}, {"titulo": "escribe a.txt rechaza-alta"}],
+             paralelo=1)
+    res, est = correr(r)
+    e = estados(est)
+    assert e == {"escribe m.txt rechaza-media": "DECISIÓN", "escribe a.txt rechaza-alta": "FALLÓ"}, e
+    tm = next(t for t in est.todas() if t["titulo"] == "escribe m.txt rechaza-media")
+    assert "pedido 3" in tm["nota"] and "acepta tal cual" in tm["nota"]
+    rama_t = f"{res['rama']}--{tm['id']}"
+    assert "m.txt" in sh(r, "git", "ls-tree", "-r", "--name-only", rama_t)      # lo hecho sigue en su rama
+    prompts = [p for t, p in falsa().REVISIONES if t == "escribe m.txt rechaza-media"]
+    assert "(es la primera revisión)" in prompts[0]
+    assert "pedido 1 de" in prompts[1] and "pedido 2 de" in prompts[2]
+    assert "escribe a.txt rechaza-alta" in prompts[0]                         # ve las otras tareas del plan
+
+
+def test_lo_fuera_de_alcance_del_revisor_es_otra_tarea_y_no_bloquea(tmp_path):
+    r = repo(tmp_path, [{"titulo": "escribe f.txt fuera-alcance"}])
+    res, est = correr(r)
+    e = estados(est)
+    assert e == {"escribe f.txt fuera-alcance": "HECHA", "escribe extra.txt extra": "HECHA"}, e
+    assert any(x["tipo"] == "fuera-de-alcance" for t in est.todas() for x in est.eventos(t["id"], 50))
+
+
+def test_subtareas_con_titulo_casi_igual_no_se_duplican(tmp_path):
+    from loopeable.orquestador import titulo_parecido
+    assert titulo_parecido("Agregar pruebas del login", "agregar prueba para el Login")
+    assert titulo_parecido("Añadir fixture de sesión", "anadir fixtures de sesion")
+    assert not titulo_parecido("Agregar pruebas del login", "Agregar pruebas del registro")
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    orq.preparar()
+    padre = orq.est.tarea(orq.est.nueva("padre", "d"))
+    orq._subtareas(padre, [{"titulo": "Agregar pruebas del login", "criterios": []}])
+    orq._subtareas(padre, [{"titulo": "agregar prueba para el Login", "criterios": []},
+                           {"titulo": "Agregar pruebas del registro", "criterios": []}])
+    titulos = [t["titulo"] for t in orq.est.todas()]
+    assert titulos.count("Agregar pruebas del login") == 1 and "agregar prueba para el Login" not in titulos
+    assert "Agregar pruebas del registro" in titulos
+    assert any(x["tipo"] == "subtarea-repetida" for x in orq.est.eventos(padre["id"], 50))
