@@ -415,6 +415,17 @@ def test_credenciales_de_herramientas_prohibidas_por_defecto():
         assert not negar("Bash", {"command": cmd}), cmd
 
 
+def test_comodin_sin_punto_no_alcanza_carpetas_de_credenciales():
+    # `*` y `**` no alcanzan un nombre que empieza con `.` (como en bash): `**/*` o `*/*` no nombran `.aws/x`.
+    for glob in ["**/*", "src/**/*", "**/config", "*/config"]:
+        assert not negar("Glob", {"pattern": glob}), glob
+    for cmd in ["ls */*", "du -sh */*", "wc -l */*.py"]:
+        assert not negar("Bash", {"command": cmd}), cmd
+    for glob in ["**/.aws/*", "**/.kube/config", ".ssh/**", "**/.*/config"]:
+        assert negar("Glob", {"pattern": glob}), glob
+    assert negar("Bash", {"command": "cat */.ssh/*"})
+
+
 def test_bash_no_nombra_rutas_fuera_del_proyecto(tmp_path, monkeypatch):
     # Bash no lee (ni escribe) fuera del proyecto, salvo lo del sistema: credenciales, tu $HOME y otros proyectos no.
     raiz = tmp_path / "proy"

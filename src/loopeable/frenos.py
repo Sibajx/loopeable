@@ -163,9 +163,12 @@ def glob_prohibido(glob: str, prohibidas: list[str]) -> str | None:
         if "/" in resto.rstrip("/"):
             # `**/.kube/config`, `**/.ssh/**`: el ejemplo lleva sus carpetas (`.kube/config`, `.ssh/x`) y se compara
             # con la cola del glob, no con el nombre suelto (si no, `conf*` o `x*` alcanzarían a cualquiera).
+            # Como en bash, un `.` inicial se escribe explícito: `*` o `**` no alcanzan `.aws` ni `.kube`.
             ejemplo = Path(re.sub(r"\*+|\?", "x", resto)).parts
             cola = Path(glob).parts[-len(ejemplo):]
-            if len(cola) == len(ejemplo) and all(fnmatch.fnmatchcase(e, g) for e, g in zip(ejemplo, cola)):
+            if len(cola) == len(ejemplo) and all(fnmatch.fnmatchcase(e, g) and (g.startswith(".") or
+                                                                                 not e.startswith("."))
+                                                 for e, g in zip(ejemplo, cola)):
                 return patron
         elif not sin_letras and fnmatch.fnmatch(_ejemplo(patron), nombre):
             return patron
