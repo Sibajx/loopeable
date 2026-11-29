@@ -82,6 +82,7 @@ def texto_issue(issue: dict) -> str:
 
 class Freno(Exception):
     """Un límite global se cumplió: la tarea vuelve a PENDIENTE y la corrida termina limpio."""
+    nuevas: list[str] = []      # desde planear(): las tareas que ya creó antes del Freno (para avisarlas igual)
 
 
 class Orquestador:
@@ -509,8 +510,9 @@ class Orquestador:
             try:
                 r = await self.sesion("planificador", prompt, self.raiz, "plan", herramientas,
                                       False, roles.ESQUEMA_PLAN, roles.PARA_PLANEAR)
-            except Freno:
+            except Freno as f:
                 self._plan_fallido.add((str(p), h))     # tampoco se reintenta en esta corrida tras un Freno
+                f.nuevas = nuevas
                 raise
             if r.error or not isinstance(r.datos, dict):
                 self.log(f"   ⚠️  el planificador falló: {r.error or 'sin JSON'}; {nombre} se queda para la próxima")
@@ -1030,6 +1032,7 @@ class Orquestador:
                     nuevas = await self.planear(en_marcha=True)
                 except Freno as f:
                     motivo = freno_plan = str(f)
+                    nuevas = f.nuevas
                 propuestas = [t for tid in nuevas if (t := self.est.tarea(tid))["estado"] == "PROPUESTA"]
                 if propuestas:
                     e = self.estimado(len(propuestas))

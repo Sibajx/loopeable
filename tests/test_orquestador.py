@@ -1373,6 +1373,20 @@ def test_freno_del_planificador_a_media_corrida_se_mantiene(tmp_path):
     assert (r / ".loopeable" / "bandeja" / "z-topa.md").exists()                     # queda para la próxima
 
 
+def test_freno_del_planificador_no_calla_las_propuestas_ya_creadas(tmp_path):
+    # E01 (revisión): a-nueva.md se planea bien y z-topa.md frena en la misma llamada a planear(); las PROPUESTA
+    # de la primera se avisan igual (si no, con aprobar_plan esperarían sin que nadie se entere).
+    r = repo(tmp_path, [{"titulo": "deja-topa"}], paralelo=1, aprobar=True)
+    main(["-C", str(r), "planear"])
+    main(["-C", str(r), "aprobar", "todas"])
+    lineas = []
+    orq = Orquestador(r, config.cargar(r), log=lineas.append)
+    asyncio.run(orq.correr())
+    assert estados(orq.est)["escribe n.txt n"] == "PROPUESTA"
+    aviso = next(l for l in lineas if "Tareas nuevas esperando tu OK" in l)
+    assert "escribe n.txt n" in aviso
+
+
 def test_metricas_por_tarea_en_estado_json_ver_y_tablero(tmp_path, capsys):
     from loopeable.tablero import datos
     r = repo(tmp_path, [{"titulo": "rechaza-una-vez"}, {"titulo": "rompe"}])
