@@ -64,7 +64,7 @@ DEFECTO: dict = {
     },
     "entrega": {
         "rama": "loopeable/{fecha}",
-        "pr": False,            # abre un PR en borrador con `gh` al terminar
+        "pr": False,            # abre un PR en borrador con `gh` al terminar (en Docker, con GH_TOKEN por descriptor)
     },
     "cuenta": {
         # "plan": usa la sesión de Claude Code de esta máquina; consume los límites de tu suscripción y los "$"
@@ -287,7 +287,7 @@ bloquear_en = ["🔴"]
 
 [entrega]
 rama = "loopeable/{fecha}"
-pr = false
+pr = false                     # push + PR en borrador con gh (en Docker: GH_TOKEN en el archivo de secretos)
 
 [cuenta]
 modo = "plan"                  # plan = tu suscripción · api = la API key de api_env (créditos de API)

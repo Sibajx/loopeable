@@ -117,3 +117,22 @@ def test_firewall_comprueba_la_api_y_cierra_ipv6(tmp_path):
     mal = _correr_firewall(tmp_path / "mal", dig_falla="api.anthropic.com")    # DNS caído: el ipset sin Anthropic
     assert mal.returncode != 0 and "api.anthropic.com no responde" in mal.stderr
     assert (tmp_path / "mal" / "dig").read_text().split().count("api.anthropic.com") == 3   # reintenta
+
+
+def test_gh_token_va_por_el_descriptor_y_no_al_entorno(tmp_path):
+    """entrada.sh saca GH_TOKEN del entorno (lo heredarían los agentes) y se lo da a loopeable por el descriptor."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    falsos = {"stat": "echo 1000", "loopeable": 'env > "$LOG/env"; cat <&"$LOOPEABLE_FD_SECRETOS" > "$LOG/fd"'}
+    for nombre, cuerpo in falsos.items():
+        (bin_ / nombre).write_text(f"#!/bin/bash\n{cuerpo}\n")
+        (bin_ / nombre).chmod(0o755)
+    env = {"PATH": f"{bin_}:{os.environ['PATH']}", "LOG": str(tmp_path), "ANTHROPIC_API_KEY": "x",
+           "GH_TOKEN": "ghp_falso", "LOOPEABLE_SECRETOS_AVISOS": "OTRO"}     # una lista propia no lo deja fuera
+    r = subprocess.run(["bash", str(RAIZ / "docker" / "entrada.sh"), "correr"], env=env, capture_output=True,
+                       text=True)
+    assert r.returncode == 0, r.stderr
+    assert "GH_TOKEN=ghp_falso" in (tmp_path / "fd").read_text().splitlines()
+    assert "ghp_falso" not in (tmp_path / "env").read_text()
+    assert "signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg" in DOCKERFILE.read_text()
+    assert re.search(r"apt-get install[^\n]*\bgh\b", DOCKERFILE.read_text())

@@ -58,3 +58,17 @@ def test_avisos_plan_recomienda_ntfy_env_sin_mostrar_la_url():
     assert len(textos) == 1
     assert URL not in textos[0] and "tema-secreto" not in textos[0]
     assert not any("ntfy" in t for t in avisos_plan(DEFECTO))
+
+
+def test_gh_token_solo_para_la_entrega(monkeypatch, enviados):
+    """GH_TOKEN (por el descriptor o del entorno) sale de os.environ, que heredan las sesiones; solo lo ve gh."""
+    leer, escribir = avisos.os.pipe()
+    avisos.os.write(escribir, b"GH_TOKEN=del-descriptor\n")
+    avisos.os.close(escribir)
+    monkeypatch.setenv("LOOPEABLE_FD_SECRETOS", str(leer))
+    monkeypatch.setenv("GITHUB_TOKEN", "del-entorno")
+    avisos.guardar_secretos({"avisos": {}})
+    assert "GITHUB_TOKEN" not in avisos.os.environ and "GH_TOKEN" not in avisos.os.environ
+    from loopeable.config import entorno_cuenta                  # el env= que el orquestador da a cada sesión
+    assert not {"GH_TOKEN", "GITHUB_TOKEN"} & set(entorno_cuenta(_mezclar(DEFECTO, {})))
+    assert avisos.entorno_gh()["GH_TOKEN"] == "del-descriptor"

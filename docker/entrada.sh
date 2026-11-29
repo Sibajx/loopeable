@@ -18,8 +18,10 @@ fi
 # corren con su mismo usuario y podrían leer /proc/1/environ. Le llegan por el descriptor 3 y loopeable los guarda
 # en memoria (avisos.guardar_secretos). La variable de [avisos] ntfy_env también tiene que estar en esta lista: por
 # defecto van TELEGRAM_TOKEN y NTFY_URL; si usas otro nombre, ponlo en LOOPEABLE_SECRETOS_AVISOS.
+# El token de GitHub (GH_TOKEN o GITHUB_TOKEN, para [entrega] pr) va siempre por el mismo camino: solo loopeable
+# lo usa, para el push y `gh pr create`.
 secretos=""
-for v in ${LOOPEABLE_SECRETOS_AVISOS:-TELEGRAM_TOKEN NTFY_URL}; do
+for v in GH_TOKEN GITHUB_TOKEN ${LOOPEABLE_SECRETOS_AVISOS:-TELEGRAM_TOKEN NTFY_URL}; do
   [ -n "${!v:-}" ] && secretos+="$v=${!v}"$'\n'
   unset "$v"
 done

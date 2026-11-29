@@ -99,7 +99,7 @@ arrancar, porque cada tarea corre en un worktree del repo entero y el agente y l
 | `[modelos]` | modelo por rol: planificador, implementador, revisor, integrador, vigía, subagentes | Opus para planear y revisar, Sonnet para implementar, Haiku para el vigía |
 | `[rutas]` | `prohibidas` (ni leer ni escribir: secretos), `solo_lectura` (CI, .git; también vale para Bash), `permitidas`. Globs como en .gitignore: uno sin `/` (`**/secrets*`) atrapa el nombre o una carpeta dentro del proyecto, nunca las de arriba; `*` no cruza `/` | secretos · CI · .git · `.claude/`, `.mcp.json`, `CLAUDE.md` y `loopeable.toml` siempre |
 | `[puertas]` | `aprobar_plan`, `seguridad` (ruta a security-suite), `bloquear_en` | sí · apagada · 🔴 |
-| `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`; la única llave es `{fecha}` y el resultado tiene que ser un nombre de rama válido para git: sin espacios, `..`, `~`, `:`…), `pr` (push de la rama + PR en borrador con `gh`) | `loopeable/{fecha}` · no |
+| `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`; la única llave es `{fecha}` y el resultado tiene que ser un nombre de rama válido para git: sin espacios, `..`, `~`, `:`…), `pr` (push de la rama + PR en borrador con `gh`; en Docker pon `GH_TOKEN` en el archivo de secretos, con el origin por HTTPS) | `loopeable/{fecha}` · no |
 | `[cuenta]` | `modo`: `plan` (tu suscripción; los "$" son equivalente de API) o `api` (la key de `api_env`, p. ej. los créditos de API de Max/Ultra/Team); `plan`: free/pro/max/ultra/team/enterprise, para sugerir límites y avisar (Free no incluye Claude Code: solo `api`) | `plan` |
 | `[avisos]` | `ntfy_env` (recomendado: NOMBRE de la variable con la URL de ntfy, que es un secreto; en Docker va en `LOOPEABLE_SECRETOS_AVISOS`), `ntfy` (URL escrita en el toml, no recomendado), `telegram_token_env`, `telegram_chat`. Si falta la variable o el chat al arrancar, o un envío falla (HTTP 401, sin conexión), lo dice en la terminal y queda un evento `aviso-fallo` en el tablero, sin la URL ni el token | apagados |
 
@@ -139,6 +139,10 @@ contenedor sale con error en vez de correr sin salida a la API:
 ```bash
 PROYECTO=$PWD docker compose -f ~/loopeable/docker/compose.yml run --rm loopeable correr
 ```
+La imagen trae `gh` para `[entrega] pr`. El token va en el archivo de secretos (`LOOPEABLE_AVISOS_ENV`, una línea
+`GH_TOKEN=…`, con permiso de push y PR solo en ese repo) y el origin tiene que ser HTTPS: `entrada.sh` lo saca del
+entorno y se lo pasa a loopeable por un descriptor, así los agentes nunca lo ven; solo loopeable lo usa para el push y
+el PR. Si prefieres no meter un token al contenedor, deja `pr = false` y sube la rama desde el host.
 Para dejarlo 24/7 en un server con systemd y avisos al celular: [`despliegue/SERVER.md`](despliegue/SERVER.md).
 
 ## Ejemplo: hacer crecer security-suite

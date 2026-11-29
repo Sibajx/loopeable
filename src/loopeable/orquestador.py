@@ -61,7 +61,7 @@ class Orquestador:
         self.protegidas: dict[str, str] = {}
         self._candado = None                        # fd de .loopeable/corrida.lock mientras dure la corrida
         self.env = config_entorno(cfg)
-        avisos.guardar_secretos(cfg)                # el token de Telegram sale del entorno antes de lanzar agentes
+        avisos.guardar_secretos(cfg)                # tokens de avisos y de GitHub fuera del entorno de los agentes
         for aviso in avisos_plan(cfg):
             self.log(f"⚠️  {aviso}")
         for aviso in avisos.revisar(cfg):
@@ -776,12 +776,17 @@ class Orquestador:
             return f"no subo nada: {e}"
         if not shutil.which("gh"):
             return "no hay `gh`: sube la rama a mano"
+        env = avisos.entorno_gh()
+        # Con token (Docker: llega por el descriptor de entrada.sh) el push por HTTPS se autentica con gh, solo en
+        # este comando; sin token, git y gh usan tu configuración de siempre (llave SSH, keyring de gh).
+        cred = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"] \
+            if "GH_TOKEN" in env else []
         try:
-            git_ops.git(self.raiz, "push", "-u", "origin", self.rama)
+            git_ops.git(self.raiz, *cred, "push", "-u", "origin", self.rama, env=env)
             cuerpo = (self.dir / "TABLERO.md").read_text()
             r = subprocess.run(["gh", "pr", "create", "--draft", "--head", self.rama, "--title",
                                 f"loopeable: {self.cfg['objetivo'][:60]}", "--body", cuerpo],
-                               cwd=self.raiz, capture_output=True, text=True)
+                               cwd=self.raiz, capture_output=True, text=True, env=env)
             return (r.stdout or r.stderr).strip()
         except Exception as e:
             return f"no se pudo abrir el PR: {e}"

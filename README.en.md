@@ -65,7 +65,9 @@ since each task runs in a worktree of the whole repo; `loopeable pruebas` warns 
 
 Needs git, Python ≥ 3.11 and Claude credentials (`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` from
 `claude setup-token`). Run agents inside Docker (`docker/`, sandboxed, optional egress firewall) when anything
-valuable is nearby — agents have Bash. For 24/7 on a server with systemd and phone notifications, see
+valuable is nearby — agents have Bash. The image ships `gh` for `[entrega] pr`: put `GH_TOKEN` in the secrets
+file (`LOOPEABLE_AVISOS_ENV`, HTTPS origin); `entrada.sh` hands it to loopeable through a file descriptor, never to
+the agents. For 24/7 on a server with systemd and phone notifications, see
 [`despliegue/SERVER.md`](despliegue/SERVER.md).
 
 Tests: `uv run --extra dev pytest` exercises the whole orchestrator with a fake AI — no cost.

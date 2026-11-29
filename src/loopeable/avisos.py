@@ -5,6 +5,8 @@ El token de Telegram y la URL de ntfy de `ntfy_env` (quien la conoce lee y escri
 el entorno: `guardar_secretos` los saca de os.environ al arrancar, así no lo
 heredan las sesiones de los agentes (que tienen Bash) ni las pruebas. En Docker llega por un descriptor
 (LOOPEABLE_FD_SECRETOS, ver docker/entrada.sh) para que tampoco aparezca en /proc/1/environ.
+El token de GitHub (GH_TOKEN o GITHUB_TOKEN) sigue el mismo camino: solo loopeable lo usa, para el push y el PR
+de `[entrega] pr` (`entorno_gh`).
 """
 from __future__ import annotations
 
@@ -17,10 +19,12 @@ import urllib.parse
 import urllib.request
 
 _SECRETOS: dict[str, str] = {}
+GH = ("GH_TOKEN", "GITHUB_TOKEN")   # gh usa cualquiera de los dos; ninguno llega a los agentes
 
 
 def guardar_secretos(cfg: dict):
-    """Guarda en memoria el token de Telegram y la URL de ntfy (ntfy_env) y los quita del entorno del proceso."""
+    """Guarda en memoria el token de Telegram, la URL de ntfy (ntfy_env) y el de GitHub y los quita del entorno
+    del proceso (las sesiones heredan os.environ)."""
     fd = os.environ.pop("LOOPEABLE_FD_SECRETOS", "")
     if fd.isdigit():
         try:
@@ -32,9 +36,18 @@ def guardar_secretos(cfg: dict):
         except OSError:
             pass
     a = cfg.get("avisos", {})
-    for nombre in (a.get("telegram_token_env") or "", a.get("ntfy_env") or ""):
+    for nombre in (a.get("telegram_token_env") or "", a.get("ntfy_env") or "", *GH):
         if nombre and nombre in os.environ:
             _SECRETOS[nombre] = os.environ.pop(nombre)
+
+
+def entorno_gh() -> dict[str, str]:
+    """Entorno para `git push` y `gh pr create`: el del proceso más el token de GitHub guardado, si hay."""
+    env = dict(os.environ)
+    token = next((_SECRETOS[n] for n in GH if _SECRETOS.get(n)), "")
+    if token:
+        env["GH_TOKEN"] = token
+    return env
 
 
 def _url_ntfy(cfg_avisos: dict) -> str:

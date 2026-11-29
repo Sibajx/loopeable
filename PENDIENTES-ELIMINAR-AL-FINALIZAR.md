@@ -214,8 +214,9 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [x] Con el árbol sucio no arranca; la skill hace commit de `loopeable.toml`, pero a mano hay que hacerlo.
       → D04: arranca avisando qué no verán los agentes; solo `loopeable.toml` se commitea en la rama de
       integración; el índice sí la detiene; un choque al integrar frena la corrida.
-- [ ] `entrega.pr` dentro de Docker no funciona: la imagen no trae `gh` ni credenciales de push. Pasar `GH_TOKEN`
-      e instalar `gh`, o entregar el PR desde el host.
+- [x] `entrega.pr` dentro de Docker no funciona: la imagen no trae `gh` ni credenciales de push. Pasar `GH_TOKEN`
+      e instalar `gh`, o entregar el PR desde el host. (2026-11-29, D05: `gh` del repo apt oficial; `GH_TOKEN` por el
+      descriptor de entrada.sh, solo para push y PR; origin por HTTPS. Falta probarlo con la imagen construida)
 - [ ] El firewall resuelve las IP una sola vez al arrancar; corridas de muchas horas pueden perder dominios con IP
       rotativa. Re-resolver cada hora o usar un proxy con lista de dominios.
 - [ ] `frenos.py` filtra comandos con regex: atrapa los errores honestos de un agente, no a uno que intente

@@ -16,8 +16,8 @@ class ErrorGit(RuntimeError):
 SIN_HOOKS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
 
 
-def git(cwd: Path, *args, check: bool = True) -> str:
-    r = subprocess.run(["git", "-C", str(cwd), *SIN_HOOKS, *args], capture_output=True, text=True)
+def git(cwd: Path, *args, check: bool = True, env: dict | None = None) -> str:
+    r = subprocess.run(["git", "-C", str(cwd), *SIN_HOOKS, *args], capture_output=True, text=True, env=env)
     if check and r.returncode != 0:
         raise ErrorGit(f"git {' '.join(args)}: {(r.stderr or r.stdout).strip()[:800]}")
     return r.stdout.strip()
