@@ -20,7 +20,9 @@ GIT = "git: lo maneja loopeable (ramas, commits, merges y push), nunca un agente
 
 COMANDOS_PROHIBIDOS = [
     (r"\bsudo\b|\bsu\s+-", "sin privilegios de administrador"),
-    (r"\brm\s+-[a-z]*r[a-z]*f?\s+(/|~|\$HOME|\.\.)(\s|$|/)", "borrado recursivo fuera del proyecto"),
+    # rm recursivo (-rf, -r -f, -R, --recursive --force, la opción antes o después) sobre / ~ $HOME o ..
+    (r"\brm\s(?=(?:[^;&|\n]*?\s)?(-[a-z]*r[a-z]*|--recursive)(\s|$))(?:[^;&|\n]*?\s)?(/|~|\$\{?HOME\}?|\.\.)"
+     r"(\s|$|/)", "borrado recursivo fuera del proyecto"),
     (r"(curl|wget)[^|]*\|\s*(ba)?sh", "ejecutar scripts descargados"),
     (r"\b(wrangler\s+(deploy|publish)|vercel\b.*--prod|netlify\s+deploy|fly\s+deploy|kubectl\s+(apply|delete)|"
      r"terraform\s+(apply|destroy)|docker\s+push|npm\s+publish|twine\s+upload|uv\s+publish)\b",

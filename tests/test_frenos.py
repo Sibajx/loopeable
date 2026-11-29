@@ -475,3 +475,13 @@ def test_secretos_no_niegan_de_mas(tmp_path):
     assert negar("Write", {"file_path": str(tmp_path / ".env.example")}, raiz=tmp_path)    # escribirla, no
     assert negar("Read", {"file_path": str(tmp_path / ".env.example")}, raiz=tmp_path,
                  rutas={**RUTAS, "prohibidas": [".env.example"]})                         # si la nombras, sí
+
+
+def test_rm_recursivo_con_opciones_separadas():
+    # La regla pedía -rf junto: con -r -f separados o --recursive --force solo lo frenaba (si acaso) otra regla.
+    for cmd in ["rm -r -f ~", "rm --recursive --force ..", "rm -R -f $HOME", "rm -f -r /", "rm -f / -r",
+                "rm -fr ../x", "rm -r ${HOME}/x"]:
+        assert negar("Bash", {"command": cmd}) == "borrado recursivo fuera del proyecto", cmd
+    assert negar("Bash", {"command": "rm -r -f /home"})
+    for cmd in ["rm -r -f build/", "rm -f -r ./dist", "rm -rf node_modules", "rm -f x.txt"]:
+        assert not negar("Bash", {"command": cmd}), cmd
