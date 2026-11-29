@@ -344,14 +344,30 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
             if patron := _coincide(ruta, raiz, solo_lectura):
                 return f"el comando toca una ruta de solo lectura ({w}, {patron}): cámbiala con Edit si se puede"
         if principal is not None:
-            w = w.lstrip("<>&0123456789") if re.match(r"\d*[<>]", w) else w
-            for ruta in [w] + ([w.split("=", 1)[1]] if "=" in w else []):     # también --salida=/ruta
-                ruta = ruta.replace("$HOME", "~")
-                if ("/" in ruta or ruta.startswith((".", "~"))) and _rel(ruta, raiz) is None \
-                        and _rel(str(_resolver(ruta, raiz)), principal) is not None:
-                    return (f"el comando toca la carpeta principal del repo, no tu worktree ({w}): "
-                            f"usa rutas relativas a {raiz}")
+            # Cada trozo entre redirecciones (hi>/r/x, &>/r/x, >|/r/x, cat<<EOF>/r/x) y tras = (--salida=/r/x).
+            for t in (t for t in re.split(r"[<>|&]+", w) if t):
+                for ruta in [t] + ([t.split("=", 1)[1]] if "=" in t else []):
+                    ruta = ruta.replace("$HOME", "~")
+                    if ("/" in ruta or ruta.startswith((".", "~"))) and _rel(ruta, raiz) is None \
+                            and _rel(str(_resolver(ruta, raiz)), principal) is not None:
+                        return (f"el comando toca la carpeta principal del repo, no tu worktree ({w}): "
+                                f"usa rutas relativas a {raiz}")
+    if principal is not None and (t := _nombra_principal(cmd, raiz, principal)):
+        return f"el comando toca la carpeta principal del repo, no tu worktree ({t}): usa rutas relativas a {raiz}"
     return busqueda_recursiva_prohibida(cmd, raiz, prohibidas)
+
+
+def _nombra_principal(cmd: str, raiz: Path, principal: Path) -> str | None:
+    """La ruta absoluta del principal en cualquier parte del texto (dentro de comillas, de `python3 -c` o de un
+    heredoc), salvo la que sigue con la del worktree. Con frontera de ruta: /repo no atrapa /repo2 ni /x/repo."""
+    for p in {str(principal), str(principal.resolve())}:
+        wts = {str(raiz), str(raiz.resolve())}
+        for m in re.finditer(rf"(?<![\w.~/-]){re.escape(p)}(?![\w.-])", cmd):
+            resto = cmd[m.start():]
+            if any(re.match(rf"{re.escape(w)}(?![\w.-])", resto) for w in wts):
+                continue
+            return re.match(r"[^\s'\"]*", resto).group()
+    return None
 
 
 # Solo lectura aunque el loopeable.toml del proyecto reemplace la lista: git, la config de loopeable y lo que el SDK

@@ -174,6 +174,25 @@ def test_bash_no_toca_el_repo_principal_desde_un_worktree(tmp_path):
     assert r["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+def test_bash_no_toca_el_principal_pegado_a_redirecciones_ni_en_scripts(tmp_path):
+    principal = tmp_path / "repo"
+    wt = principal / ".loopeable" / "worktrees" / "T01"
+    wt.mkdir(parents=True)
+    n = lambda cmd: frenos.decidir("Bash", {"command": cmd}, wt, RUTAS, principal)    # noqa: E731
+    p = principal
+    for cmd in [f"echo hi>{p}/src/x.py", f"echo hi &>{p}/src/x.py", f"echo hi >|{p}/src/x.py",
+                f"cat<<EOF>{p}/src/x.py\nhola\nEOF", "echo hi&>../../../src/x.py", "cat<<EOF>../../../x\nEOF",
+                f"python3 -c \"open('{p}/src/x.py','w').write('x')\"",
+                f"python3 - <<'PY'\nopen(\"{p}/src/x.py\", \"w\").write(\"x\")\nPY",
+                f"echo {p}", f"ls {p}/", f"cp a {wt}2/x {p}/y"]:
+        assert n(cmd) and "carpeta principal" in n(cmd), cmd
+    # El worktree se puede nombrar, y otra carpeta que empieza igual (/repo2, /x/repo) no es el principal.
+    for cmd in [f"python3 -c \"open('{wt}/src/x.py','w').write('x')\"", f"echo hi>{wt}/x.py", f"echo hi > {wt}",
+                f"echo hi > {p}2/x.py", f"echo hi > /otra{p}/x.py", f"cat {p}.bak/x", "echo hi>src/x.py",
+                "echo a&&echo b>out.txt"]:
+        assert not n(cmd), cmd
+
+
 def test_glob_con_doble_asterisco_no_atrapa_de_mas():
     # Una carpeta padre que se llama secrets-* ya no prohíbe todo el proyecto.
     raiz = Path("/home/u/Proyectos/secrets-vault")

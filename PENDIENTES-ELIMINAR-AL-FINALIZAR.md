@@ -178,6 +178,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
         implementador ni sus subagentes.
   - [x] A2/E3: ningún `git` en el Bash de los agentes; main/master se comprueban antes de integrar y de entregar.
   - [x] R05: si main/master se mueve a media corrida es un freno (no se lanzan ni pagan más tareas).
+  - [x] R08 (29-nov): Bash no nombra rutas del repo principal desde un worktree (absolutas, `../`, pegadas a `>`,
+        `&>`, `>|`, `<<EOF>`; las absolutas también dentro de comillas, `python3 -c` o heredocs).
   - [x] R06 (29-nov): límite de uso, 429, 5xx, sin créditos o credencial inválida/vencida (401/403) es freno de la
         corrida entera, no un intento fallido; otro 4xx (400, 413) sigue siendo de la tarea. DECISIÓN TOMADA:
         cualquier 5xx frena todo (reintentar contra una API caída gasta la cola; frenar es reversible).
@@ -231,6 +233,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [x] `frenos.py` filtra comandos con regex: atrapa los errores honestos de un agente, no a uno que intente
       esconderse (p. ej. un script que arma `git push` en otro lenguaje). Docker es la caja real; documentarlo.
       > D07: sección «Seguridad» en README.md y README.en.md (qué protege, qué no, Docker con firewall).
+      > R08: cubre las rutas del principal nombradas desde un worktree, absolutas en cualquier parte del texto;
+      > no una relativa (`../`) dentro de una cadena o un script, ni escribir fuera del repo.
 - [x] Las lecciones se commitean en la rama de integración; si nunca se hace merge, no llegan a la siguiente rama.
       Considerar guardarlas también en `.loopeable/` o en el perfil.
       > D08: también se acumulan en `.loopeable/aprendizajes.md`; los prompts unen ambas sin repetir.
