@@ -396,7 +396,10 @@ Para loops cortos dentro de una sesión de Claude Code, sin orquestador: `skills
 comando de verificación cada vez que la sesión quiere terminar y, mientras falle y no se pase de `--vueltas`,
 devuelve `decision: "block"` con el final del error para que siga. Si pasa, o se acaban las vueltas, deja parar
 (el contador vive en `.loopeable/stop-hook/<sesión>.json` y se reinicia al pasar). El comando y el contador usan
-`$CLAUDE_PROJECT_DIR`, no la carpeta a la que la sesión haya hecho `cd`. Solo biblioteca estándar.
+`$CLAUDE_PROJECT_DIR`, no la carpeta a la que la sesión haya hecho `cd`. Como en `verificar`, el comando corre sin
+las variables con forma de credencial (`TOKEN`, `KEY`, `SECRET`, `PASSWORD`, `CREDENTIAL`, `SSH_AUTH_SOCK` en el
+nombre), y en lo que vuelve a la sesión los tokens con forma conocida (`sk-ant-…`, `ghp_…`, `github_pat_…`,
+`xoxb-…`, `bot<id>:…`, `Bearer …`) quedan como `[REDACTADO]`. Solo biblioteca estándar.
 
 Para activarlo en un proyecto, copia el script a `.claude/hooks/` y agrégalo a `.claude/settings.json` **del
 proyecto** (no toca tu `~/.claude/settings.json`):

@@ -20,14 +20,33 @@ from pathlib import Path
 
 MAX_ERROR = 3000   # caracteres del final de la salida que se devuelven a la sesión
 ESPERA_PIPE = 2    # segundos para leer lo que quede tras matar el grupo por tiempo
+# Igual que verificar.CREDENCIAL de loopeable: variables que no ve el comando (lo escribió o lo cambia el modelo).
+CREDENCIAL = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|SSH_AUTH_SOCK", re.I)
+# Tokens con forma conocida (Anthropic, GitHub, Slack, bot de Telegram, Bearer): se tapan en la salida que vuelve
+# al modelo y queda solo el prefijo (grupo 1). Este script va suelto, sin loopeable: la lista vive aquí.
+PATRONES = [re.compile(p, f) for p, f in (
+    (r"(sk-ant-)[A-Za-z0-9_-]{8,}", 0),
+    (r"\b(gh[pousr]_)[A-Za-z0-9]{20,}", 0),
+    (r"\b(github_pat_)[A-Za-z0-9_]{20,}", 0),
+    (r"\b(xox[bp]-)[A-Za-z0-9-]{10,}", 0),
+    (r"\b(bot\d+:)[A-Za-z0-9_-]{20,}", 0),
+    (r"\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}", re.I),
+)]
+
+
+def redactar(texto: str) -> str:
+    for patron in PATRONES:
+        texto = patron.sub(r"\1[REDACTADO]", texto)
+    return texto
 
 
 def correr(cmd: str, cwd: str, tiempo: int) -> tuple[int, str]:
-    """Corre el comando en su propio grupo, sin stdin y con CI=1; al pasarse del tiempo mata el grupo."""
+    """Corre el comando en su propio grupo, sin stdin, con CI=1 y sin variables con forma de credencial; al pasarse
+    del tiempo mata el grupo."""
     p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                          start_new_session=True,
-                         env={**os.environ, "CI": "1"})
+                         env={**{k: v for k, v in os.environ.items() if not CREDENCIAL.search(k)}, "CI": "1"})
     try:
         salida, _ = p.communicate(timeout=tiempo)
         return p.returncode, salida
@@ -74,9 +93,9 @@ def decidir(entrada: dict, cmd: str, vueltas: int, tiempo: int = 600, correr=cor
         return {"systemMessage": f"loopeable: `{cmd}` sigue fallando tras {vueltas} vueltas; se deja parar."}
     archivo.parent.mkdir(parents=True, exist_ok=True)
     archivo.write_text(json.dumps({"vueltas": hechas + 1}))
-    cola = salida[-MAX_ERROR:]
+    cola = redactar(salida)[-MAX_ERROR:]
     return {"decision": "block",
-            "reason": f"La verificación `{cmd}` falla (código {codigo}, vuelta {hechas + 1} de {vueltas}). "
+            "reason": f"La verificación `{redactar(cmd)}` falla (código {codigo}, vuelta {hechas + 1} de {vueltas}). "
                       f"Arréglalo antes de terminar. Final de la salida:\n{cola}"}
 
 

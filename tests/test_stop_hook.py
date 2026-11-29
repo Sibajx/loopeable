@@ -78,3 +78,21 @@ def test_usa_la_raiz_del_proyecto_aunque_la_sesion_haga_cd(tmp_path):
     assert f"en {tmp_path}\n" in s["reason"] and "vuelta 1 de 2" in s["reason"]
     assert (tmp_path / ".loopeable" / "stop-hook" / "s1.json").exists() and not (sub / ".loopeable").exists()
     assert "vuelta 2 de 2" in _hook(tmp_path, falla, cwd=tmp_path, env=env)["reason"]   # el contador no se reinicia
+
+
+def test_sin_credenciales_en_el_entorno_y_tokens_tapados_en_la_salida(tmp_path):
+    # Q13 (seguridad BAJO 12): el comando recibía {**os.environ} entero y la cola de su salida volvía al modelo.
+    # Ahora el entorno se filtra como en verificar.py (CREDENCIAL) y los tokens con forma conocida se tapan.
+    from loopeable import verificar
+    assert stop_hook.CREDENCIAL.pattern == verificar.CREDENCIAL.pattern
+    tokens = ["sk-ant-api03-" + "a" * 30, "ghp_" + "B" * 36, "github_pat_" + "C1_" * 10, "xoxb-123-456-" + "d" * 12,
+              "bot123456789:" + "AAE" * 10, "Bearer " + "e.f-g" * 6]
+    (tmp_path / "tokens.txt").write_text("\n".join(tokens) + "\n")     # fuera del comando, que también se muestra
+    env = _entorno(LOOPEABLE_SECRET_X="var-secreta-1", MI_TOKEN="var-secreta-2", OTRA="se-ve")
+    salida = _hook(tmp_path, 'cat tokens.txt; echo "v=$LOOPEABLE_SECRET_X/$MI_TOKEN/$OTRA"; exit 1', env=env)
+    razon = salida["reason"]
+    assert "v=//se-ve" in razon
+    for t in tokens:
+        assert t not in razon, t
+        assert t[:4] in razon                             # queda el prefijo, para saber qué se tapó
+    assert razon.count("[REDACTADO]") == len(tokens)

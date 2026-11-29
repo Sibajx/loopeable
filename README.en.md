@@ -233,7 +233,8 @@ Bundled profiles: `generico`, `python`, `node` (Node.js and TypeScript), `rust`,
 
 Internal engine (experimental): `skills/loopeable/stop_hook.py` is a Stop hook for short loops inside one Claude Code
 session, no orchestrator: it runs a check command whenever the session wants to stop and blocks it (with the tail of
-the error) while the check fails, up to `--vueltas` rounds and `--tiempo` seconds. Enable it in the project's
+the error) while the check fails, up to `--vueltas` rounds and `--tiempo` seconds. The command runs without
+credential-like environment variables, and known token shapes are masked in what goes back to the session. Enable it in the project's
 `.claude/settings.json` only while the task lasts (snippet in the Spanish README, «Motor interno»); loopeable's brakes
 (forbidden paths, USD cap) don't apply there.
 
