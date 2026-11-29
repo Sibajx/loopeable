@@ -260,14 +260,15 @@ negación, comandos, salidas) se guardan con los tokens de forma conocida tapado
 `cat .env` para "revisar la config", editar `loopeable.toml`, `CLAUDE.md`, `.claude/` o `.github/workflows/`, leer
 fuera del proyecto, un `npm publish` o un `wrangler deploy`. Eso es lo que un agente hace de verdad, y se le niega con
 el motivo. `loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json`, `.gitattributes` y `.git/` son de solo lectura
-siempre, también en subcarpetas (`sub/.claude/`); `.github/workflows/` (y `sub/.github/workflows/`) solo por defecto (un
+siempre, también en subcarpetas (`sub/.claude/`), y `.claude` misma no se reemplaza (`ln -s cfg .claude`, `mv`); `.github/workflows/` (y `sub/.github/workflows/`) solo por defecto (un
 `[rutas] solo_lectura` propio lo reemplaza) y el resto de `.github/` (`dependabot.yml`, `CODEOWNERS`…) se puede editar.
 **Archivos de control:** aunque un agente los escriba igual (con un comando armado, o porque soltaste la lista), una
 tarea cuyo cambio toca `loopeable.toml`, `.claude`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `.gitattributes`,
-`.gitmodules`, `.husky`, `.loopeable` o una carpeta `.git*` (`.github`, `.githooks`…), en cualquier nivel, no se
-integra: queda ❓ DECISIÓN con la lista y lo hecho sigue en su rama. `loopeable responder T03 "ok"` (o «sí», «intégralo
+`.gitmodules`, `.husky`, `.loopeable` o una carpeta `.git*` (`.github`, `.githooks`…), en cualquier nivel (también un
+symlink con ese nombre), no se integra: queda ❓ DECISIÓN con la lista y lo hecho sigue en su rama. `loopeable responder T03 "ok"` (o «sí», «intégralo
 igual») la integra con ese contenido exacto; otra respuesta la rehace de cero con tu indicación. La entrega (`[entrega]
-pr`) tampoco sube un archivo de control que cambió un commit de loopeable sin tu OK.
+pr`) tampoco sube un archivo de control que cambió un commit de loopeable sin tu OK (el `loopeable.toml` que dejaste
+sin commit y loopeable commitea al arrancar es tuyo: cuenta como aprobado).
 **La config `.claude/` del repo:** cada sesión carga `CLAUDE.md`, las skills, los agentes y los permisos del
 proyecto, pero no sus hooks: loopeable pasa `--settings '{"disableAllHooks": true}'`, que apaga los hooks de
 `.claude/settings.json` (y los de plugins, también los del plugin de la puerta de seguridad) aunque el repo diga otra

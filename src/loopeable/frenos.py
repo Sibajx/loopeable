@@ -102,12 +102,13 @@ def _patron_env(nombre: str) -> bool:
     return bool(re.search(r"[*?\[]", nombre)) and nombre.startswith(".env")
 
 
-def _coincide(ruta: str, raiz: Path, patrones: list[str], plantillas: bool = False) -> str | None:
+def _coincide(ruta: str, raiz: Path, patrones: list[str], plantillas: bool = False, fuera: bool = True) -> str | None:
     """El patrón que atrapa a la ruta. Uno sin `/` (`.env`, `**/secrets*`) se compara, como en .gitignore, con el
     nombre y con cada carpeta de la ruta relativa a la raíz (fuera de ella, de la parte bajo lo que comparten), nunca
     con las carpetas de arriba del proyecto. Uno con `/` se compara por segmentos con la relativa y, si empieza con
     `**/`, `/` o `~`, también con la absoluta ya resuelta (así `**/.git/**` atrapa el .git del repo principal visto
-    desde un worktree)."""
+    desde un worktree). `fuera=False`: uno sin `/` solo mira rutas dentro de la raíz (la solo lectura: lo de fuera ya
+    lo frena estar fuera, con un motivo que dice eso)."""
     absoluta = _resolver(ruta, raiz)
     rel = _rel(ruta, raiz)
     plantilla = plantillas and absoluta.name in PLANTILLAS_ENV and Path(ruta).name in PLANTILLAS_ENV
@@ -123,6 +124,8 @@ def _coincide(ruta: str, raiz: Path, patrones: list[str], plantillas: bool = Fal
                 return patron
             continue
         if "/" not in resto:
+            if rel is None and not fuera:
+                continue
             nombres = [absoluta.name, Path(ruta).name] + (rel or _bajo_comun(absoluta, raiz)).split("/")
             if any(fnmatch.fnmatchcase(n, resto) for n in nombres):
                 return patron
@@ -380,7 +383,7 @@ def ruta_bloqueada(ruta: str, raiz: Path, permitidas: list[str], prohibidas: lis
     if patron:
         return f"{rel or ruta} es una ruta prohibida ({patron})"
     if escribir:
-        patron = _coincide(ruta, raiz, solo_lectura)
+        patron = _coincide(ruta, raiz, solo_lectura, fuera=False)
         if patron:
             return f"{rel} es de solo lectura ({patron})"
     if escribir and permitidas and not any(fnmatch.fnmatch(rel, p) or rel.startswith(p.rstrip("*/") + "/")
@@ -1074,7 +1077,7 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
                 continue
             if ruta_bloqueada(ruta, raiz, [], prohibidas, escribir=False, plantillas=solo_lee and not destino):
                 return f"el comando toca una ruta prohibida ({w})"
-            if patron := _coincide(ruta, raiz, solo_lectura):
+            if patron := _coincide(ruta, raiz, solo_lectura, fuera=False):
                 return f"el comando toca una ruta de solo lectura ({w}, {patron}): cámbiala con Edit si se puede"
         if principal is not None:
             # Cada trozo entre redirecciones (hi>/r/x, &>/r/x, >|/r/x, cat<<EOF>/r/x) y tras = (--salida=/r/x).
@@ -1281,7 +1284,9 @@ def _nombra_principal(cmd: str, raiz: Path, principal: Path) -> str | None:
 # `*/**/.claude/**` atrapa sub/.claude/settings.json (el SDK lo carga si una sesión corre en sub/) solo dentro del
 # proyecto: con `**/` al inicio también miraría la ruta absoluta y un proyecto bajo ~/.claude/ quedaría bloqueado.
 # .gitattributes (en cualquier nivel) elige qué filtro, textconv o driver de merge corre git sobre cada archivo.
-SIEMPRE_SOLO_LECTURA = [".git", ".git/**", "**/.git/**", "loopeable.toml", ".claude/**", "*/**/.claude/**",
+# `.claude` sin `/` atrapa además la carpeta misma en cualquier nivel del proyecto: un `ln -s cfg .claude` o
+# `mv cfg sub/.claude` no la reemplaza por otra que el agente sí puede escribir.
+SIEMPRE_SOLO_LECTURA = [".git", ".git/**", "**/.git/**", "loopeable.toml", ".claude", ".claude/**", "*/**/.claude/**",
                         ".mcp.json", "CLAUDE.md", ".gitattributes"]
 
 

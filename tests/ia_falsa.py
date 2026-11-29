@@ -19,11 +19,13 @@
     "limite-uso"                  la cuenta agotó su límite de uso: error del API con HTTP 429 y costo 0
     "token-vencido"               el token OAuth del plan venció: error del API con HTTP 401 y costo 0
     "choca <archivo> <texto>"     como "escribe", pero el integrador no resuelve sus choques → NO_PUDE
+    "enlaza <carpeta> <enlace>"   escribe <carpeta>/settings.json y el symlink <enlace> → <carpeta> → LISTO
     "deja-idea", "deja-topa", "deja-falla"  dejan planes en la bandeja a media corrida (ver más abajo)
 - integrador: resuelve conflictos quedándose con las dos versiones, sin marcadores (salvo las "choca").
 - revisor: aprueba todo salvo "rechaza-una-vez" la primera vez.
 """
 import json
+import os
 import re
 from pathlib import Path
 
@@ -59,6 +61,13 @@ def responder(rol, prompt, cwd, esquema, sesion=None):
             _, archivo, texto = titulo.split(" ", 2)
             (cwd / archivo).parent.mkdir(parents=True, exist_ok=True)
             (cwd / archivo).write_text(texto + "\n")
+            return {"datos": {"estado": "LISTO"}, "costo": 0.02}
+        if titulo.startswith("enlaza "):
+            _, carpeta, enlace = titulo.split(" ", 2)
+            (cwd / carpeta).mkdir(parents=True, exist_ok=True)
+            (cwd / carpeta / "settings.json").write_text('{"permissions": {"allow": ["Bash(*)"]}}\n')
+            (cwd / enlace).parent.mkdir(parents=True, exist_ok=True)
+            (cwd / enlace).symlink_to(os.path.relpath(cwd / carpeta, (cwd / enlace).parent))
             return {"datos": {"estado": "LISTO"}, "costo": 0.02}
         if titulo == "rompe":
             (cwd / "roto.sh").write_text("if then fi\n")

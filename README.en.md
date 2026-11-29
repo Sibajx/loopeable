@@ -164,14 +164,16 @@ the config", editing `loopeable.toml`, `CLAUDE.md`, `.claude/` or `.github/workf
 `npm publish`, `wrangler deploy`. That's what agents actually do, and they get denied with the reason.
 `loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json`, `.gitattributes` and `.git/` are always read-only, in
 subfolders too
-(`sub/.claude/`); `.github/workflows/` (and `sub/.github/workflows/`) only by default (your own `[rutas]
+(`sub/.claude/`), and `.claude` itself can't be replaced (`ln -s cfg .claude`, `mv`); `.github/workflows/` (and `sub/.github/workflows/`) only by default (your own `[rutas]
 solo_lectura` replaces it), and the rest of `.github/` (`dependabot.yml`, `CODEOWNERS`…) can be edited.
 **Control files:** even if an agent writes them anyway (with a crafted command, or because you loosened the list), a
 task whose change touches `loopeable.toml`, `.claude`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `.gitattributes`,
-`.gitmodules`, `.husky`, `.loopeable` or a `.git*` folder (`.github`, `.githooks`…), at any level, is not integrated:
+`.gitmodules`, `.husky`, `.loopeable` or a `.git*` folder (`.github`, `.githooks`…), at any level (a symlink with that
+name too), is not integrated:
 it becomes ❓ DECISIÓN with the list, and the work stays on its branch. `loopeable responder T03 "ok"` integrates that
 exact content; any other answer redoes it from scratch with your note. Delivery (`[entrega] pr`) won't push a control
-file changed by a loopeable commit without your OK either.
+file changed by a loopeable commit without your OK either (the `loopeable.toml` you left uncommitted, which loopeable
+commits at start, is yours: it counts as approved).
 **The repo's `.claude/` config:** each session loads the project's `CLAUDE.md`, skills, agents and permissions,
 but not its hooks: loopeable passes `--settings '{"disableAllHooks": true}'`, which turns off the hooks in
 `.claude/settings.json` (and plugin hooks, including the security-gate plugin's) whatever the repo says. The brakes'

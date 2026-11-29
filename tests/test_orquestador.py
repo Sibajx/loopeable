@@ -2253,10 +2253,45 @@ def test_archivos_de_control_no_se_integran_sin_tu_ok(tmp_path):
 def test_es_control_en_cualquier_nivel():
     for ruta in ["loopeable.toml", "sub/CLAUDE.md", "AGENTS.md", ".claude/settings.json", "a/b/.claude/x.md",
                  ".github/dependabot.yml", "pkg/.github/workflows/ci.yml", ".githooks/pre-commit", ".husky/pre-push",
-                 ".gitattributes", "lib/.gitmodules", ".mcp.json", ".gitlab-ci.yml"]:
+                 ".gitattributes", "lib/.gitmodules", ".mcp.json", ".gitlab-ci.yml",
+                 ".claude", "sub/.claude", ".github", "pkg/.github", ".githooks", ".husky", ".loopeable"]:   # symlinks
         assert git_ops.es_control(ruta), ruta
-    for ruta in ["src/claude.py", "docs/github.md", ".gitignore", "README.md", "src/agents.md", ".claudeignore"]:
+    for ruta in ["src/claude.py", "docs/github.md", ".gitignore", "README.md", "src/agents.md", ".claudeignore",
+                 "src/.gitignore", "vacia/.gitkeep", ".git-blame-ignore-revs", "claude", "src/github"]:
         assert not git_ops.es_control(ruta), ruta
+
+
+def test_symlink_a_carpeta_de_control_no_se_integra_sin_tu_ok(tmp_path):
+    """`ln -s cfg .claude` (git guarda el symlink como archivo) con cfg/settings.json: ni la ruta del symlink ni la
+    de cfg/ están bajo .claude/, pero las sesiones siguientes cargarían cfg/settings.json. Pasa a DECISIÓN."""
+    r = repo(tmp_path, [{"titulo": "enlaza cfg .claude"}, {"titulo": "enlaza pkg/ci pkg/.github"},
+                        {"titulo": "escribe a.txt normal"}])
+    res, est = correr(r)
+    t = {x["titulo"]: x for x in est.todas()}
+    archivos = sh(r, "git", "ls-tree", "-r", "--name-only", res["rama"]).split()
+    assert t["escribe a.txt normal"]["estado"] == "HECHA" and "a.txt" in archivos
+    for titulo, enlace in [("enlaza cfg .claude", ".claude"), ("enlaza pkg/ci pkg/.github", "pkg/.github")]:
+        x = t[titulo]
+        assert x["estado"] == "DECISIÓN", (titulo, x)
+        assert enlace in x["nota"] and f'loopeable responder {x["id"]} "ok"' in x["nota"], x["nota"]
+        assert enlace not in archivos
+    assert not git_ops.sucio(r)
+
+
+def test_toml_tuyo_sin_commit_no_frena_la_entrega(tmp_path):
+    """El loopeable.toml que dejaste cambiado sin commit lo commitea loopeable (autor loopeable@localhost) en la rama
+    de integración: es tuyo, así que cuenta como aprobado y la entrega no lo toma por un cambio de un agente."""
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    with (r / "loopeable.toml").open("a", encoding="utf-8") as f:
+        f.write("# cambio del dueño\n")
+    res, est = correr(r)
+    rama = res["rama"]
+    assert "cambio del dueño" in sh(r, "git", "show", f"{rama}:loopeable.toml")
+    assert sh(r, "git", "log", "-1", "--format=%ae", rama, "--", "loopeable.toml").strip() == git_ops.AUTOR
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    orq.rama, orq.protegidas = rama, git_ops.shas(r)
+    assert git_ops.control_sin_aprobar(r, rama, orq._control_integrado()) == []
+    assert "archivos de control" not in orq.entregar_pr()
 
 
 def test_config_git_plantada_no_arranca_y_frena_la_corrida(tmp_path):

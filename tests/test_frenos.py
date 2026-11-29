@@ -180,6 +180,17 @@ def test_solo_lectura_minima_aunque_el_toml_la_reemplace():
     assert negar("Bash", {"command": "echo x >> CLAUDE.md"}, rutas=rutas)
 
 
+def test_no_reemplaza_la_carpeta_claude_por_un_symlink():
+    """`.claude` misma (no solo lo de adentro) es de solo lectura en cualquier nivel del proyecto: si no, `ln -s cfg
+    .claude` y Write cfg/settings.json dejan un .claude/settings.json que el agente escribió."""
+    rutas = {**RUTAS, "solo_lectura": []}
+    for cmd in ["ln -s cfg .claude", "ln -sfn cfg sub/.claude", "mv cfg .claude", "cp -r cfg pkg/.claude"]:
+        assert negar("Bash", {"command": cmd}, rutas=rutas), cmd
+    assert negar("Write", {"file_path": "/proy/.claude"}, rutas=rutas)
+    assert not negar("Write", {"file_path": "/proy/cfg/claude.json"}, rutas=rutas)
+    assert not negar("Bash", {"command": "cat src/claude.py"}, rutas=rutas)
+
+
 def test_bash_no_toca_el_repo_principal_desde_un_worktree(tmp_path):
     principal = tmp_path / "repo"
     wt = principal / ".loopeable" / "worktrees" / "T01"

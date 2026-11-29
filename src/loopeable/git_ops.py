@@ -361,11 +361,19 @@ def marcar_punto(raiz: Path, rama: str, tid: str) -> str:
 CONTROL_ARCHIVOS = {"loopeable.toml", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".gitattributes",
                     ".gitmodules", ".gitlab-ci.yml", ".lfsconfig"}
 CONTROL_CARPETAS = {".claude", ".husky", ".loopeable"}
+NO_CONTROL = {".gitignore", ".gitkeep", ".git-blame-ignore-revs"}    # empiezan con .git pero no mandan nada
+
+
+def _carpeta_control(nombre: str) -> bool:
+    return nombre in CONTROL_CARPETAS or (nombre.startswith(".git") and nombre not in NO_CONTROL)
 
 
 def es_control(ruta: str) -> bool:
+    """Si la ruta es un archivo de control o está bajo una carpeta de control, en cualquier nivel. También cuenta la
+    entrada que se llama como la carpeta (`.claude`, `sub/.github`): git guarda un symlink como archivo, y
+    `.claude -> cfg` haría que .claude/settings.json sea cfg/settings.json sin que ninguna ruta del diff lo diga."""
     *carpetas, nombre = ruta.split("/")
-    return nombre in CONTROL_ARCHIVOS or any(c in CONTROL_CARPETAS or c.startswith(".git") for c in carpetas)
+    return nombre in CONTROL_ARCHIVOS or _carpeta_control(nombre) or any(_carpeta_control(c) for c in carpetas)
 
 
 def cambios_control(cwd: Path, desde: str, hasta: str = "HEAD") -> dict[str, str]:

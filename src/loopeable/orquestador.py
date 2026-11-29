@@ -407,6 +407,9 @@ class Orquestador:
             git_ops.git(self.raiz, "add", "--", CONFIG)
             git_ops.git(self.raiz, "-c", "user.name=loopeable", "-c", "user.email=loopeable@localhost",
                         "commit", "-q", "-m", f"loopeable: {CONFIG}", "--", CONFIG)
+            # El commit es de loopeable pero el cambio es tuyo: cuenta como aprobado para la entrega (entregar_pr).
+            blob = git_ops.git(self.raiz, "rev-parse", f"HEAD:{CONFIG}")
+            self.est.poner_meta("control-integrado", json.dumps({**self._control_integrado(), CONFIG: blob}))
             self.log(f"📝 {CONFIG} sin commit: lo commiteé en {self.rama} (no en tu rama de trabajo)")
         elif rutas:
             # Cada tarea sale de un commit de la rama de integración: lo sin commit no lo ve ningún agente. Se queda
