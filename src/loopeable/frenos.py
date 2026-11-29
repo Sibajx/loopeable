@@ -6,6 +6,7 @@ herramienta se le niega con el motivo, y el agente sigue trabajando con eso en c
 from __future__ import annotations
 
 import fnmatch
+import glob as _glob
 import os
 import re
 import shlex
@@ -117,6 +118,26 @@ def _ejemplo(patron: str) -> str:
     return Path(patron.replace("**/", "")).name.replace("*", "x").replace("?", "x")
 
 
+def _sin_comillas(cmd: str) -> set[str]:
+    """Las palabras con comodín que el shell expandiría: sin comillas ni `\\` (`grep '.*' x` no se expande)."""
+    try:
+        crudas = shlex.split(cmd, posix=False)
+    except ValueError:
+        crudas = cmd.split()
+    return {w for w in crudas if re.search(r"[*?\[]", w) and not re.search(r"['\"\\]", w)}
+
+
+def _expandir(palabra: str, raiz: Path) -> list[str]:
+    """Lo que el shell pone en lugar de una palabra con comodines (`config/*` → sus archivos), relativo a la raíz.
+    Sin coincidencias, bash la deja literal."""
+    p = os.path.expanduser(palabra.replace("$HOME", "~"))
+    try:
+        hallados = sorted(_glob.glob(p if os.path.isabs(p) else str(raiz / p)))
+    except (OSError, ValueError, re.error):
+        hallados = []
+    return hallados or [palabra]
+
+
 def glob_prohibido(glob: str, prohibidas: list[str]) -> str | None:
     """Si un comodín (`.e*`, `*.pem`) alcanza a un archivo prohibido. Uno sin letras (`*`, `*.*`) no cuenta."""
     nombre = Path(glob).name
@@ -223,6 +244,7 @@ def busqueda_recursiva_prohibida(cmd: str, raiz: Path, prohibidas: list[str]) ->
         palabras = list(lx)
     except ValueError:
         palabras = cmd.split()
+    expandibles = _sin_comillas(cmd)
     segmentos, actual = [], []
     for w in palabras:
         if w and set(w) <= set(";&|()"):
@@ -279,11 +301,13 @@ def busqueda_recursiva_prohibida(cmd: str, raiz: Path, prohibidas: list[str]) ->
         if not recursivo:
             continue
         for carpeta in (sueltos if hay_e else sueltos[1:]) or ["."]:
-            ruta = carpeta.replace("$HOME", "~")
-            if f := prohibido_en_busqueda(ruta, raiz, prohibidas, incluir, excluir, tipo, gitignore, excluir_dirs,
-                                       excluir_carpetas=not es_grep):
-                return (f"la búsqueda recursiva en {carpeta} lee un archivo prohibido ({f}): exclúyelo con "
-                        f"--exclude/--exclude-dir o -g '!…', o busca en carpetas más acotadas")
+            # `grep -rn x *` o `config/*`: la carpeta llega sin expandir; cada resultado se mira según lo que sea
+            # (los archivos sueltos ya los revisa comando_bloqueado).
+            for ruta in _expandir(carpeta, raiz) if carpeta in expandibles else [carpeta.replace("$HOME", "~")]:
+                if f := prohibido_en_busqueda(ruta, raiz, prohibidas, incluir, excluir, tipo, gitignore,
+                                           excluir_dirs, excluir_carpetas=not es_grep):
+                    return (f"la búsqueda recursiva en {carpeta} lee un archivo prohibido ({f}): exclúyelo con "
+                            f"--exclude/--exclude-dir o -g '!…', o busca en carpetas más acotadas")
     return None
 
 
@@ -331,7 +355,7 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
         palabras = cmd.split()
     if any(Path(w).name == "git" for w in palabras):     # "git", g''it, /usr/bin/git
         return GIT
-    previa = ""
+    previa, expandibles = "", _sin_comillas(cmd)
     for w in palabras:                       # tocar archivos prohibidos desde Bash (cat .env, > .env, cp key …)
         # Cada trozo entre = y < > & (--env-file=.env, 2>secrets). Uno sin / ni . (id_ed25519, secrets) solo cuenta
         # si existe en el proyecto o es el destino de una redirección: así un patrón (`grep -rn token src`) no cuenta.
@@ -344,6 +368,10 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
                     continue
                 if glob_prohibido(t, prohibidas):
                     return f"el comando alcanza una ruta prohibida ({w})"
+                if w in expandibles:         # `cat config/*`: lo que el shell pondría en su lugar
+                    for x in _expandir(t, raiz):
+                        if x != t and not os.path.isdir(x) and _coincide(x, raiz, prohibidas):
+                            return f"el comando toca una ruta prohibida ({w} → {_rel(x, raiz) or x})"
             ruta = t.replace("$HOME", "~")
             if not (con_ruta or _existe(ruta, raiz)):
                 continue

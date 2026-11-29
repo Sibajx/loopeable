@@ -240,7 +240,8 @@ def test_busqueda_recursiva_no_lee_archivos_prohibidos(tmp_path):
         assert not leer("Grep", e), e
     for cmd in ["grep -rn password .", "grep -rn password config", "grep -r password", "grep -Rl -e password",
                 "grep -rne password config", "grep --recursive password .", "rg password", "rg -n password config",
-                "cd . && rg -i password", "grep -r --include='*.yaml' password .", "rg -g '*.yaml' password"]:
+                "cd . && rg -i password", "grep -r --include='*.yaml' password .", "rg -g '*.yaml' password",
+                "grep -rn password *", "grep -rn password config/*", "grep password config/*", "cat config/*"]:
         assert leer("Bash", {"command": cmd}), cmd
     for cmd in ["grep -n password src/app.py", "grep -rn password src", "rg password src", "rg -t py password",
                 "grep -r --exclude='secrets*' password .", "grep -r --exclude-dir=config password .",
@@ -256,6 +257,24 @@ def test_busqueda_recursiva_no_lee_archivos_prohibidos(tmp_path):
     assert not negar("Grep", {"pattern": "TOKEN"}, raiz=repo)
     assert not negar("Bash", {"command": "rg TOKEN"}, raiz=repo)
     assert negar("Bash", {"command": "grep -rn TOKEN ."}, raiz=repo)
+
+
+def test_comodines_de_shell_se_expanden_como_bash(tmp_path):
+    # `*` y `config/*` llegan sin expandir: se expanden contra la raíz y cada resultado se mira (carpeta o archivo).
+    raiz = tmp_path / "proy"
+    (raiz / "config").mkdir(parents=True)
+    (raiz / "src").mkdir()
+    (raiz / "config/secrets.yaml").write_text("password: x\n")
+    (raiz / "src/app.py").write_text("password = None\n")
+    (raiz / ".env").write_text("TOKEN=x\n")
+    bash = lambda c: negar("Bash", {"command": c}, raiz=raiz)        # noqa: E731
+    for cmd in ["grep -rn password *", "grep -rn password conf*", "grep -rn password config/*", "cat config/*",
+                "head -n1 config/s?crets.yaml", "cat .*", f"cat {raiz}/config/*"]:
+        assert bash(cmd), cmd
+    # entre comillas o escapado no se expande (un regex no es un comodín); sin nada prohibido, pasa
+    for cmd in ["grep -rn password src/*", "ls *", "grep -n password *", "wc -l src/*",
+                "grep -n '.*' src/app.py", 'grep -rn "conf*" src', "cat config/\\*", "grep -rn x 'config/*'"]:
+        assert not bash(cmd), cmd
 
 
 def test_comandos_de_verificacion_pasan_tal_cual(tmp_path):
