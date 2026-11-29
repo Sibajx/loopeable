@@ -15,3 +15,14 @@ def test_tabla_de_planes_de_skill_cubre_planes_y_cita_fecha():
     assert re.search(r"claude\.com/pricing el \d{4}-\d{2}-\d{2}", texto)  # fecha de consulta citada
     fila_max = next(l for l in texto.splitlines() if l.strip().startswith("| Max |"))
     assert "20×" not in fila_max and "20x" not in fila_max  # Max 20x pasó a ser Ultra (2026-11-29)
+
+
+def test_los_dos_readme_nombran_cada_perfil_y_el_hook_stop():
+    """Lo que trae el paquete está en los dos README (el inglés se había quedado sin perfiles ni hook Stop)."""
+    raiz = Path(__file__).resolve().parents[1]
+    perfiles = [p.stem for p in (raiz / "src/loopeable/perfiles").glob("*.md")]
+    for nombre in ("README.md", "README.en.md"):
+        texto = (raiz / nombre).read_text()
+        assert "stop_hook.py" in texto, nombre
+        for perfil in perfiles:
+            assert f"`{perfil}`" in texto, f"{nombre}: {perfil}"

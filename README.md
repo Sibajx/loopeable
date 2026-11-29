@@ -357,9 +357,12 @@ tarea. Los frenos de loopeable (rutas prohibidas, tope de USD) no aplican aquí;
 
 ## Lo que sigue
 
-v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 lista (issues de GitHub y base de Notion como fuentes, aprobar y contestar desde el
-celular) · v0.4 lista (recetas, `correr --cada`, modo noche con timer de systemd) · banco de pruebas listo
-(`python -m loopeable.bench`), varios proyectos en una corrida (`-C a -C b correr`, `--grupo`); falta correrlo con Claude real para comparar modelos · motor interno con hook Stop (experimental).
+v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 lista
+(issues de GitHub y base de Notion como fuentes, aprobar y contestar desde el celular) · v0.4 lista (recetas,
+`correr --cada`, modo noche con timer de systemd) · v1.0 hecha en código: banco de pruebas (`python -m loopeable.bench`),
+perfiles `node`, `rust` y `go`, estimado de costo del plan, puntos de control (tag por tarea), varios proyectos en
+una corrida (`-C a -C b correr`, `--grupo`) y motor interno con hook Stop (experimental). Falta correr el banco con
+Claude real para comparar modelos, y `--grupo` con `--cada`.
 
 > ⚠️ loopeable automatiza, no garantiza. Revisa la rama antes de hacer merge, sobre todo si el proyecto tiene pocas
 > pruebas: una tarea HECHA pasó tus pruebas y una revisión, no más.

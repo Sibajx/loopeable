@@ -176,4 +176,13 @@ counts **false DONEs** (tasks marked HECHA that fail acceptance; exit code 1 if 
 `--variantes`. Without `--real` it only runs with the fake AI (`LOOPEABLE_IA_FALSA=tests/ia_falsa.py`); `--real`
 calls Claude and costs money.
 
+Bundled profiles: `generico`, `python`, `node` (Node.js and TypeScript), `rust`, `go`, `security-suite`,
+`firmware-esp32`; your own is a `.md` with `## Contexto` and `## Revisión` sections.
+
+Internal engine (experimental): `skills/loopeable/stop_hook.py` is a Stop hook for short loops inside one Claude Code
+session, no orchestrator: it runs a check command whenever the session wants to stop and blocks it (with the tail of
+the error) while the check fails, up to `--vueltas` rounds and `--tiempo` seconds. Enable it in the project's
+`.claude/settings.json` only while the task lasts (snippet in the Spanish README, «Motor interno»); loopeable's brakes
+(forbidden paths, USD cap) don't apply there.
+
 > ⚠️ loopeable automates; it doesn't guarantee. Review the branch before merging. MIT licensed.
