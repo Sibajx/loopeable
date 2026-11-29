@@ -105,7 +105,9 @@ diff and brakes as issues; each task references `Página de Notion: <url>`. The 
 start (in Docker, `NOTION_TOKEN` goes in the secrets file and the firewall opens `api.notion.com`). Set
 `[notion] autores` to the Notion user ids allowed to request work: only pages created and last edited by one of them
 (`created_by`, `last_edited_by`) are read, the rest are skipped (`notion-ajenas` event). With `autores` empty loopeable
-warns at start that anyone with edit access to the database can create tasks.
+warns at start that anyone with edit access to the database can create tasks. As with issues, when an already planned
+page changes its new tasks stay PROPUESTA even with `aprobar_plan = false`: `last_edited_by` only tells who touched it
+last, not who wrote what changed.
 From your phone (`[control]`, off by default): approve the plan and answer decisions with a comment on the
 integration-branch PR (`pr = true` + `pr_autores` = allowed GitHub logins, read with `gh pr view --json comments`) or
 a message to the `[avisos]` Telegram bot (`telegram = true`, `getUpdates`, only from `telegram_chat`, and by default

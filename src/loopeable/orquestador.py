@@ -564,7 +564,8 @@ class Orquestador:
             if not ruta.is_file() or ruta.read_text() != pg["texto"]:
                 ruta.write_text(pg["texto"])
             self._externas[ruta] = {"nombre": f"página {pg['id'][:8]} de Notion", "origen": f"Notion {pg['id'][:8]}",
-                                    "ref": "Página de Notion: " + (pg["url"] or pg["id"])}
+                                    "ref": "Página de Notion: " + (pg["url"] or pg["id"]),
+                                    "cambio_propone": True}
             archivos.append(ruta)
         for vieja in carpeta.glob("pagina-*.md"):       # borrada, archivada, fuera de la base o ajena: deja de ser fuente
             if vieja not in archivos:
@@ -642,8 +643,9 @@ class Orquestador:
             por_titulo = {}
             estado_inicial = "PROPUESTA" if self.cfg["puertas"]["aprobar_plan"] else "PENDIENTE"
             if externa and externa.get("cambio_propone") and self.est.huella_fuente(str(p)) is not None:
-                # Un issue ya planeado cambió después del planeo (cualquiera con permiso puede editarlo, no solo
-                # quien lo abrió): lo nuevo espera tu OK aunque aprobar_plan sea false.
+                # Un issue o una página de Notion ya planeados cambiaron después del planeo (cualquiera con permiso
+                # puede editarlos, no solo quien los abrió; en Notion, un autor que edita después de un tercero tapa
+                # su `last_edited_by`): lo nuevo espera tu OK aunque aprobar_plan sea false.
                 estado_inicial = "PROPUESTA"
                 self.log(f"   {nombre} cambió después de planearlo: sus tareas nuevas esperan tu OK")
             recortado = False

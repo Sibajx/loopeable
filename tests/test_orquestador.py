@@ -2476,3 +2476,47 @@ def test_config_git_plantada_a_media_tarea_la_devuelve_a_pendiente_sin_perder_lo
     assert any(e["tipo"] == "wip" for e in est.eventos("T01"))
     assert sh(r, "git", "show", f"{res['rama']}:a.txt") == "uno\n"
     assert not testigo.exists()
+
+
+def test_pagina_de_notion_cambiada_tras_planear_queda_propuesta(tmp_path, monkeypatch):
+    # Q11 (revisión): el filtro de autores solo mira quién editó la página por última vez. Si un tercero agrega texto
+    # a una página ya planeada y después un autor la toca, el texto ajeno entraba por diff y, con aprobar_plan =
+    # false, corría sin revisión. Como los issues: lo nuevo de una página ya planeada queda PROPUESTA.
+    import io
+    from loopeable import avisos, notion
+    base, yo = "0123456789abcdef0123456789abcdef", "11111111222233334444555555555555"
+    r = repo(tmp_path, [], toml=["[notion]", 'token_env = "NOTION_PRUEBA"', f'base = "{base}"',
+                                 f'autores = ["{yo}"]'])
+    (r / ".loopeable" / "bandeja" / "ideas.md").unlink()
+    toml = r / "loopeable.toml"
+    toml.write_text('fuentes = ["notion"]\n' + toml.read_text())
+    sh(r, "git", "commit", "-qam", "fuente notion")
+
+    def bloque(titulo):
+        plan = {"tareas": [{"titulo": titulo, "prioridad": 2, "descripcion": "d", "criterios": ["c"]}]}
+        return {"type": "paragraph", "paragraph": {"rich_text": [{"plain_text": "```json\n" + json.dumps(plan)
+                                                                   + "\n```"}]}}
+    bloques = [bloque("escribe p1.txt uno")]
+    pagina = {"object": "page", "id": f"{1:032x}", "created_by": {"id": yo}, "last_edited_by": {"id": yo},
+              "properties": {"Nombre": {"type": "title", "title": [{"plain_text": "p1"}]}}}
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def urlopen(req, timeout=None):
+        if req.full_url.endswith("/query"):
+            return Resp(json.dumps({"results": [pagina]}).encode())
+        return Resp(json.dumps({"results": bloques}).encode())
+
+    monkeypatch.setattr(notion.urllib.request, "urlopen", urlopen)
+    monkeypatch.setenv("NOTION_PRUEBA", "secreto-notion")
+    monkeypatch.setattr(avisos, "_SECRETOS", {})
+    res, est = correr(r)
+    assert estados(est) == {"escribe p1.txt uno": "HECHA"}          # la primera vez sigue aprobar_plan = false
+    bloques.append(bloque("escribe p2.txt ajeno"))                  # lo agrega un tercero; luego un autor la toca
+    res, est = correr(r)
+    assert estados(est) == {"escribe p1.txt uno": "HECHA", "escribe p2.txt ajeno": "PROPUESTA"}

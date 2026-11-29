@@ -170,7 +170,9 @@ archivo de secretos y el firewall abre `api.notion.com`); loopeable la saca del 
 agentes. Quien pueda editar la base decide qué entra: usa una base dedicada y pon en `[notion] autores` los ids de
 usuario de Notion de quienes pueden pedir trabajo; solo entran las páginas que creó y editó por última vez uno de ellos
 (`created_by` y `last_edited_by`), las demás no se leen y quedan en el evento `notion-ajenas`. Con `autores` vacío
-loopeable avisa al arrancar que cualquiera con edición en la base puede crear tareas.
+loopeable avisa al arrancar que cualquiera con edición en la base puede crear tareas. Como con los issues, si una
+página ya planeada cambia, sus tareas nuevas quedan PROPUESTA aunque `aprobar_plan = false`: `last_edited_by` solo
+dice quién la tocó al final, no quién escribió lo que cambió.
 **Desde el celular** (`[control]`, apagado por defecto): aprueba el plan y contesta decisiones con un comentario en el
 PR de la rama de integración (`pr = true`, leído con `gh pr view --json comments`; solo de los logins de
 `pr_autores`) o un mensaje al bot de Telegram de `[avisos]` (`telegram = true`, `getUpdates`; solo del chat de
