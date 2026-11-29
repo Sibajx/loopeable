@@ -26,3 +26,10 @@ def test_los_dos_readme_nombran_cada_perfil_y_el_hook_stop():
         assert "stop_hook.py" in texto, nombre
         for perfil in perfiles:
             assert f"`{perfil}`" in texto, f"{nombre}: {perfil}"
+
+
+def test_la_entrevista_ofrece_las_fuentes_y_el_control_nuevos():
+    """La skill pregunta por todo lo que `fuentes` y [control] aceptan, no solo bandeja y archivos."""
+    texto = (Path(__file__).resolve().parents[1] / "skills/loopeable/SKILL.md").read_text()
+    for pieza in ('"github"', '"notion"', "[control]", "loopeable receta"):
+        assert pieza in texto, pieza

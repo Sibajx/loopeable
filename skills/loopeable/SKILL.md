@@ -24,8 +24,10 @@ agrupada (con opciones y un valor recomendado en cada una):
 1. **Carpeta o repo.** Por defecto, el directorio actual. Debe ser un repo de git (si no, ofrece `git init`).
 2. **Objetivo**: una o dos frases de qué debe lograrse.
 3. **Trabajo**: de dónde salen las tareas — lo que el usuario escribe ahora (lo guardas como
-   `.loopeable/bandeja/<fecha>-<tema>.md`), un archivo del repo (p. ej. `PENDIENTES.md`) o ambos. Lo que vaya
-   llegando después se agrega a la bandeja y se vuelve a correr.
+   `.loopeable/bandeja/<fecha>-<tema>.md`), un archivo del repo (p. ej. `PENDIENTES.md`), issues de GitHub con la
+   etiqueta `loopeable` (`"github"`, vía `gh`), una base de Notion (`"notion"` + `[notion] token_env` y `base`) o
+   varios. Lo que vaya llegando después se agrega a la bandeja y se vuelve a correr. Si encaja una receta lista,
+   ofrécela (`loopeable receta`).
 4. **Qué es "hecho"**: corre `loopeable -C <carpeta> pruebas` y muestra los comandos detectados; el usuario confirma
    o corrige. Criterios extra que apliquen a todas las tareas.
 5. **Hasta dónde**: tope de USD, horas, intentos por tarea, total de tareas, profundidad de subtareas (loops que crean
@@ -37,7 +39,8 @@ agrupada (con opciones y un valor recomendado en cada una):
    security-suite? (pide la ruta a su clon). ¿PR en borrador al final?
 8. **Dónde corre**: aquí en segundo plano, en Docker (recomendado si el proyecto tiene secretos cerca: los agentes
    tienen Bash) o en un server 24/7 (ver `despliegue/SERVER.md` del repo de loopeable).
-9. **Avisos**: tema de ntfy y/o bot de Telegram para el celular.
+9. **Avisos**: tema de ntfy y/o bot de Telegram para el celular. Si quiere aprobar y contestar desde ahí, `[control]`
+   (comentario en el PR con `pr_autores`, o el chat de Telegram; un bot por proyecto).
 10. **Cuenta: ¿qué plan tiene y con qué se paga?** Primero el plan (`[cuenta] plan`), porque cambia lo que conviene:
 
     | Plan | ¿Puede usar su plan? | Créditos mensuales de API incluidos | Sugerencia con `modo = "plan"` |
