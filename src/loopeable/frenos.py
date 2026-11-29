@@ -25,12 +25,12 @@ COMANDOS_PROHIBIDOS = [
     (r"\b(wrangler\s+(deploy|publish)|vercel\b.*--prod|netlify\s+deploy|fly\s+deploy|kubectl\s+(apply|delete)|"
      r"terraform\s+(apply|destroy)|docker\s+push|npm\s+publish|twine\s+upload|uv\s+publish)\b",
      "despliegues y publicaciones: requieren tu OK"),
-    (r"\bcat\s+[^|;]*\.env\b|\bsecurity\s+find-generic-password\b", "leer secretos"),
+    # .env y .env.local, no las plantillas sin secretos (.env.example, .env.sample, .env.template).
+    (r"\bcat\s+[^|;]*\.env(?!\.(example|sample|template)(?![\w.-]))\b|\bsecurity\s+find-generic-password\b", "leer secretos"),
     # Volcar el entorno: printenv con o sin nombre; en posición de comando, env (también /usr/bin/env o con opciones,
     # env -0), set, export -p o declare -p/-x solos o con | > ; & ) `. `cd env &&` o `venv env` (virtualenv) no.
     (r"(?<![\w.-])printenv\b|(^|[;&|(`\n]\s*)((\S*/)?env(\s+-\S+)*|set|export(\s+-p)?|declare\s+-[a-z]*[px][a-z]*)"
      r"\s*($|[|>;&)`])", "leer secretos del entorno"),
-    (r"\$\{?\w*(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL)\w*", "leer secretos del entorno"),
     # os.environ["X_KEY"], os.getenv('GH_TOKEN'), process.env.API_SECRET, ENV.fetch("…"): el nombre en mayúsculas.
     (r"(environ|getenv|process\.env|(?-i:ENV))(\.get|\.fetch)?\W{1,4}"
      r"(?-i:[A-Z0-9_]*(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL))", "leer secretos del entorno"),
@@ -90,7 +90,11 @@ def _bajo_comun(absoluta: Path, raiz: Path) -> str:
     return absoluta.relative_to(comun).as_posix()
 
 
-def _coincide(ruta: str, raiz: Path, patrones: list[str]) -> str | None:
+# Plantillas de .env que por convención no llevan secretos: se pueden leer aunque `.env.*` esté prohibido.
+PLANTILLAS_ENV = {".env.example", ".env.sample", ".env.template"}
+
+
+def _coincide(ruta: str, raiz: Path, patrones: list[str], plantillas: bool = False) -> str | None:
     """El patrón que atrapa a la ruta. Uno sin `/` (`.env`, `**/secrets*`) se compara, como en .gitignore, con el
     nombre y con cada carpeta de la ruta relativa a la raíz (fuera de ella, de la parte bajo lo que comparten), nunca
     con las carpetas de arriba del proyecto. Uno con `/` se compara por segmentos con la relativa y, si empieza con
@@ -98,7 +102,10 @@ def _coincide(ruta: str, raiz: Path, patrones: list[str]) -> str | None:
     desde un worktree)."""
     absoluta = _resolver(ruta, raiz)
     rel = _rel(ruta, raiz)
+    plantilla = plantillas and absoluta.name in PLANTILLAS_ENV and Path(ruta).name in PLANTILLAS_ENV
     for patron in patrones:
+        if plantilla and re.search(r"[*?\[]", patron):     # `.env.*` no la alcanza; un patrón que la nombra, sí
+            continue
         resto = patron[3:] if patron.startswith("**/") else patron
         if "/" not in resto:
             nombres = [absoluta.name, Path(ruta).name] + (rel or _bajo_comun(absoluta, raiz)).split("/")
@@ -235,7 +242,7 @@ def prohibido_en_busqueda(carpeta: str, raiz: Path, prohibidas: list[str], inclu
             continue
         if tipo and tipo in _TIPOS and Path(rel).suffix.lstrip(".") not in _TIPOS[tipo]:
             continue
-        if _coincide(desde_raiz, raiz, prohibidas):
+        if _coincide(desde_raiz, raiz, prohibidas, plantillas=True):
             return desde_raiz
     return None
 
@@ -337,7 +344,7 @@ def ruta_bloqueada(ruta: str, raiz: Path, permitidas: list[str], prohibidas: lis
     rel = _rel(ruta, raiz)
     if rel is None and (escribir or fuera):
         return f"{ruta} está fuera del proyecto"
-    patron = _coincide(ruta, raiz, prohibidas)
+    patron = _coincide(ruta, raiz, prohibidas, plantillas=not escribir)
     if patron:
         return f"{rel or ruta} es una ruta prohibida ({patron})"
     if escribir:
@@ -501,6 +508,65 @@ def _git_en_segmento(seg: list[str], prof: int) -> bool:
     return False
 
 
+_VAR_SECRETA = re.compile(r"\$\{?[A-Z0-9_]*(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL)[A-Z0-9_]*")
+# Comandos que corren como shell el texto que reciben: ahí `'…$API_KEY…'` sí se expande.
+_CORRE_TEXTO = re.compile(r"(?<![\w.-])((ba|z|da|k|mk|a)?sh|script|busybox)\s+(-\S+\s+)*-[a-zA-Z]*c|"
+                          r"(?<![\w.-])eval(?![\w.-])|(?<![\w.-])env\s+(-\S+\s+)*(-S|--split-string)|<<<")
+
+
+def _sin_comillas_simples(cmd: str) -> str:
+    """El comando sin lo que va entre comillas simples (ahí el shell no expande `$X`; `awk '{print $KEY}'`)."""
+    out, i, doble = [], 0, False
+    while i < len(cmd):
+        c = cmd[i]
+        if c == "\\":
+            out.append(cmd[i:i + 2])
+            i += 2
+            continue
+        if c == '"':
+            doble = not doble
+        elif c == "'" and not doble:
+            fin = cmd.find("'", i + 1)
+            i = len(cmd) if fin == -1 else fin + 1
+            out.append(" ")
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _variable_secreta(cmd: str) -> bool:
+    """Si el comando expande una variable de entorno con credenciales: `$API_KEY`, `${GH_TOKEN}`. Solo nombres en
+    MAYÚSCULAS (`$key` de un `for` o `$monkey` no) y fuera de comillas simples, salvo que el texto lo corra un shell
+    (`bash -c '…'`, `eval`, `<<<`)."""
+    return bool(_VAR_SECRETA.search(cmd if _CORRE_TEXTO.search(cmd) else _sin_comillas_simples(cmd)))
+
+
+_JQS = {"jq", "yq", "gojq", "jaq", "xq"}
+_JQ_VALOR = {"--arg": 2, "--argjson": 2, "--slurpfile": 2, "--rawfile": 2, "--indent": 1, "-L": 1, "--tab": 0}
+
+
+def _filtros_jq(cmd: str) -> list[str]:
+    """El filtro de cada jq/yq (`jq '.key' package.json` → `.key`): es una expresión, no una ruta. Con `-f`/`--from-file`
+    el primer argumento ya es un archivo, así que no se cuenta."""
+    out = []
+    for seg in _segmentos(cmd):
+        i = next((k for k, w in enumerate(seg) if Path(w).name in _JQS), None)
+        if i is None:
+            continue
+        j, args = 0, seg[i + 1:]
+        while j < len(args):
+            a = args[j]
+            if a in ("-f", "--from-file") or re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", a):
+                break
+            if a.startswith("-") and a != "-":
+                j += 1 + _JQ_VALOR.get(a, 0)
+                continue
+            out.append(a)
+            break
+    return out
+
+
 def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura: list[str] = (),
                       principal: Path | None = None) -> str | None:
     """Motivo para negar un comando de Bash. Desde Bash no se distingue leer de escribir, así que una ruta de
@@ -512,11 +578,13 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
             return motivo
     if ejecuta_git(cmd):
         return GIT
+    if _variable_secreta(cmd):
+        return "leer secretos del entorno"
     try:
         palabras = shlex.split(cmd, posix=True)
     except ValueError:
         palabras = cmd.split()
-    previa, expandibles = "", _sin_comillas(cmd)
+    previa, expandibles, filtros = "", _sin_comillas(cmd), _filtros_jq(cmd)
     for w in palabras:                       # tocar archivos prohibidos desde Bash (cat .env, > .env, cp key …)
         # Cada trozo entre = y < > & (--env-file=.env, 2>secrets). Uno sin / ni . (id_ed25519, secrets) solo cuenta
         # si existe en el proyecto o es el destino de una redirección: así un patrón (`grep -rn token src`) no cuenta.
@@ -526,6 +594,9 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
         # Lo que siga pegado tras < > & (--exclude=x>secrets) sí se revisa.
         filtro = r"[^<>&]*" if previa in ("--exclude", "--exclude-dir") else r"(--exclude(-dir)?=[^<>&]*)?"
         previa = w
+        if w in filtros and not destino:     # `jq '.key' x`: el filtro es una expresión, no un archivo
+            filtros.remove(w)                # una vez por filtro: el mismo texto en otro comando sí se revisa
+            continue
         for t in (t for t in re.split(r"[=<>&]", re.sub(rf"^{filtro}", "", w)) if t):
             con_ruta = "/" in t or "." in t or t.startswith("~") or destino
             if re.search(r"[*?\[]", t):

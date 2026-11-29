@@ -455,3 +455,23 @@ def test_git_se_mira_en_posicion_de_comando():
                 "uv run pytest -k git", "timeout 60 pytest -k git", "grep -rn 'git status' docs", "mkdir git",
                 "find . -name '*.py' -exec grep -l git {} +"]:
         assert not negar("Bash", {"command": cmd}), cmd
+
+
+def test_secretos_no_niegan_de_mas(tmp_path):
+    # Variables en minúsculas o entre comillas simples, filtros de jq y plantillas de .env no son secretos.
+    for f in [".env", ".env.local", ".env.example", ".env.sample", ".env.template", "package.json"]:
+        (tmp_path / f).write_text("x")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/.env.example").write_text("FOO=")
+    n = lambda cmd: negar("Bash", {"command": cmd}, raiz=tmp_path)    # noqa: E731
+    for cmd in ["for key in a b; do echo $key; done", "echo $monkey", "awk '{print $KEY}'", "jq '.key' package.json",
+                "cat .env.example", "cat .env.sample", "cat .env.template", "grep -r FOO docs"]:
+        assert not n(cmd), cmd
+    for cmd in ["echo $API_KEY", "echo \"${GH_TOKEN}\"", "bash -c 'echo $API_KEY'", "eval 'echo $GH_TOKEN'",
+                "cat .env", "cat .env.local", "cat .env.example .env", "jq '.key' package.json; head .env",
+                "jq . .env", "cat .env.*"]:
+        assert n(cmd), cmd
+    assert not negar("Read", {"file_path": str(tmp_path / ".env.example")}, raiz=tmp_path)
+    assert negar("Write", {"file_path": str(tmp_path / ".env.example")}, raiz=tmp_path)    # escribirla, no
+    assert negar("Read", {"file_path": str(tmp_path / ".env.example")}, raiz=tmp_path,
+                 rutas={**RUTAS, "prohibidas": [".env.example"]})                         # si la nombras, sí
