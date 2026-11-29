@@ -1040,3 +1040,25 @@ def test_lecciones_se_guardan_en_loopeable_y_sirven_sin_merge(tmp_path):
     assert texto.lower().count("lección de prueba sobre rechaza-una-vez") == 1 and "otra del repo" in texto
     assert unir_lecciones("- a  _(T1, d)_\n- b\n", "- A\n- c  _(T3, d)_\n# no\n") == ["- a  _(T1, d)_", "- b",
                                                                                     "- c  _(T3, d)_"]
+
+
+def test_replanea_la_bandeja_a_media_corrida_con_el_tope_de_tareas(tmp_path):
+    # E01: lo que llega a la bandeja mientras corre se planea entre sesiones, sin reiniciar; el tope de tareas manda.
+    r = repo(tmp_path, [{"titulo": "deja-idea escribe z.txt zeta"}], paralelo=1, limites={"tareas": 2})
+    antes = len(falsa().SESIONES)
+    res, est = correr(r)
+    assert estados(est) == {"deja-idea escribe z.txt zeta": "HECHA", "escribe z.txt zeta": "HECHA"}
+    assert (r / "z.txt").read_text() == "zeta\n"
+    assert sum(s.rol == "planificador" for _, s in falsa().SESIONES[antes:]) == 2
+    bandeja = r / ".loopeable" / "bandeja"
+    assert not (bandeja / "nueva.md").exists() and (bandeja / "procesadas" / "nueva.md").exists()
+    assert res["motivo"] == "sin tareas pendientes"
+
+
+def test_replaneo_a_media_corrida_respeta_la_aprobacion_del_plan(tmp_path):
+    r = repo(tmp_path, [{"titulo": "deja-idea escribe z.txt zeta"}], paralelo=1, aprobar=True)
+    main(["-C", str(r), "planear"])
+    main(["-C", str(r), "aprobar", "todas"])
+    _, est = correr(r)
+    assert estados(est) == {"deja-idea escribe z.txt zeta": "HECHA", "escribe z.txt zeta": "PROPUESTA",
+                            "escribe extra.txt sobra": "PROPUESTA"}

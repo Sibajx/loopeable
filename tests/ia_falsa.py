@@ -170,3 +170,23 @@ def responder(rol, prompt, cwd, esquema, sesion=None):     # noqa: F811
             (cwd / nombre).write_text("secreto\n")
         return {"datos": {"estado": "LISTO"}, "costo": 0.02}
     return _responder_s3(rol, prompt, cwd, esquema, sesion=sesion)
+
+
+_responder_e01 = responder
+
+
+def responder(rol, prompt, cwd, esquema, sesion=None):     # noqa: F811
+    """"deja-idea <título>": escribe idea.txt y, a media corrida, deja en la bandeja un plan con «<título>» y
+    «escribe extra.txt sobra» (para probar la replaneación y el tope de tareas)."""
+    m = re.search(r"Tu tarea: (T\d+) · (.+?) \(intento", prompt)
+    if rol == "implementador" and m and m.group(2).strip().startswith("deja-idea "):
+        LLAMADAS.append((rol, m.group(2).strip()))
+        SESIONES.append((m.group(2).strip(), sesion))
+        cwd = Path(cwd)
+        (cwd / "idea.txt").write_text("idea\n")
+        plan = {"tareas": [{"titulo": t, "prioridad": 2, "descripcion": "d", "criterios": ["c"]}
+                           for t in (m.group(2).strip().split(" ", 1)[1], "escribe extra.txt sobra")]}
+        bandeja = cwd.parent.parent / "bandeja"        # .loopeable/worktrees/Txx → .loopeable/bandeja
+        (bandeja / "nueva.md").write_text("Nueva\n```json\n" + json.dumps(plan) + "\n```\n")
+        return {"datos": {"estado": "LISTO"}, "costo": 0.02}
+    return _responder_e01(rol, prompt, cwd, esquema, sesion=sesion)

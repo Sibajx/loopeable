@@ -78,6 +78,8 @@ class Orquestador:
         self._saldo: tuple | None = None            # (loop, asyncio.Condition) que avisa al liberar una reserva
         self.protegidas: dict[str, str] = {}
         self._candado = None                        # fd de .loopeable/corrida.lock mientras dure la corrida
+        self._plan_fallido: set[tuple[str, str]] = set()   # (fuente, huella) que el planificador no pudo: no se
+                                                           # reintenta en la misma corrida (cada intento cuesta)
         self.env = config_entorno(cfg)
         avisos.guardar_secretos(cfg)                # tokens de avisos y de GitHub fuera del entorno de los agentes
         for aviso in avisos_plan(cfg):
@@ -324,13 +326,21 @@ class Orquestador:
         """Dónde queda lo último planeado de una fuente del repo (.loopeable/fuentes/)."""
         return self.dir / "fuentes" / f"{hashlib.sha1(str(p).encode()).hexdigest()[:10]}-{p.name}"
 
-    async def planear(self) -> list[str]:
-        nuevas = []
+    def fuentes_por_planear(self) -> list[Path]:
+        """Fuentes nuevas o cambiadas desde el último plan (sin las vacías ni las que ya fallaron en esta corrida)."""
+        r = []
         for p in self._fuentes():
             texto = p.read_text()
             h = hashlib.sha1(texto.encode()).hexdigest()
-            if self.est.fuente_vista(str(p), h) or not texto.strip():
-                continue
+            if texto.strip() and not self.est.fuente_vista(str(p), h) and (str(p), h) not in self._plan_fallido:
+                r.append(p)
+        return r
+
+    async def planear(self) -> list[str]:
+        nuevas = []
+        for p in self.fuentes_por_planear():
+            texto = p.read_text()
+            h = hashlib.sha1(texto.encode()).hexdigest()
             # Una fuente del repo (no la bandeja, que se procesa una vez) guarda lo último planeado: si cambia,
             # el planificador ve solo el diff y las tareas existentes, no la fuente entera otra vez.
             copia = None if p.parent == self.dir / "bandeja" else self._copia_fuente(p)
@@ -355,6 +365,7 @@ class Orquestador:
                                   False, roles.ESQUEMA_PLAN, roles.PARA_PLANEAR)
             if r.error or not isinstance(r.datos, dict):
                 self.log(f"   ⚠️  el planificador falló: {r.error or 'sin JSON'}; {p.name} se queda para la próxima")
+                self._plan_fallido.add((str(p), h))
                 continue
             por_titulo = {}
             estado_inicial = "PROPUESTA" if self.cfg["puertas"]["aprobar_plan"] else "PENDIENTE"
@@ -739,6 +750,23 @@ class Orquestador:
         motivo = None
         while True:
             motivo = self.freno() or self.sin_saldo     # sin saldo: las en curso terminan, no se lanzan más
+            if not motivo and self.fuentes_por_planear():
+                # Replaneación a media corrida: lo nuevo de la bandeja (o una fuente que cambió) se planea entre
+                # sesiones, con el mismo tope de tareas, la reserva de saldo de sesion() y el candado ya tomado.
+                # Las tareas en curso siguen mientras tanto.
+                self.log("📥 Llegó algo nuevo a las fuentes: replaneo sin parar la corrida")
+                nuevas = []
+                try:
+                    nuevas = await self.planear()
+                except Freno as f:
+                    motivo = str(f)
+                propuestas = [t for tid in nuevas if (t := self.est.tarea(tid))["estado"] == "PROPUESTA"]
+                if propuestas:
+                    texto = "\n".join(f"{t['id']} [{t['prioridad']}] {t['titulo']}" for t in propuestas)
+                    self.log(f"📝 Tareas nuevas esperando tu OK (las demás siguen):\n{texto}\n"
+                             "Apruébalas con: loopeable aprobar todas")
+                    self.avisar("loopeable: tareas nuevas para aprobar", texto)
+                motivo = motivo or self.freno() or self.sin_saldo
             if not motivo:
                 for t in self.est.listas():
                     if len(activas) >= self.L["paralelo"]:

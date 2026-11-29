@@ -89,7 +89,9 @@ loopeable reintentar T05          # solo FALLÓ / ESTANCADA / NO_PUDE
 loopeable parar                   # alto limpio
 ```
 `aprobar`, `reintentar` y `responder` solo tocan tareas en el estado que les toca (PROPUESTA; FALLÓ, ESTANCADA o NO_PUDE; DECISIÓN): un ID que no existe o una tarea HECHA o EN_CURSO se rechaza con su estado y el comando sale con error.
-¿Llegó más información? Otro `.md` a `.loopeable/bandeja/` y `loopeable correr`: solo procesa lo nuevo.
+¿Llegó más información? Otro `.md` a `.loopeable/bandeja/`: si `correr` está en marcha, entre sesiones lo
+planea sin reiniciar (con el mismo tope de tareas y de saldo; con `aprobar_plan` las tareas nuevas esperan tu
+`aprobar` y las demás siguen); si no, en el próximo `loopeable correr`. Solo procesa lo nuevo.
 Una fuente del repo (p. ej. `PENDIENTES.md` en `fuentes`) guarda lo último planeado en `.loopeable/fuentes/`; si
 cambia, el planificador recibe solo el diff y las tareas que ya existen, y si solo se quitaron líneas no se planea.
 El proyecto tiene que ser la raíz de su repo: con `-C repo/sub` (monorepo) `planear` y `correr` se niegan a
@@ -211,7 +213,7 @@ decisión, revisor que rechaza, tope de presupuesto y frenos. No gasta nada.
 
 ## Lo que sigue
 
-v0.2 replaneación a media corrida y tablero web · v0.3 issues de GitHub y Notion como fuentes, aprobar desde el
+v0.2 tablero web (la replaneación a media corrida ya está) · v0.3 issues de GitHub y Notion como fuentes, aprobar desde el
 celular · v0.4 recetas (arreglar CI, subir cobertura, actualizar dependencias…) y banco de pruebas para comparar
 modelos.
 
