@@ -77,8 +77,8 @@ the whole invocation: each project starts with its `usd` or what is left of the 
 once it runs out the rest are skipped. A project that fails to start is reported in the final JSON and the next one
 runs. Not yet combined with `--cada`; several `-C` only work with `correr`.
 Cost estimate: `planear` and the "plan ready to approve" notice show ~USD per task and in total (one implementer pass +
-review), averaging past sessions in `estado.db` or, with no history, 0.15 (implementer) + 0.50 (full review), weighted
-by how many reviews were small (~0.12). It warns when the total exceeds what is left of `usd`; it is only a warning
+review), averaging past sessions in `estado.db` (failed ones excluded) or, for a role with no history, 0.15
+(implementer) + 0.50 (full review), saying which one used the default; review is weighted by how many were small (~0.12). It warns when the total exceeds what is left of `usd`; it is only a warning
 (retries are not counted) and the budget cap is still enforced in code.
 New information? Drop another `.md` in `.loopeable/bandeja/`: a running `correr` plans it between sessions
 without restarting (same task and budget caps); otherwise the next run picks it up. Mid-run only the inbox, issues

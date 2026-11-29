@@ -103,14 +103,24 @@ def estimar_costo(historico: dict[str, list[float]], tareas: int, restante: floa
     revision = p_chica * prom["revisor chico"] + (1 - p_chica) * prom["revisor completo"]
     por_tarea = round(prom["implementador"] + revision, 2)
     total = round(por_tarea * tareas, 2)
+    defecto = [r for r, hay in (("implementador", bool(historico.get("implementador"))),
+                                ("revisión", bool(chicas + completas))) if not hay]
     return {"por_tarea": por_tarea, "total": total, "implementador": round(prom["implementador"], 2),
-            "revision": round(revision, 2), "historico": bool(historico.get("implementador")),
-            "restante": round(restante, 2), "supera": total > restante}
+            "revision": round(revision, 2), "defecto": defecto, "restante": round(restante, 2), "supera": total > restante}
+
+
+def _fuente_costos(defecto: list[str]) -> str:
+    """De dónde salen los costos: un rol sin historia usa el valor por defecto y el texto lo dice."""
+    if not defecto:
+        return "costos de corridas anteriores"
+    if len(defecto) == 2:
+        return "costos por defecto"
+    return f"costos de corridas anteriores; {defecto[0]} por defecto"
 
 
 def texto_estimado(e: dict, tareas: int) -> str:
     L = (f"💵 Estimado: ~{e['total']:.2f} USD ({tareas} × ~{e['por_tarea']:.2f}: implementador {e['implementador']:.2f}"
-         f" + revisión {e['revision']:.2f}; {'costos de corridas anteriores' if e['historico'] else 'costos por defecto'}"
+         f" + revisión {e['revision']:.2f}; {_fuente_costos(e['defecto'])}"
          f", una vuelta por tarea). Quedan {max(0.0, e['restante']):.2f} USD del tope.")
     if e["supera"]:
         L += (f"\n⚠️  El estimado supera lo que queda del tope ({max(0.0, e['restante']):.2f} USD): aprueba menos "

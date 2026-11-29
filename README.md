@@ -95,8 +95,9 @@ loopeable parar                   # alto limpio
 loopeable receta                  # recetas listas; `loopeable receta cobertura` la deja en la bandeja
 ```
 **Costo estimado**: `planear` y el aviso de «plan listo para aprobar» muestran ~USD por tarea y el total (una vuelta
-de implementador + revisión), con el promedio de las sesiones anteriores guardadas en `estado.db` o, sin historia,
-0.15 (implementador) + 0.50 (revisión completa); la revisión se pondera por cuántas fueron chicas (~0.12). Si el
+de implementador + revisión), con el promedio de las sesiones anteriores guardadas en `estado.db` (sin las que
+fallaron) o, para el rol sin historia, 0.15 (implementador) + 0.50 (revisión completa), y dice cuál salió por defecto;
+la revisión se pondera por cuántas fueron chicas (~0.12). Si el
 total supera lo que queda de `usd`, avisa. Es solo un aviso: los reintentos no entran y el tope en código sigue
 mandando.
 **Recetas listas** (`src/loopeable/recetas/*.md`): `loopeable receta` las lista y `loopeable receta <nombre>` deja

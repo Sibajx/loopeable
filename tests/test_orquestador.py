@@ -1724,6 +1724,18 @@ def test_estimado_de_costo_antes_de_aprobar_con_defectos_e_historia(tmp_path, ca
     assert "(1 × ~0.0" in salida                                         # solo la nueva está por hacer
 
 
+def test_estimado_dice_que_rol_usa_el_costo_por_defecto():
+    from loopeable.estado import estimar_costo, texto_estimado
+    e = estimar_costo({"implementador": [0.2]}, 1, 5.0)                   # sin sesiones de revisor con costo
+    assert e["revision"] == 0.5 and e["defecto"] == ["revisión"]
+    assert "costos de corridas anteriores; revisión por defecto" in texto_estimado(e, 1)
+    e = estimar_costo({"revisor chico": [0.1]}, 1, 5.0)
+    assert "costos de corridas anteriores; implementador por defecto" in texto_estimado(e, 1)
+    assert "; costos de corridas anteriores, " in texto_estimado(
+        estimar_costo({"implementador": [0.2], "revisor completo": [0.4]}, 1, 5.0), 1)
+    assert "; costos por defecto, " in texto_estimado(estimar_costo({}, 1, 5.0), 1)
+
+
 def test_costos_historicos_separa_revisor_chico_y_completo_y_deja_fuera_cero_y_error(tmp_path):
     # Los textos son los que escribe sesion(): costo, etiqueta del revisor, «topó» y «error: …».
     est = Estado(tmp_path / ".loopeable")
