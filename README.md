@@ -175,7 +175,8 @@ mismo se comerían las órdenes, y `aprobar T01` pensado para uno podría aproba
 Telegram responde HTTP 409 y loopeable lo dice). Los avisos sí pueden compartir bot. Órdenes, solas en el mensaje:
 `ok` (o `aprobar todas`), `aprobar T03,T04`, `responder T03: texto`, `parar`, `estado`. Lo demás se ignora (Telegram
 contesta «No entendí») y nada se ejecuta: la respuesta va al cuerpo de la tarea como con `loopeable responder`. Un
-`ok` solo aprueba tareas creadas antes de escribirlo, cada comentario se aplica una vez y lo escrito antes de
+`ok` solo aprueba tareas creadas antes de escribirlo (con 2 minutos de margen por si tu reloj y el de GitHub o
+Telegram no coinciden), cada comentario se aplica una vez y lo escrito antes de
 encender `[control]` no cuenta. Con algo encendido, `correr` no corta al quedar solo PROPUESTA o DECISIÓN: espera tu
 orden hasta `espera_horas` (o `horas`, `parar`, presupuesto) y sigue; los avisos dicen cómo contestar. Durante la
 corrida mira cada minuto. El PR existe desde la primera entrega (`[entrega] pr`): el primer plan apruébalo por

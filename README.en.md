@@ -108,7 +108,7 @@ per project** with `telegram = true`: `getUpdates` acknowledges each message for
 projects sharing one would eat each other's commands, and `aprobar T01` meant for one could approve the other's T01
 (simultaneous readers get HTTP 409, which loopeable reports). Notifications alone can share a bot. Commands, alone
 in the message: `ok`, `aprobar T03,T04`, `responder T03: text`, `parar`, `estado`; anything else is ignored and nothing
-is executed. `ok` only approves tasks created before it was written, each comment applies once, and with `[control]`
+is executed. `ok` only approves tasks created before it was written (with a 2-minute margin for clock skew), each comment applies once, and with `[control]`
 on `correr` waits up to `espera_horas` for your answer instead of stopping. The PR exists after the first delivery,
 so approve the first plan via Telegram or `loopeable aprobar`.
 Commit your project before creating `.loopeable/bandeja/` (if `.loopeable/` ends up in git, loopeable refuses to

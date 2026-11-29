@@ -19,6 +19,7 @@ from . import avisos
 MAX_RESPUESTA = 2000        # caracteres de una respuesta a DECISIÓN
 MAX_UPDATES = 50            # mensajes de Telegram por consulta
 CADA = 60                   # segundos entre consultas mientras corren tareas
+TOLERANCIA_RELOJ = 120      # s: `creado` usa tu reloj y la fecha de la orden el de GitHub/Telegram
 ESPERA_TG = 25              # long polling de Telegram mientras se espera una orden sin tareas en curso
 
 _ID = r"T\d{1,4}"
@@ -52,7 +53,10 @@ def interpretar(texto: str) -> tuple | None:
 
 def aprobar(est, texto: str, hasta: float) -> tuple[list[str], list[str]]:
     """PROPUESTA → PENDIENTE. Devuelve (aprobadas, rechazos). Solo tareas creadas antes de la orden (`hasta`,
-    epoch): un «ok» no aprueba lo que se planeó después, que el dueño no vio. Un ID explícito tiene que existir."""
+    epoch): un «ok» no aprueba lo que se planeó después, que el dueño no vio. Un ID explícito tiene que existir.
+    `creado` sale del reloj local y `hasta` del servidor del mensaje: con TOLERANCIA_RELOJ s de margen, un reloj
+    local adelantado no hace perder un «ok» legítimo."""
+    hasta += TOLERANCIA_RELOJ
     ts = {t["id"]: t for t in est.todas()}
     if texto in ("", "todas", "todo"):
         ids, malos = [i for i, t in ts.items() if t["estado"] == "PROPUESTA" and t["creado"] <= hasta], []

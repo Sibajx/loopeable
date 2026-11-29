@@ -175,11 +175,25 @@ def test_ok_atrasado_no_aprueba_tareas_planeadas_despues(tmp_path):
     nueva = est.nueva("nueva", "c", estado="PROPUESTA")
     hasta = time.time()
     est.cambiar(vieja, creado=hasta - 10)
-    est.cambiar(nueva, creado=hasta + 10)
+    est.cambiar(nueva, creado=hasta + control.TOLERANCIA_RELOJ + 10)
     assert control.aprobar(est, "todas", hasta) == ([vieja], [])
     assert est.tarea(nueva)["estado"] == "PROPUESTA"
     assert control.aprobar(est, nueva, hasta) == ([], [f"{nueva} no existía al escribir la orden"])
     assert est.tarea(nueva)["estado"] == "PROPUESTA"
+
+
+def test_ok_no_se_pierde_si_el_reloj_local_va_adelantado(tmp_path):
+    # Revisión #11: `creado` usa el reloj local y `hasta` la fecha del mensaje (servidor). Con el reloj local 60 s
+    # adelantado, una tarea creada antes del «ok» real queda con creado > hasta; aun así el «ok» la aprueba.
+    from loopeable.estado import Estado
+    est = Estado(tmp_path / "est")
+    tid = est.nueva("plan", "c", estado="PROPUESTA")
+    hasta = time.time()
+    est.cambiar(tid, creado=hasta + 60)
+    assert control.aprobar(est, "todas", hasta) == ([tid], [])
+    otra = est.nueva("otra", "c", estado="PROPUESTA")
+    est.cambiar(otra, creado=hasta + 60)
+    assert control.aprobar(est, otra, hasta) == ([otra], [])
 
 
 @pytest.mark.parametrize("canal", ["PR", "Telegram"])
