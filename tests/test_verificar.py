@@ -207,3 +207,34 @@ def test_package_json_valido_sigue_dando_lint_y_test(tmp_path, monkeypatch):
     (tmp_path / "package.json").write_text('{"scripts": {"test": "x", "lint": "y"}}')
     c = detectar_pruebas(tmp_path)
     assert c[:2] == ["npm run lint", "npm run test"]
+
+
+def test_pruebas_sin_stdin_con_ci_y_sin_nietos_al_pasarse_del_tiempo(tmp_path):
+    """Un runner con modo watch ve CI=1 y stdin cerrado; al vencer el plazo muere todo el grupo, no solo bash."""
+    import os
+    import time
+    ok, log = verificar.verificar(tmp_path, ['[ "$CI" = 1 ] && [ "$(readlink /proc/$$/fd/0)" = /dev/null ]'], 30)
+    assert ok, log
+    # Nieto que sigue con la salida abierta (como un servidor de fixture) y otro que la suelta (en segundo plano)
+    cmd = "sleep 60 >/dev/null 2>&1 & echo $! > suelto; sleep 60 & echo $! > nieto; wait"
+    t = time.monotonic()
+    ok, log = verificar.verificar(tmp_path, [cmd], 1)
+    assert not ok and "se pasó de 1 s" in log and time.monotonic() - t < 10
+    for nombre in ("suelto", "nieto"):
+        pid = int((tmp_path / nombre).read_text())
+        for _ in range(50):
+            try:
+                with open(f"/proc/{pid}/stat") as f:
+                    if f.read().split(")")[-1].split()[0] == "Z":
+                        break  # zombi esperando que init lo recoja: ya está muerto
+            except FileNotFoundError:
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"{nombre} ({pid}) siguió vivo")
+    # Un comando que termina bien tampoco deja procesos en segundo plano
+    ok, log = verificar.verificar(tmp_path, ["sleep 60 >/dev/null 2>&1 & echo $! > suelto"], 30)
+    assert ok, log
+    pid = int((tmp_path / "suelto").read_text())
+    time.sleep(0.2)
+    assert not os.path.exists(f"/proc/{pid}") or open(f"/proc/{pid}/stat").read().split(")")[-1].split()[0] == "Z"

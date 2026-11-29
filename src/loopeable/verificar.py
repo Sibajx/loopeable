@@ -5,6 +5,7 @@ import hashlib
 import os
 import re
 import shlex
+import signal
 import subprocess
 from pathlib import Path
 
@@ -119,7 +120,29 @@ def detectar_pruebas(raiz: Path) -> list[str]:
 
 # Que verificar no ensucie el worktree: sin __pycache__/*.pyc ni .pytest_cache (si no, `git add -A` los commitea).
 CREDENCIAL = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|SSH_AUTH_SOCK", re.I)
-ENTORNO_LIMPIO = {"PYTHONDONTWRITEBYTECODE": "1", "PYTEST_ADDOPTS": "-p no:cacheprovider"}
+# CI=1 y sin stdin: los runners con modo watch (vitest, jest, react-scripts) corren una vez y terminan.
+ENTORNO_LIMPIO = {"PYTHONDONTWRITEBYTECODE": "1", "PYTEST_ADDOPTS": "-p no:cacheprovider", "CI": "1"}
+
+
+def _correr(cmd: str, wt: Path, env: dict, timeout: int) -> tuple[int | None, str]:
+    """Corre cmd en su propio grupo de procesos y al terminar mata lo que quede (nietos, servidores, watchers).
+    Devuelve (código, salida); código None si se pasó del tiempo."""
+    p = subprocess.Popen(["bash", "-c", cmd], cwd=wt, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
+    try:
+        salida, _ = p.communicate(timeout=timeout)
+        codigo = p.returncode
+    except subprocess.TimeoutExpired:
+        salida, codigo = "", None
+    finally:
+        try:
+            # El grupo lleva el pid de bash; tras reaparlo, ese pid no vuelve a usarse hasta dar la vuelta a pid_max
+            os.killpg(p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        if codigo is None:
+            p.communicate()
+    return codigo, salida
 
 
 def verificar(wt: Path, comandos: list[str], timeout: int) -> tuple[bool, str]:
@@ -129,13 +152,11 @@ def verificar(wt: Path, comandos: list[str], timeout: int) -> tuple[bool, str]:
     if os.environ.get("PYTEST_ADDOPTS"):
         env["PYTEST_ADDOPTS"] = os.environ["PYTEST_ADDOPTS"] + " " + ENTORNO_LIMPIO["PYTEST_ADDOPTS"]
     for cmd in comandos:
-        try:
-            r = subprocess.run(["bash", "-c", cmd], cwd=wt, capture_output=True, text=True, timeout=timeout,
-                               env=env)
-            if r.returncode != 0:
-                errores.append(f"$ {cmd}  → salió {r.returncode}\n{(r.stdout + r.stderr)[-2500:]}")
-        except subprocess.TimeoutExpired:
+        codigo, salida = _correr(cmd, wt, env, timeout)
+        if codigo is None:
             errores.append(f"$ {cmd}  → se pasó de {timeout} s")
+        elif codigo != 0:
+            errores.append(f"$ {cmd}  → salió {codigo}\n{salida[-2500:]}")
     return not errores, "\n\n".join(errores)
 
 

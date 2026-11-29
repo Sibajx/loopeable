@@ -111,6 +111,7 @@ Perfiles incluidos: `generico`, `python`, `security-suite`, `firmware-esp32`. Un
 | Límite de uso del plan, 429, 529 (sobrecarga), otro 5xx o sin créditos de API | Igual que el tope, para toda la corrida: no gasta intentos ni pide lecciones. El motivo real (texto del CLI y código HTTP) queda en el resumen, los eventos y el aviso. Reanuda con `loopeable correr` cuando se libere. |
 | `main` o `master` se mueve durante la corrida | Igual que el tope: no se lanza ni integra nada más ni se abre PR. Al reanudar se toma la foto nueva de `main`. |
 | Otro `correr`/`planear` en el mismo proyecto | Sale de inmediato sin tocar tareas, `PARAR` ni worktrees. |
+| Pruebas que se pasan de `timeout_pruebas` | Se mata todo el grupo de procesos (también los nietos: servidores, watchers, lo que lanzan `npm` o `uv run`) y cuenta como fallo. Las pruebas corren sin stdin y con `CI=1`, así vitest, jest o react-scripts no se quedan en modo watch; al terminar tampoco quedan procesos en segundo plano. |
 | Mismo error 2 veces | El vigía propone otro enfoque. 3 veces → 🧱 ESTANCADA. |
 | Ruta prohibida / solo lectura | La herramienta se niega con el motivo; el agente sigue o pide DECISIÓN. |
 | La prueba propia de una tarea toca una ruta prohibida (p. ej. `[rutas]` cambió después de aprobarla) | Al planear se descarta con un evento `prueba-bloqueada`. Al correr, la tarea no sigue sin ella: ❓ DECISIÓN con el comando en la nota, sin gastar sesiones; `loopeable responder` la deja seguir sin esa prueba. |
