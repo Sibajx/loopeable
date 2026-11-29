@@ -881,6 +881,53 @@ def _filtros_jq(cmd: str) -> list[str]:
     return out
 
 
+BORRADO_FUERA = "borrado recursivo fuera del proyecto"
+
+
+def _temporales() -> list[Path]:
+    """Donde un borrado recursivo fuera del proyecto sí vale: /tmp, /var/tmp y el TMPDIR (si no es tu $HOME)."""
+    casa, out = Path.home().resolve(), [Path("/tmp").resolve(), Path("/var/tmp").resolve()]
+    tmp = os.environ.get("TMPDIR")
+    if tmp and Path(tmp).is_absolute() and Path(tmp).resolve() != Path("/") and \
+            not casa.is_relative_to(Path(tmp).resolve()):
+        out.append(Path(tmp).resolve())
+    return out
+
+
+def _rm_recursivo_fuera(cmd: str, raiz: Path) -> bool:
+    """Si un `rm` recursivo (-r, -R, -fr, --recursive, la opción antes o después) borra algo que no cuelga del
+    proyecto: por la ruta normalizada, no por cómo empieza (`./..`, `src/../..`, `/*`, `/home`), o con una variable
+    que no se puede revisar (`$DIR`). La carpeta que se borra cuenta por su nombre (un symlink se borra, no se sigue);
+    lo de dentro de /tmp y /var/tmp sí se puede limpiar, salvo una carpeta que contenga al proyecto."""
+    raiz_real = raiz.resolve()
+    for w, args in _comandos(_sin_heredocs(_variables(cmd, raiz))):
+        if Path(w).name != "rm":
+            continue
+        opciones = args[:args.index("--")] if "--" in args else args
+        if not any(re.fullmatch(r"-[a-zA-Z]*[rR][a-zA-Z]*|--recursive", a) for a in opciones):
+            continue
+        sueltos = [a for a in opciones if not a.startswith("-") or a == "-"] + \
+            (args[args.index("--") + 1:] if "--" in args else [])
+        for t in sueltos:
+            if re.search(r"[$`]", t):
+                return True
+            for x in ([_prefijo_fijo(t)] + _expandir(t, raiz)) if re.search(r"[*?\[]", t) else [t]:
+                try:
+                    p = Path(x).expanduser()
+                except RuntimeError:                       # `~nadie`: literal, relativo al proyecto
+                    continue
+                normal = Path(os.path.normpath(p if p.is_absolute() else raiz / p))
+                real = normal.parent.resolve() / normal.name if normal.name else normal
+                if raiz_real.is_relative_to(real):           # el proyecto o una carpeta que lo contiene
+                    if real != raiz_real:
+                        return True
+                    continue
+                if not real.is_relative_to(raiz_real) and not any(real.is_relative_to(d) and real != d
+                                                                  for d in _temporales()):
+                    return True
+    return False
+
+
 def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura: list[str] = (),
                       principal: Path | None = None) -> str | None:
     """Motivo para negar un comando de Bash. Desde Bash no se distingue leer de escribir, así que una ruta de
@@ -890,6 +937,8 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
     for patron, motivo in COMANDOS_PROHIBIDOS:
         if re.search(patron, cmd, re.I):
             return motivo
+    if _rm_recursivo_fuera(cmd, raiz):
+        return BORRADO_FUERA
     if ejecuta_git(cmd):
         return GIT
     if motivo := ofuscado(cmd, raiz):

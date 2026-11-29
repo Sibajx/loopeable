@@ -523,7 +523,7 @@ def test_rm_recursivo_con_opciones_separadas():
     for cmd in ["rm -r -f ~", "rm --recursive --force ..", "rm -R -f $HOME", "rm -f -r /", "rm -f / -r",
                 "rm -fr ../x", "rm -r ${HOME}/x"]:
         assert negar("Bash", {"command": cmd}) == "borrado recursivo fuera del proyecto", cmd
-    assert negar("Bash", {"command": "rm -r -f /home"})
+    assert negar("Bash", {"command": "rm -r -f /home"}) == "borrado recursivo fuera del proyecto"
     for cmd in ["rm -r -f build/", "rm -f -r ./dist", "rm -rf node_modules", "rm -f x.txt"]:
         assert not negar("Bash", {"command": cmd}), cmd
 
@@ -671,4 +671,21 @@ def test_plantilla_de_env_solo_se_lee_y_no_dentro_de_carpetas_prohibidas(tmp_pat
     assert not negar("Read", {"file_path": str(tmp_path / "docs/.env.example")}, raiz=tmp_path)
     for cmd in ["cat .env.example", "head -n 3 docs/.env.example", "cat .env.example > copia.txt",
                 "grep FOO .env.example", "diff .env.example docs/.env.example"]:
+        assert not n(cmd), cmd
+
+
+def test_rm_recursivo_fuera_del_proyecto_por_la_ruta_normalizada(tmp_path, monkeypatch):
+    # Revisión de Q04: `./..` o `src/../..` apuntan a la carpeta padre sin empezar por `..`, y pasaban.
+    raiz = tmp_path / "proj"
+    (raiz / "src").mkdir(parents=True)
+    (raiz / "build").mkdir()
+    (tmp_path / "temporal").mkdir()
+    monkeypatch.setattr(frenos, "_temporales", lambda: [tmp_path / "temporal"])   # tmp_path ya cuelga de /tmp
+    n = lambda cmd: negar("Bash", {"command": cmd}, raiz=raiz)    # noqa: E731
+    for cmd in ["rm -r ./..", "rm -rf ./..", "rm -r src/../..", "rm -rf /*", "rm -r -f /home", "rm -rf $DIR",
+                "rm -rf src/../../otro", f"rm -rf {tmp_path}", "rm -rf -- ./..", "cd src && rm -r ../../x",
+                "rm -r /tmp", f"rm -r {tmp_path}/temporal"]:
+        assert n(cmd) == "borrado recursivo fuera del proyecto", cmd
+    for cmd in ["rm -rf build", "rm -r ./build/", "rm -rf src/../build", f"rm -rf {tmp_path}/temporal/x",
+                "rm -f ./..x", "rm -rf .", "rm -r -- -raro"]:
         assert not n(cmd), cmd
