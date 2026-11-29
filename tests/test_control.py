@@ -115,3 +115,66 @@ print(json.dumps({{"comments": c}}))
     (r / "loopeable.toml").write_text(toml_txt.replace('telegram_chat = "555"', 'telegram_chat = ""'))
     with pytest.raises(ValueError, match="telegram_chat"):
         config.cargar(r)
+
+
+def _gh_falso(tmp_path, monkeypatch, cuerpo_py: str):
+    """gh falso en PATH: `cuerpo_py` (Python) arma la lista `c` de comentarios que devuelve `gh pr view`."""
+    binarios = tmp_path / "bin"
+    binarios.mkdir(exist_ok=True)
+    gh = binarios / "gh"
+    gh.write_text(f"#!{sys.executable}\nimport json, datetime, pathlib, sqlite3\nc = []\n{cuerpo_py}\n"
+                  "print(json.dumps({'comments': c}))\n")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{binarios}:{os.environ['PATH']}")
+
+
+class _Resp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+def test_comentario_del_autor_anterior_a_encender_control_no_cuenta(tmp_path, monkeypatch):
+    # Freno `desde` del PR, solo: el comentario viejo es del autor autorizado y no se vio nunca.
+    _gh_falso(tmp_path, monkeypatch, """c = [
+    {"id": "viejo", "author": {"login": "Dueno"}, "body": "ok", "createdAt": "2026-01-01T00:00:00Z"},
+    {"id": "nuevo", "author": {"login": "dueno"}, "body": "estado", "createdAt": "2026-01-01T00:00:10Z"}]""")
+    desde = control._fecha("2026-01-01T00:00:05Z")
+    nuevos = control.comentarios_pr("rama", ["dueno"], desde, set(), tmp_path)
+    assert [(i, t) for i, t, _ in nuevos] == [("nuevo", "estado")]
+
+
+def test_mensaje_de_telegram_anterior_a_encender_control_no_cuenta_pero_avanza_offset(monkeypatch):
+    # Freno `desde` de Telegram, solo: mismo chat, no es bot, con texto; solo cambia la fecha.
+    monkeypatch.setenv("TG_PRUEBA", "secreto-tg")
+    monkeypatch.setattr(avisos, "_SECRETOS", {})
+    desde = 1_800_000_000
+
+    def urlopen(req, timeout=None):
+        def msg(uid, fecha, texto):
+            return {"update_id": uid, "message": {"date": fecha, "chat": {"id": 555}, "text": texto,
+                                                  "from": {"id": 555, "is_bot": False}}}
+        return _Resp(json.dumps({"ok": True, "result": [msg(7, desde - 60, "ok"),
+                                                        msg(8, desde + 1, "estado")]}).encode())
+
+    monkeypatch.setattr(control.urllib.request, "urlopen", urlopen)
+    cfg = {"avisos": {"telegram_token_env": "TG_PRUEBA", "telegram_chat": "555"}}
+    textos, offset = control.mensajes_telegram(cfg, 0, desde)
+    assert textos == [("estado", float(desde + 1))] and offset == 9
+
+
+def test_ok_atrasado_no_aprueba_tareas_planeadas_despues(tmp_path):
+    # Freno `creado <= hasta`, solo (sin `desde` en juego): el «ok» se escribió entre T01 y T02.
+    from loopeable.estado import Estado
+    est = Estado(tmp_path / "est")
+    vieja = est.nueva("vieja", "c", estado="PROPUESTA")
+    nueva = est.nueva("nueva", "c", estado="PROPUESTA")
+    hasta = time.time()
+    est.cambiar(vieja, creado=hasta - 10)
+    est.cambiar(nueva, creado=hasta + 10)
+    assert control.aprobar(est, "todas", hasta) == ([vieja], [])
+    assert est.tarea(nueva)["estado"] == "PROPUESTA"
+    assert control.aprobar(est, nueva, hasta) == ([], [f"{nueva} no existía al escribir la orden"])
+    assert est.tarea(nueva)["estado"] == "PROPUESTA"
