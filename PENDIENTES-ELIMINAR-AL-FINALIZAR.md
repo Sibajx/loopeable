@@ -266,6 +266,7 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       >     solo se sube con `[entrega] subir_tags = true`.
       > [x] E12 (29-nov): varios repos en una corrida: `-C a -C b correr` o `--grupo grupo.toml`, en serie, cada
       >     uno con su candado/estado/topes y `--usd-total` opcional. Sin `--cada` todavía.
+      > [x] E13 (29-nov): más perfiles: `node` (Node.js y TypeScript), `rust` y `go` en `src/loopeable/perfiles/`.
 
 ## 4. Integración con security-suite
 

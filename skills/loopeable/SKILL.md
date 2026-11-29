@@ -62,8 +62,8 @@ agrupada (con opciones y un valor recomendado en cada una):
     Nunca escribas la key en loopeable.toml ni la pongas en su `~/.zshrc`/`~/.bashrc`: si `ANTHROPIC_API_KEY`
     queda global, su Claude Code interactivo también la usaría. Si elige API y el archivo no existe, dale los
     comandos para crearlo (`install -m 600 /dev/null <ruta>` y que él pegue la key; tú no la pidas en el chat).
-11. **Perfil**: propón uno según el repo — `security-suite`, `python`, `firmware-esp32` o `generico` — o una ruta a un
-    `.md` propio con secciones `## Contexto` y `## Revisión`.
+11. **Perfil**: propón uno según el repo — `security-suite`, `python`, `node` (también TypeScript), `rust`, `go`,
+    `firmware-esp32` o `generico` — o una ruta a un `.md` propio con secciones `## Contexto` y `## Revisión`.
 
 Escribe `loopeable.toml` (formato: `loopeable iniciar` crea una plantilla comentada) y la bandeja. Muestra el archivo,
 y con OK del usuario haz commit de `loopeable.toml` (si no, los agentes no lo ven; sin commit, loopeable lo commitea en la rama de integración, nunca en main).

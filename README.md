@@ -185,8 +185,8 @@ de textos (no `fuentes = "PENDIENTES.md"`), cada sección es una tabla, los mont
 `intentos`, `tareas`, `paralelo` y `turnos_por_sesion` enteros ≥ 1 (`profundidad` y `diff_chico_*` ≥ 0) y
 `aprobar_plan` y `pr` son `true`/`false` sin comillas.
 
-Perfiles incluidos: `generico`, `python`, `security-suite`, `firmware-esp32`. Uno propio es un `.md` con secciones
-`## Contexto` y `## Revisión`.
+Perfiles incluidos: `generico`, `python`, `node` (Node.js y TypeScript), `rust`, `go`, `security-suite`,
+`firmware-esp32`. Uno propio es un `.md` con secciones `## Contexto` y `## Revisión`.
 
 ## Frenos
 

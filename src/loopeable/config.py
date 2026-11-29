@@ -299,7 +299,7 @@ def entorno_cuenta(cfg: dict) -> dict[str, str]:
 
 PLANTILLA = '''# loopeable.toml — lo que el orquestador necesita saber de este proyecto.
 objetivo = "Describe aquí qué quieres lograr"
-perfil = "generico"            # generico | python | security-suite | firmware-esp32 | ruta a un .md
+perfil = "generico"            # generico | python | node | rust | go | security-suite | firmware-esp32 | ruta a un .md
 fuentes = ["bandeja"]          # "bandeja" = .loopeable/bandeja/*.md ; "github" = issues con etiqueta loopeable (gh) ; "notion" = base de [notion] ; rutas como "PENDIENTES.md"
 
 [hecho]

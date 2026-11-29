@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from loopeable import frenos, ia, roles
+from loopeable import config, frenos, ia, roles
 from loopeable.config import DEFECTO
 
 pytest.importorskip("claude_agent_sdk")
@@ -39,6 +39,15 @@ def test_plantillas_sin_variables_sueltas():
     for p in ["generico", "python", "security-suite", "firmware-esp32"]:
         ctx, rev = roles.perfil(p, Path("/tmp"))
         assert ctx.strip() and rev.strip()
+
+
+@pytest.mark.parametrize("nombre,clave", [("node", "tsc --noEmit"), ("rust", "cargo clippy"), ("go", "go vet")])
+def test_perfiles_node_rust_go_se_cargan_por_nombre_y_desde_el_toml(tmp_path, nombre, clave):
+    ctx, rev = roles.perfil(nombre, tmp_path)
+    assert ctx.startswith("## Sobre este proyecto\n") and clave in ctx
+    assert "## Revisión" not in ctx and rev.startswith("- ") and len(rev.splitlines()) >= 4
+    (tmp_path / "loopeable.toml").write_text(f'objetivo = "x"\nperfil = "{nombre}"\n')
+    assert roles.perfil(config.cargar(tmp_path)["perfil"], tmp_path) == (ctx, rev)
 
 
 def test_error_del_api_registra_el_motivo_real_y_es_limite(monkeypatch):
