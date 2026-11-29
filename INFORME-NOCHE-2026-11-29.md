@@ -124,6 +124,9 @@ cambié o decidí, para revisarla en la mañana.
   - Agregué 4 pruebas con la IA falsa, que fallan sin el arreglo. La suite da 340 pasan y 1 se salta.
 - Arreglo menor: el informe tenía dos bytes que no son UTF-8 (un ejemplo de E14 escrito en crudo), y ahora están escapados.
 
+- Conectores de claude.ai (encontrado en la prueba real de A02, commit fbccaed): cada sesión del SDK recibía como herramientas diferidas todos los conectores de tu cuenta (Canva, Docs, Notion, Gmail…), unos 150 000 tokens. En un repo de juguete, planear una tarea de una línea costó 1.82 USD en Opus, topó y no dejó ninguna tarea. Ahora las sesiones usan `strict_mcp_config` y `ENABLE_CLAUDEAI_MCP_SERVERS=false`, y un proyecto puede pisar esto con env. Con el mismo repo, la corrida completa (planear, implementar, revisar e integrar) costó 0.115 USD. **Es probable que esto explique buena parte del gasto de las corridas anteriores, incluida la de ArtesaNFC.**
+- A02 probado con Claude real: el revisor terminó en 3 turnos, sin ninguna herramienta negada y sin intentar Bash. La salida estructurada funcionó.
+
 ## Lo que queda abierto
 
 Estado al cierre: suite completa en verde (336 pasan, 1 se salta). Nada se mezcló a `main` ni se subió.
