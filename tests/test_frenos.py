@@ -121,3 +121,21 @@ def test_solo_lectura_minima_aunque_el_toml_la_reemplace():
     for ruta in ["/proy/.claude/settings.json", "/proy/.mcp.json", "/proy/loopeable.toml", "/proy/.git/config"]:
         assert negar("Write", {"file_path": ruta}, rutas=rutas), ruta
     assert negar("Bash", {"command": "echo x >> CLAUDE.md"}, rutas=rutas)
+
+
+def test_bash_no_toca_el_repo_principal_desde_un_worktree(tmp_path):
+    principal = tmp_path / "repo"
+    wt = principal / ".loopeable" / "worktrees" / "T01"
+    wt.mkdir(parents=True)
+    n = lambda cmd: frenos.decidir("Bash", {"command": cmd}, wt, RUTAS, principal)    # noqa: E731
+    for cmd in [f"sed -i 's/a/b/' {principal}/src/x.py", f"cat > {principal}/src/x.py <<EOF\nhola\nEOF",
+                "echo hi > ../../../src/x.py", "echo hi >../../../src/x.py", f"echo '{{}}' > {principal}/.claude/settings.json",
+                f"cd {principal} && sed -i s/a/b/ src/x.py", f"python3 gen.py --salida={principal}/x.py"]:
+        assert n(cmd) and "carpeta principal" in n(cmd), cmd
+    for cmd in ["sed -i s/a/b/ src/x.py", f"cat {wt}/src/x.py", "echo x > /tmp/salida.txt", "ls /usr/bin",
+                "pytest -q", "echo hi > ./src/x.py"]:
+        assert not n(cmd), cmd
+    assert not frenos.decidir("Bash", {"command": "echo hi > src/x.py"}, principal, RUTAS, principal)   # sin worktree
+    h = frenos.hook(wt, RUTAS, principal=principal)
+    r = asyncio.run(h({"tool_name": "Bash", "tool_input": {"command": f"touch {principal}/x"}}, None, {}))
+    assert r["hookSpecificOutput"]["permissionDecision"] == "deny"

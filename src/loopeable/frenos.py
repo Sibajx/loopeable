@@ -100,9 +100,12 @@ def _prefijo_fijo(glob: str) -> str:
     return str(Path(*partes)) if partes else "."
 
 
-def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura: list[str] = ()) -> str | None:
+def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura: list[str] = (),
+                      principal: Path | None = None) -> str | None:
     """Motivo para negar un comando de Bash. Desde Bash no se distingue leer de escribir, así que una ruta de
-    `solo_lectura` tampoco se puede nombrar (para leerla está Read)."""
+    `solo_lectura` tampoco se puede nombrar (para leerla está Read). `principal`: el checkout principal cuando `raiz`
+    es un worktree dentro de él; nombrar una ruta suya que no sea del worktree se niega (un `sed -i` o un `>` ahí
+    ensucia el checkout que loopeable integra, y su .claude/ queda sin la protección de solo lectura)."""
     for patron, motivo in COMANDOS_PROHIBIDOS:
         if re.search(patron, cmd, re.I):
             return motivo
@@ -122,6 +125,14 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
                 return f"el comando toca una ruta prohibida ({w})"
             if patron := _coincide(ruta, raiz, solo_lectura):
                 return f"el comando toca una ruta de solo lectura ({w}, {patron}): cámbiala con Edit si se puede"
+        if principal is not None:
+            w = w.lstrip("<>&0123456789") if re.match(r"\d*[<>]", w) else w
+            for ruta in [w] + ([w.split("=", 1)[1]] if "=" in w else []):     # también --salida=/ruta
+                ruta = ruta.replace("$HOME", "~")
+                if ("/" in ruta or ruta.startswith((".", "~"))) and _rel(ruta, raiz) is None \
+                        and _rel(str(_resolver(ruta, raiz)), principal) is not None:
+                    return (f"el comando toca la carpeta principal del repo, no tu worktree ({w}): "
+                            f"usa rutas relativas a {raiz}")
     return None
 
 
@@ -130,8 +141,8 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
 SIEMPRE_SOLO_LECTURA = [".git", ".git/**", "**/.git/**", "loopeable.toml", ".claude/**", ".mcp.json", "CLAUDE.md"]
 
 
-def decidir(herramienta: str, entrada: dict, raiz: Path, rutas: dict) -> str | None:
-    """Devuelve el motivo para negar, o None si se permite."""
+def decidir(herramienta: str, entrada: dict, raiz: Path, rutas: dict, principal: Path | None = None) -> str | None:
+    """Devuelve el motivo para negar, o None si se permite. `principal`: el repo principal si `raiz` es un worktree."""
     perm, proh = rutas.get("permitidas", []), rutas.get("prohibidas", [])
     sl = list(rutas.get("solo_lectura", [])) + SIEMPRE_SOLO_LECTURA
     if herramienta in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
@@ -151,16 +162,17 @@ def decidir(herramienta: str, entrada: dict, raiz: Path, rutas: dict) -> str | N
                 return f"{glob} está fuera del proyecto"
         return None
     if herramienta == "Bash":
-        return comando_bloqueado(entrada.get("command", ""), raiz, proh, sl)
+        return comando_bloqueado(entrada.get("command", ""), raiz, proh, sl, principal)
     return None
 
 
-def hook(raiz: Path, rutas: dict, al_negar=None):
+def hook(raiz: Path, rutas: dict, al_negar=None, principal: Path | None = None):
     """Crea el callback PreToolUse para el Agent SDK. `al_negar(herramienta, motivo, quien)`: quien es el tipo de
     subagente que pidió la acción (el SDK manda agent_id/agent_type solo dentro de un subagente) o "" si fue el
-    agente principal de la sesión."""
+    agente principal de la sesión. `principal`: el repo principal cuando `raiz` es un worktree suyo."""
     async def pre_tool_use(entrada, tool_use_id, contexto):
-        motivo = decidir(entrada.get("tool_name", ""), entrada.get("tool_input", {}) or {}, raiz, rutas)
+        motivo = decidir(entrada.get("tool_name", ""), entrada.get("tool_input", {}) or {}, raiz, rutas,
+                         principal)
         if not motivo:
             return {}
         if al_negar:
