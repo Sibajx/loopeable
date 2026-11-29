@@ -51,7 +51,7 @@ As a Claude Code plugin: `/plugin marketplace add Sibajx/loopeable` then `/plugi
 run **`/loopeable`** inside your project: it interviews you (folder, goal, work source, definition of done, limits,
 paths not to touch, gates, notifications), writes `loopeable.toml`, shows the plan and launches it.
 
-CLI: `iniciar` (template) · `planear` · `aprobar todas` · `correr` · `estado` · `ver T03` · `responder T03 "..."` ·
+CLI: `iniciar` (template; `[modelos]` and `[rutas]` commented out at their defaults) · `planear` · `aprobar todas` · `correr` · `estado` · `ver T03` · `responder T03 "..."` ·
 `reintentar` · `parar` · `pruebas`. New information? Drop another `.md` in `.loopeable/bandeja/` and run again.
 A repo source such as `PENDIENTES.md` is re-planned from its diff only (last planned copy in `.loopeable/fuentes/`).
 Commit your project before creating `.loopeable/bandeja/` (if `.loopeable/` ends up in git, loopeable refuses to

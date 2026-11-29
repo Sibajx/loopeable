@@ -285,6 +285,24 @@ aprobar_plan = true
 seguridad = ""                 # ruta a tu clon de security-suite para revisar cada cambio
 bloquear_en = ["🔴"]
 
+# Descomenta para cambiarlos. Estos son los valores por defecto; "" = el modelo por defecto de tu Claude Code.
+# [modelos]
+# planificador = "claude-opus-5-5"
+# implementador = "claude-sonnet-5-5"
+# revisor = "claude-opus-5-5"          # también la revisión de diffs grandes y la puerta de seguridad
+# integrador = "claude-sonnet-5-5"
+# vigia = "claude-haiku-5-5"
+# subagentes = "claude-sonnet-5-5"
+
+# Frenos de archivos (en código, también desde Bash). Si los cambias, copia la lista entera: reemplaza, no suma.
+# [rutas]
+# permitidas = []                      # vacío = todo, salvo las prohibidas
+# prohibidas = [".env", ".env.*", "**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*",
+#               "**/id_ed25519*", "**/id_ecdsa*", "**/id_dsa*",
+#               "**/*.p12", "**/credentials*.json", "**/secrets*"]   # ni leer ni escribir
+# solo_lectura = [".git", ".git/**", "**/.git/**", ".github/workflows/**", "loopeable.toml",
+#                 ".claude/**", ".mcp.json", "CLAUDE.md"]            # leer sí, escribir no
+
 [entrega]
 rama = "loopeable/{fecha}"
 pr = false                     # push + PR en borrador con gh (en Docker: GH_TOKEN en el archivo de secretos)

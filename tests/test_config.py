@@ -67,3 +67,21 @@ def test_tipos_validos_y_plantilla_se_aceptan(tmp_path):
     assert cfg["limites"]["usd"] == 2 and cfg["fuentes"] == ["bandeja", "PENDIENTES.md"]
     (tmp_path / "loopeable.toml").write_text(config.PLANTILLA)
     assert config.cargar(tmp_path)["puertas"]["aprobar_plan"] is True
+
+
+def test_plantilla_muestra_rutas_y_modelos_con_los_valores_por_defecto(tmp_path):
+    (tmp_path / "loopeable.toml").write_text(config.PLANTILLA)
+    assert config.cargar(tmp_path) == {**config.DEFECTO, "objetivo": "Describe aquí qué quieres lograr"}
+    # Descomentar [modelos] y [rutas] tal cual tampoco cambia nada: los valores comentados son los reales.
+    lineas, dentro = [], False
+    for linea in config.PLANTILLA.splitlines():
+        if linea in ("# [modelos]", "# [rutas]"):
+            dentro = True
+        elif not linea.strip():
+            dentro = False
+        lineas.append(linea.removeprefix("# ") if dentro else linea)
+    descomentada = "\n".join(lineas)
+    assert "\n[modelos]\n" in descomentada and "\n[rutas]\n" in descomentada
+    (tmp_path / "loopeable.toml").write_text(descomentada)
+    cfg = config.cargar(tmp_path)
+    assert cfg["modelos"] == config.DEFECTO["modelos"] and cfg["rutas"] == config.DEFECTO["rutas"]

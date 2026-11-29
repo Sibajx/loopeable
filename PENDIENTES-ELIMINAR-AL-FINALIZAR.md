@@ -226,7 +226,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [x] Las lecciones se commitean en la rama de integración; si nunca se hace merge, no llegan a la siguiente rama.
       Considerar guardarlas también en `.loopeable/` o en el perfil.
       > D08: también se acumulan en `.loopeable/aprendizajes.md`; los prompts unen ambas sin repetir.
-- [ ] `config.PLANTILLA` (la de `loopeable iniciar`) no muestra `[rutas]` ni `[modelos]`.
+- [x] `config.PLANTILLA` (la de `loopeable iniciar`) no muestra `[rutas]` ni `[modelos]`.
+      > D09: ahora van comentados con los valores de DEFECTO; una prueba comprueba que descomentados no cambian nada.
 - [ ] Solo Linux/macOS (bash, git worktrees). Windows: probar con WSL.
 
 ## 3. Lo que sigue (roadmap acordado)

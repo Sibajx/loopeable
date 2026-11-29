@@ -69,7 +69,7 @@ objetivo, de dónde sale el trabajo, qué es "hecho", hasta dónde, qué no toca
 
 A mano:
 ```bash
-loopeable iniciar                 # plantilla de loopeable.toml
+loopeable iniciar                 # plantilla de loopeable.toml ([modelos] y [rutas] comentados, con sus valores por defecto)
 echo "- agregar X…" > .loopeable/bandeja/ideas.md
 git add loopeable.toml && git commit -m "loopeable"
 loopeable planear                 # tareas propuestas en .loopeable/TABLERO.md
