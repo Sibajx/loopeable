@@ -1265,6 +1265,15 @@ def test_copia_de_fuente_sin_su_estado_no_manda_solo_el_diff(tmp_path):
     assert [t["titulo"] for t in est.todas()] == ["escribe a.txt uno"]
 
 
+def test_diff_fuente_ignora_lineas_movidas():
+    from loopeable.orquestador import diff_fuente
+    previo = "# Pendientes\n- uno\n- dos\n- tres\n"
+    assert diff_fuente(previo, "# Pendientes\n- tres\n- uno\n- dos\n") == ""         # reordenar no abre sesión
+    assert diff_fuente(previo, previo + "\n  - dos\n") == ""                         # en blanco o repetida tampoco
+    d = diff_fuente(previo, "# Pendientes\n- tres\n- uno\n- dos\n- cuatro\n")
+    assert "+- cuatro" in d and "+- tres" in d                                      # con algo nuevo, va todo el diff
+
+
 def test_lecciones_se_guardan_en_loopeable_y_sirven_sin_merge(tmp_path):
     # D08: la lección se commitea en la rama de integración; si nunca se hace merge, main no la tiene. Debe quedar
     # también en .loopeable/aprendizajes.md y llegar a los prompts de la siguiente corrida, sin repetirse.

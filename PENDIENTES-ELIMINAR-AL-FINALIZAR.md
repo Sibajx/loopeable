@@ -225,7 +225,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [x] Una fuente tipo `PENDIENTES.md` se vuelve a planear entera cuando cambia (el planificador ve las tareas
       existentes y no debería duplicarlas, pero gasta). Mejor: mandar solo el diff de la fuente.
       > D03: lo último planeado queda en `.loopeable/fuentes/`; si cambia, el planificador ve solo el diff
-      > (con las tareas existentes). Si solo se quitaron líneas, no hay sesión.
+      > (con las tareas existentes). Si solo se quitaron o movieron líneas, no hay sesión.
+      > Revisión: tope que recorta o copia que no es la de estado.db → la fuente va entera.
 - [x] Con el árbol sucio no arranca; la skill hace commit de `loopeable.toml`, pero a mano hay que hacerlo.
       → D04: arranca avisando qué no verán los agentes; solo `loopeable.toml` se commitea en la rama de
       integración; el índice sí la detiene; un choque al integrar frena la corrida.

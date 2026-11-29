@@ -135,7 +135,8 @@ motivo en el JSON final y se sigue con el siguiente; antes de empezar se revisa 
 planea sin reiniciar (con el mismo tope de tareas y de saldo; con `aprobar_plan` las tareas nuevas esperan tu
 `aprobar` y las demás siguen); si no, en el próximo `loopeable correr`. Solo procesa lo nuevo.
 Una fuente del repo (p. ej. `PENDIENTES.md` en `fuentes`) guarda lo último planeado en `.loopeable/fuentes/`; si
-cambia, el planificador recibe solo el diff y las tareas que ya existen, y si solo se quitaron líneas no se planea.
+cambia, el planificador recibe solo el diff y las tareas que ya existen, y si solo se quitaron,
+movieron o repitieron líneas (o se añadieron en blanco) no se abre sesión.
 Si el tope de tareas recortó el plan, no guarda la copia: el próximo cambio manda la fuente entera. Lo mismo si la
 copia no corresponde a lo que `estado.db` dice que se planeó (p. ej. borraste `estado.db` y no `.loopeable/fuentes/`).
 Con `"github"` en `fuentes`, los issues abiertos con la etiqueta `loopeable` (`gh issue list`, hasta 30, cada cuerpo

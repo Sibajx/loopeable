@@ -49,9 +49,12 @@ def unir_lecciones(*textos: str) -> list[str]:
 
 def diff_fuente(previo: str, texto: str) -> str:
     """Lo que cambió en una fuente desde el último plan, como diff unificado sin cabecera (3 líneas de contexto).
-    Vacío si no hay líneas nuevas: quitar o mover nada no da trabajo que planear."""
+    Vacío si ningún `+` es nuevo de verdad (quitar, mover o repetir líneas, o añadir en blanco, no da trabajo).
+    Si hay alguno, las líneas movidas salen igual como `-` y `+`: ahí solo evita duplicarlas que el planificador
+    vea las tareas existentes."""
     lineas = list(difflib.unified_diff(previo.splitlines(), texto.splitlines(), lineterm="", n=3))[2:]
-    if not any(l.startswith("+") for l in lineas):
+    ya = {l.strip() for l in previo.splitlines()}
+    if not any(l.startswith("+") and l[1:].strip() not in ya | {""} for l in lineas):
         return ""
     return "\n".join(lineas) + "\n"
 
