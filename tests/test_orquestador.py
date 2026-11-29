@@ -272,9 +272,50 @@ def test_freno_cuando_no_alcanza_el_minimo(tmp_path):
     assert "presupuesto" in orq.freno()
 
 
+def test_minimo_util_cierra_la_corrida_sin_abrir_sesiones_que_no_alcanzan(tmp_path):
+    # corrida real (ArtesaNFC): con ~5 USD restantes se abrían sesiones de 0.25 que terminaban NO_PUDE sin cambios
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], aprobar=True, limites={"usd": 3})
+    correr(r)                                                             # planea y espera el OK
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    assert orq.minimo_sesion() == pytest.approx(1.5)                      # mitad de min(usd_por_sesion, usd)
+    orq.est.evento("T01", "implementador", "2.500 USD · topó")            # el intento anterior ya costó 2.50
+    assert orq.minimo_sesion("T01", "implementador") == pytest.approx(2.5)
+    orq.est.cambiar("T01", estado="PENDIENTE")
+    orq.est.sumar_costo_extra(1.0)                                        # quedan ~1.99: da el mínimo general
+    assert orq.freno() is None
+    falsa().SESIONES.clear()
+    res = asyncio.run(orq.correr())
+    assert "saldo insuficiente" in res["motivo"] and "T01" in res["motivo"]
+    assert not any(t == "escribe a.txt uno" for t, _ in falsa().SESIONES)   # ni una sesión que no alcanzaba
+    assert estados(orq.est) == {"escribe a.txt uno": "PENDIENTE"} and orq.est.tarea("T01")["intentos"] == 0
+
+
+def test_cada_sesion_reserva_su_tope_y_espera_si_no_queda_libre(tmp_path):
+    # PENDIENTES §1b: con paralelo N el piso del mínimo dejaba pasarse del restante hasta (N−1)×mínimo
+    r = repo(tmp_path, [{"titulo": "nada"}], limites={"usd": 5})
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    falsa().SESIONES.clear()
+
+    async def escenario():
+        orq.reservado = 4.0                                               # otra sesión en curso tiene 4 de los 5
+        s = asyncio.create_task(orq.sesion("vigia", "lección", r, "extra", [], False, None))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not s.done() and not falsa().SESIONES                      # 1 libre < mínimo útil 2: espera
+        cond = orq._cond_saldo()
+        async with cond:                                                  # la otra sesión termina y libera
+            orq.reservado -= 4.0
+            cond.notify_all()
+        await s
+        assert orq.reservado == pytest.approx(0)                          # liberó la suya al terminar
+
+    asyncio.run(escenario())
+    assert len(falsa().SESIONES) == 1 and falsa().SESIONES[0][1].usd_max <= 5
+
+
 def test_maximum_budget_es_freno_no_intento(tmp_path):
     # la sesión se cortó por el saldo global → Freno: la tarea vuelve a PENDIENTE, no FALLÓ
-    r = repo(tmp_path, [{"titulo": "sin-saldo"}], paralelo=1, limites={"usd": 0.5})
+    r = repo(tmp_path, [{"titulo": "sin-saldo"}], paralelo=1, limites={"usd": 1})   # 0.5 ya no da el mínimo útil
     res, est = correr(r)
     assert estados(est) == {"sin-saldo": "PENDIENTE"}
     assert "presupuesto" in res["motivo"]
@@ -292,7 +333,7 @@ def test_maximum_budget_por_tope_de_sesion_si_cuenta_como_intento(tmp_path):
 def test_tope_como_processerror_es_freno_no_rechazo_del_revisor(tmp_path):
     # corrida real del 27-nov: el revisor topó su parte del saldo y el CLI salió con ProcessError (el motivo solo en
     # stderr). Se tomó como "revisor pidió: ProcessError…" y gastó un intento. Debe ser Freno.
-    r = repo(tmp_path, [{"titulo": "revisor-caro"}], paralelo=1, limites={"usd": 0.5})
+    r = repo(tmp_path, [{"titulo": "revisor-caro"}], paralelo=1, limites={"usd": 0.5, "usd_minimo_sesion": 0.25})
     res, est = correr(r)
     assert estados(est) == {"revisor-caro": "PENDIENTE"}
     assert "presupuesto" in res["motivo"] or "saldo" in res["motivo"]

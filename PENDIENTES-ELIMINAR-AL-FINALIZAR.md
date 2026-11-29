@@ -54,10 +54,12 @@ tope de presupuesto, reanudar. Bugs que salieron (el prompt completo para arregl
   - [ ] `usd_minimo_sesion` se recorta a `usd` si el tope total es menor (si no, nada correría nunca).
   - [ ] "maximum budget" solo es Freno si el tope de la sesión venía del saldo de la corrida; si lo que cortó fue
         `usd_por_sesion` (sobra saldo), sigue contando como intento fallido (la tarea no cabe en una sesión).
-  - [ ] Con el piso del mínimo, N loops en paralelo pueden pasarse del restante hasta (N−1)×`usd_minimo_sesion`
+  - [x] Con el piso del mínimo, N loops en paralelo pueden pasarse del restante hasta (N−1)×`usd_minimo_sesion`
         (p. ej. quedan 0.50, 3 loops → 0.25 cada uno). Mejor: reservar saldo por sesión al arrancarla.
-  - [ ] Tras un Freno por la parte del saldo de un loop, si todavía queda ≥ mínimo, la misma tarea se relanza
+        → C01: cada sesión reserva su tope y lo libera al terminar; si no queda libre, espera.
+  - [x] Tras un Freno por la parte del saldo de un loop, si todavía queda ≥ mínimo, la misma tarea se relanza
         enseguida con su parte nueva. Acotado por el tope, pero puede repetir trabajo.
+        → C01: se relanza solo si su tope llega a lo que ya costó esa sesión en la tarea; si no, la corrida cierra.
   - [ ] El chequeo de sintaxis usa `compile()` en vez de `py_compile` (que escribe .pyc aunque esté
         PYTHONDONTWRITEBYTECODE). Ojo: tu shell exporta PYTHONDONTWRITEBYTECODE=1, por eso aquí no se veía el bug 5;
         las pruebas lo quitan con monkeypatch.

@@ -21,7 +21,8 @@ DEFECTO: dict = {
     "limites": {
         "usd": 20.0,            # tope de gasto de toda la corrida
         "usd_por_sesion": 4.0,  # tope de cada sesión de un agente
-        "usd_minimo_sesion": 0.25,  # con menos saldo que esto no arranca ninguna sesión (no alcanzaría)
+        "usd_minimo_sesion": 0.5,   # ninguna sesión arranca con un tope menor (no alcanza ni para cargar el contexto)
+        "fraccion_util_sesion": 0.5,  # ni con menos de esta fracción de usd_por_sesion: cierra la corrida sin quemar saldo
         "margen_saldo": 0.75,   # fracción del restante que se reparte entre los loops (el tope del SDK no es duro)
         "horas": 6.0,
         "intentos": 3,          # vueltas de cada loop de tarea
@@ -105,7 +106,7 @@ def _nombre_rama_valido(nombre: str) -> bool:
 _ENTEROS = {"intentos": 1, "tareas": 1, "paralelo": 1, "turnos_por_sesion": 1,     # nombre: mínimo
             "profundidad": 0, "diff_chico_lineas": 0, "diff_chico_archivos": 0}
 _NUMEROS = {"usd": False, "usd_por_sesion": False, "horas": False, "margen_saldo": False,   # nombre: ¿admite 0?
-            "usd_minimo_sesion": True}
+            "usd_minimo_sesion": True, "fraccion_util_sesion": True}
 
 
 def _es_numero(v) -> bool:
@@ -177,6 +178,8 @@ def cargar(raiz: Path) -> dict:
         raise ValueError(f"{ARCHIVO}: [cuenta] modo debe ser \"plan\" o \"api\".")
     if not 0 < cfg["limites"]["margen_saldo"] <= 1:
         raise ValueError(f"{ARCHIVO}: [limites] margen_saldo debe estar en (0, 1].")
+    if not 0 <= cfg["limites"]["fraccion_util_sesion"] <= 1:
+        raise ValueError(f"{ARCHIVO}: [limites] fraccion_util_sesion debe estar en [0, 1].")
     rama = cfg["entrega"]["rama"]
     if not isinstance(rama, str):
         raise ValueError(f"{ARCHIVO}: [entrega] rama debe ser texto, p. ej. rama = \"loopeable/{{fecha}}\".")
@@ -265,7 +268,8 @@ criterios = []
 [limites]
 usd = 20
 usd_por_sesion = 4
-usd_minimo_sesion = 0.25       # con menos saldo no arranca ninguna sesión
+usd_minimo_sesion = 0.5        # ninguna sesión arranca con un tope menor (no alcanzaría)
+fraccion_util_sesion = 0.5     # ni con menos de esta fracción de usd_por_sesion: la corrida cierra sin quemar saldo
 margen_saldo = 0.75            # fracción del restante que se reparte entre los loops (el tope del SDK no es duro)
 horas = 6
 intentos = 3

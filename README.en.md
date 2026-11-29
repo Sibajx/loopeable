@@ -31,8 +31,10 @@ ORCHESTRATOR (code, not the model: limits, brakes, git, state)
   (lock in `.loopeable/corrida.lock`); a second one exits without touching anything. Hitting the plan's usage
   limit, a 429, a 529/5xx or running out of API credits stops the whole run (tasks go back to pending without
   spending attempts) and logs the real reason with its HTTP status.
-- **Budget-aware.** `[limites] usd_minimo_sesion` (0.25): no session starts with less left than that, and only
-  `margen_saldo` (0.75) of what's left is split across the running loops, since the SDK's per-session cap isn't
+- **Budget-aware.** No session starts with a cap below the largest of `[limites] usd_minimo_sesion` (0.5),
+  `fraccion_util_sesion` (0.5) × `usd_por_sesion`, or what a session of that role already cost on that task; each
+  session reserves its cap while it runs, so parallel loops can't overshoot what's left, and when even that doesn't
+  fit no more tasks start and the run ends with the reason. Only `margen_saldo` (0.75) of what's left is split across the running loops, since the SDK's per-session cap isn't
   hard (background subagents keep spending). Diffs up to `diff_chico_lineas` (40) lines and `diff_chico_archivos` (3)
   files get a cheap review (implementer's model, no subagents); root Markdown and `docs/**` don't count
   (`diff_chico_ignorar`). Every rejected attempt is logged with its reason

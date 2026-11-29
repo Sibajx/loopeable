@@ -13,6 +13,7 @@ import asyncio
 import fcntl
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -44,6 +45,9 @@ class Orquestador:
         self.rama = self.est.meta("rama") or cfg["entrega"]["rama"].format(fecha=time.strftime("%Y-%m-%d_%H%M"))
         self.n_sesion = 0
         self.corte: str | None = None               # límite de uso o error de la API: frena la corrida entera
+        self.sin_saldo: str | None = None           # una sesión no alcanzó su tope útil: no se lanzan más tareas
+        self.reservado = 0.0                        # suma de los topes de las sesiones en curso
+        self._saldo: tuple | None = None            # (loop, asyncio.Condition) que avisa al liberar una reserva
         self.protegidas: dict[str, str] = {}
         self._candado = None                        # fd de .loopeable/corrida.lock mientras dure la corrida
         self.env = config_entorno(cfg)
@@ -68,9 +72,33 @@ class Orquestador:
     def restante(self) -> float:
         return self.L["usd"] - self.est.gasto_total()
 
-    def minimo_sesion(self) -> float:
-        """Saldo mínimo para arrancar una sesión (nunca más que el tope total, o nada correría)."""
-        return min(self.L["usd_minimo_sesion"], self.L["usd"])
+    def minimo_sesion(self, tid: str = "", rol: str = "") -> float:
+        """Tope mínimo útil de una sesión: usd_minimo_sesion, fraccion_util_sesion × usd_por_sesion y lo más caro
+        que ya costó una sesión de ese rol en esa tarea (con menos, la tarea no avanza y el saldo se quema).
+        Nunca más que usd_por_sesion ni que el tope total, o nada correría."""
+        por_sesion = min(self.L["usd_por_sesion"], self.L["usd"])
+        piso = max(self.L["usd_minimo_sesion"], self.L["fraccion_util_sesion"] * por_sesion)
+        if tid.startswith("T") and rol:
+            for e in self.est.eventos(tid, limite=1000):
+                if e["tipo"] == rol and (m := re.match(r"(\d+(?:\.\d+)?) USD", e["texto"] or "")):
+                    piso = max(piso, float(m.group(1)))
+        return min(piso, por_sesion)
+
+    def _cond_saldo(self) -> asyncio.Condition:
+        loop = asyncio.get_running_loop()
+        if self._saldo is None or self._saldo[0] is not loop:
+            self._saldo = (loop, asyncio.Condition())
+        return self._saldo[1]
+
+    def _tope(self, tid: str, rol: str) -> tuple[float, float]:
+        """(tope que tocaría a la sesión, mínimo útil). El saldo se reparte entre los loops en curso: si cada sesión
+        en paralelo recibiera todo el restante, juntas se pasarían del tope. Solo se reparte margen_saldo (0.75) del
+        restante porque max_budget_usd del SDK no es duro: los subagentes en segundo plano siguen gastando (una
+        sesión con tope 0.25 gastó 0.33). El piso en el mínimo nunca toma lo reservado por las demás sesiones."""
+        piso = self.minimo_sesion(tid, rol)
+        activos = max(1, sum(t["estado"] == "EN_CURSO" for t in self.est.todas()))
+        reparto = self.restante() * self.L["margen_saldo"] / activos
+        return min(self.L["usd_por_sesion"], max(piso, reparto), self.restante() - self.reservado), piso
 
     def freno(self) -> str | None:
         if self.corte:
@@ -79,7 +107,8 @@ class Orquestador:
             return "pediste parar (.loopeable/PARAR)"
         if self.est.gasto_total() >= self.L["usd"] or self.restante() < self.minimo_sesion():
             return (f"presupuesto agotado ({self.est.gasto_total():.2f}/{self.L['usd']} USD; quedan "
-                    f"{max(0.0, self.restante()):.2f}, menos que el mínimo por sesión de {self.minimo_sesion():.2f})")
+                    f"{max(0.0, self.restante()):.2f}, menos que el mínimo útil por sesión de "
+                    f"{self.minimo_sesion():.2f})")
         if time.time() - self.inicio >= self.L["horas"] * 3600:
             return f"límite de tiempo ({self.L['horas']} h)"
         # Si main/master se movió, ninguna tarea podrá integrarse: se corta aquí en vez de pagar las que faltan.
@@ -100,16 +129,24 @@ class Orquestador:
                      esquema: dict | None, subagentes: list[str] | None = None, plugins: list[str] | None = None,
                      modelo: str | None = None, etiqueta: str = "",
                      permitidos: list[str] | None = None) -> ia.Resultado:
-        motivo = self.freno()
-        if motivo:
-            raise Freno(motivo)
-        # El saldo se reparte entre los loops en curso: si cada sesión en paralelo recibiera todo el restante,
-        # juntas se pasarían del tope. Solo se reparte margen_saldo (0.75) del restante porque max_budget_usd del
-        # SDK no es duro: los subagentes en segundo plano siguen gastando (una sesión con tope 0.25 gastó 0.33).
-        # Piso en el mínimo (freno() ya garantizó que el restante lo cubre).
-        activos = max(1, sum(t["estado"] == "EN_CURSO" for t in self.est.todas()))
-        usd_max = min(self.L["usd_por_sesion"],
-                      max(self.minimo_sesion(), self.restante() * self.L["margen_saldo"] / activos))
+        # Cada sesión reserva su tope al arrancar y lo libera al terminar, así N loops en paralelo no se pasan del
+        # restante. Si lo libre no da el mínimo útil, espera a que otra sesión libere; si ninguna tiene reserva,
+        # no alcanza: Freno y no se lanzan más tareas (cerrar limpio en vez de abrir sesiones que no avanzan).
+        cond = self._cond_saldo()
+        async with cond:
+            while True:
+                motivo = self.freno() or self.sin_saldo
+                if motivo:
+                    raise Freno(motivo)
+                usd_max, piso = self._tope(tid, rol)
+                if usd_max >= piso:
+                    break
+                if self.reservado <= 1e-9:
+                    self.sin_saldo = (f"saldo insuficiente: la sesión de {rol} de {tid} tendría un tope de "
+                                      f"{max(0.0, usd_max):.2f} USD, menos que su mínimo útil de {piso:.2f}")
+                    raise Freno(self.sin_saldo)
+                await cond.wait()
+            self.reservado += usd_max
         s = ia.Sesion(
             rol=rol, prompt=prompt, cwd=cwd, modelo=modelo if modelo is not None else self.M.get(rol, ""),
             herramientas=herramientas, editar=editar, esquema=esquema,
@@ -120,11 +157,16 @@ class Orquestador:
                 permitidos=permitidos or []),
             usd_max=usd_max, turnos_max=self.L["turnos_por_sesion"],
             env=self.env)
-        r = await ia.correr(s)
-        if tid.startswith("T"):
-            self.est.sumar_costo(tid, r.costo)
-        else:
-            self.est.sumar_costo_extra(r.costo)
+        try:
+            r = await ia.correr(s)
+            if tid.startswith("T"):                 # antes de liberar la reserva: el gasto nunca queda sin contar
+                self.est.sumar_costo(tid, r.costo)
+            else:
+                self.est.sumar_costo_extra(r.costo)
+        finally:
+            async with cond:
+                self.reservado -= usd_max
+                cond.notify_all()
         self.n_sesion += 1
         carpeta = self.dir / "sesiones"
         carpeta.mkdir(parents=True, exist_ok=True)
@@ -598,7 +640,7 @@ class Orquestador:
         activas: dict[str, asyncio.Task] = {}
         motivo = None
         while True:
-            motivo = self.freno()
+            motivo = self.freno() or self.sin_saldo     # sin saldo: las en curso terminan, no se lanzan más
             if not motivo:
                 for t in self.est.listas():
                     if len(activas) >= self.L["paralelo"]:
