@@ -99,11 +99,11 @@ FALSOS = {   # binarios falsos: curl solo llega a api.anthropic.com si su IP que
 }
 
 
-def _correr_firewall(tmp_path, dig_falla="", script=RAIZ / "docker" / "firewall.sh", **extra):
+def _correr_firewall(tmp_path, dig_falla="", script=RAIZ / "docker" / "firewall.sh", falsos=FALSOS, **extra):
     tmp_path.mkdir()
     bin_ = tmp_path / "bin"
     bin_.mkdir()
-    for nombre, cuerpo in FALSOS.items():
+    for nombre, cuerpo in falsos.items():
         (bin_ / nombre).write_text(f"#!/bin/bash\n{cuerpo}\n")
         (bin_ / nombre).chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "LOG": str(tmp_path), "DIG_FALLA": dig_falla,
@@ -120,6 +120,19 @@ def test_firewall_comprueba_la_api_y_cierra_ipv6(tmp_path):
     mal = _correr_firewall(tmp_path / "mal", dig_falla="api.anthropic.com")    # DNS caído: el ipset sin Anthropic
     assert mal.returncode != 0 and "api.anthropic.com no responde" in mal.stderr
     assert (tmp_path / "mal" / "dig").read_text().split().count("api.anthropic.com") == 3   # reintenta
+
+
+def test_firewall_sin_ip6tables_no_arranca_con_ipv6_global(tmp_path):
+    """Si ip6tables falla, una dirección IPv6 global frena el firewall; solo link-local y loopback no."""
+    falso = {**FALSOS, "ip6tables": "exit 1"}
+    linklocal = "fe800000000000000000000000000001 02 40 20 80     eth0\n00000000000000000000000000000001 01 80 10 80       lo\n"
+    global_ = linklocal + "20010db8000000000000000000000001 02 40 00 80     eth0\n"
+    for nombre, texto in (("ll", linklocal), ("global", global_)):
+        (tmp_path / f"{nombre}.if_inet6").write_text(texto)
+    bien = _correr_firewall(tmp_path / "ll", falsos=falso, LOOPEABLE_IF_INET6=str(tmp_path / "ll.if_inet6"))
+    assert bien.returncode == 0, bien.stderr
+    mal = _correr_firewall(tmp_path / "global", falsos=falso, LOOPEABLE_IF_INET6=str(tmp_path / "global.if_inet6"))
+    assert mal.returncode != 0 and "ip6tables no funciona" in mal.stderr
 
 
 def test_firewall_re_resuelve_y_solo_agrega(tmp_path):

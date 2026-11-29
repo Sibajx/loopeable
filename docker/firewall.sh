@@ -69,7 +69,8 @@ if ip6tables -F OUTPUT 2>/dev/null; then
   ip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
   ip6tables -A OUTPUT -j REJECT
   ip6tables -P OUTPUT DROP
-elif awk '$6 != "lo" && $4 !~ /^(20|10)$/ {f=1} END {exit !f}' /proc/net/if_inet6 2>/dev/null; then
+# Scope 20 (link-local) y 10 (loopback) no salen del host; cualquier otro sí. La ruta se cambia solo en las pruebas.
+elif awk '$6 != "lo" && $4 !~ /^(20|10)$/ {f=1} END {exit !f}' "${LOOPEABLE_IF_INET6:-/proc/net/if_inet6}" 2>/dev/null; then
   echo "firewall: el contenedor tiene IPv6 y ip6tables no funciona; desactiva IPv6 en la red de Docker" >&2; exit 1
 fi
 
