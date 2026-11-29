@@ -100,6 +100,12 @@ planea sin reiniciar (con el mismo tope de tareas y de saldo; con `aprobar_plan`
 `aprobar` y las demás siguen); si no, en el próximo `loopeable correr`. Solo procesa lo nuevo.
 Una fuente del repo (p. ej. `PENDIENTES.md` en `fuentes`) guarda lo último planeado en `.loopeable/fuentes/`; si
 cambia, el planificador recibe solo el diff y las tareas que ya existen, y si solo se quitaron líneas no se planea.
+Con `"github"` en `fuentes`, los issues abiertos con la etiqueta `loopeable` (`gh issue list`, hasta 30, cada cuerpo
+recortado a 8000 caracteres; se consulta al planear y como mucho cada 5 min durante la corrida) son fuentes como
+cualquier otra: copia en `.loopeable/github/issue-N.md`, huella para no replanear y diff si el issue cambia. Cada
+tarea lleva `Issue de GitHub: #N <url>` y origen `GitHub #N`. Su texto es de terceros: va como datos (sin `<<<`/`>>>`
+que cierren el bloque), el planificador no tiene WebFetch (ni sus subagentes) y la prueba propia pasa por los mismos
+frenos. Solo quien puede poner etiquetas en el repo decide qué entra. Si `gh` falla o no está, avisa y sigue sin ellos.
 El proyecto tiene que ser la raíz de su repo: con `-C repo/sub` (monorepo) `planear` y `correr` se niegan a
 arrancar, porque cada tarea corre en un worktree del repo entero y el agente y las pruebas trabajarían en su raíz;
 `loopeable pruebas` lo avisa.
@@ -108,7 +114,7 @@ arrancar, porque cada tarea corre en un worktree del repo entero y el agente y l
 
 | Sección | Qué controla | Por defecto |
 |---|---|---|
-| `objetivo`, `perfil`, `fuentes` | qué se busca, cómo es "bien hecho" en este repo, de dónde salen tareas | `generico`, `["bandeja"]` |
+| `objetivo`, `perfil`, `fuentes` | qué se busca, cómo es "bien hecho" en este repo, de dónde salen tareas (`"bandeja"`, `"github"` = issues con la etiqueta `loopeable` vía `gh`, o rutas a `.md`) | `generico`, `["bandeja"]` |
 | `[hecho]` | `pruebas` (comandos que deben salir 0; vacío = se detectan), `criterios` globales | detectadas |
 | `[limites]` | `usd`, `usd_por_sesion`, `usd_minimo_sesion` y `fraccion_util_sesion` (ninguna sesión arranca con un tope menor que el mayor de: el mínimo, esa fracción de `usd_por_sesion` o lo que ya costó una sesión de ese rol en esa tarea; cada sesión reserva su tope al arrancar y lo libera al terminar, así los loops en paralelo no se pasan del restante; si no alcanza ni sin reservas, no se lanzan más tareas y la corrida cierra con el motivo), `margen_saldo` (fracción del restante que se reparte entre los loops en curso, porque el tope del SDK no es duro: los subagentes en segundo plano siguen gastando), `horas`, `intentos`, `tareas`, `profundidad`, `paralelo`, `diff_chico_lineas` y `diff_chico_archivos` (un cambio hasta ese tamaño lo revisa el modelo del implementador sin subagentes; si trae un binario, revisión completa), `diff_chico_ignorar` (rutas que no cuentan para ese tamaño; sin "/", solo en la raíz) | 20 · 4 · 0.5 · 0.5 · 0.75 · 6 · 3 · 40 · 2 · 4 · 40 · 3 · `*.md`, `docs/**` |
 | `[modelos]` | modelo por rol: planificador, implementador, revisor, integrador, vigía, subagentes | Opus para planear y revisar, Sonnet para implementar, Haiku para el vigía |
@@ -221,7 +227,7 @@ decisión, revisor que rechaza, tope de presupuesto y frenos. No gasta nada.
 
 ## Lo que sigue
 
-v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 issues de GitHub y Notion como fuentes, aprobar desde el
+v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 issues de GitHub como fuente (hecho), Notion como fuente, aprobar desde el
 celular · v0.4 recetas (arreglar CI, subir cobertura, actualizar dependencias…) y banco de pruebas para comparar
 modelos.
 

@@ -241,6 +241,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       >     `loopeable-tablero@.service`; el bind sigue en 127.0.0.1. Sin probar contra Cloudflare real.
 - [ ] v0.3 — Fuentes: issues de GitHub con etiqueta `loopeable` y una base de Notion. Aprobar planes y contestar
       decisiones desde el celular (Telegram o comentario "ok" en el PR).
+      > [x] E04 (29-nov): issues de GitHub con etiqueta `loopeable` como fuente (`fuentes = ["github"]`, vía `gh`).
+      >     Sin probar contra GitHub real; falta Notion y aprobar desde el celular.
 - [ ] v0.4 — Recetas listas: arreglar CI hasta que pase, subir cobertura, actualizar dependencias una por una,
       documentar módulos, traducir README, vaciar la bandeja de security-suite. Modo "cada X tiempo" (como /loop)
       y modo noche con tarea programada.

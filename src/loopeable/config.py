@@ -11,7 +11,8 @@ ARCHIVO = "loopeable.toml"
 DEFECTO: dict = {
     "objetivo": "",
     "perfil": "generico",
-    # De dónde sale el trabajo: "bandeja" (.loopeable/bandeja/*.md) y/o rutas a .md del proyecto (p. ej. PENDIENTES.md)
+    # De dónde sale el trabajo: "bandeja" (.loopeable/bandeja/*.md), "github" (issues abiertos con la etiqueta
+    # `loopeable`, vía gh) y/o rutas a .md del proyecto (p. ej. PENDIENTES.md)
     "fuentes": ["bandeja"],
     "hecho": {
         "pruebas": [],          # comandos que deben salir 0; vacío = se detectan
@@ -259,7 +260,7 @@ def entorno_cuenta(cfg: dict) -> dict[str, str]:
 PLANTILLA = '''# loopeable.toml — lo que el orquestador necesita saber de este proyecto.
 objetivo = "Describe aquí qué quieres lograr"
 perfil = "generico"            # generico | python | security-suite | firmware-esp32 | ruta a un .md
-fuentes = ["bandeja"]          # "bandeja" = .loopeable/bandeja/*.md ; también rutas como "PENDIENTES.md"
+fuentes = ["bandeja"]          # "bandeja" = .loopeable/bandeja/*.md ; "github" = issues con etiqueta loopeable (gh) ; rutas como "PENDIENTES.md"
 
 [hecho]
 pruebas = []                   # p. ej. ["uv run pytest -q"]; vacío = loopeable las detecta

@@ -59,6 +59,9 @@ CLI: `iniciar` (template; `[modelos]` and `[rutas]` commented out at their defau
 `reintentar` · `parar` · `pruebas`. New information? Drop another `.md` in `.loopeable/bandeja/`: a running `correr` plans it between sessions
 without restarting (same task and budget caps); otherwise the next run picks it up.
 A repo source such as `PENDIENTES.md` is re-planned from its diff only (last planned copy in `.loopeable/fuentes/`).
+Add `"github"` to `fuentes` to plan from open issues labeled `loopeable` (`gh issue list`, up to 30, bodies cut at
+8000 chars): same fingerprint and diff as any source, each task references `Issue de GitHub: #N <url>`. Issue text is
+untrusted: passed as data, the planner gets no WebFetch, and its test command goes through the same brakes.
 Commit your project before creating `.loopeable/bandeja/` (if `.loopeable/` ends up in git, loopeable refuses to
 start, since switching branches would overwrite or delete `.loopeable/estado.db`; run
 `git rm -r --cached .loopeable && git commit` on that branch).
