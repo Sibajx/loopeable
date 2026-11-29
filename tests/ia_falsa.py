@@ -51,7 +51,7 @@ def responder(rol, prompt, cwd, esquema, sesion=None):
         if "solo lo que cambió desde el último plan" in prompt:     # diff: solo cuentan las líneas nuevas
             prompt = "\n".join(l[1:] for l in prompt.splitlines() if l.startswith("+"))
         plan = re.search(r"```json\s*(.*?)```", prompt, re.S)
-        return {"datos": json.loads(plan.group(1)), "costo": 0.01}
+        return {"datos": json.loads(plan.group(1)) if plan else {"tareas": []}, "costo": 0.01}
 
     if rol == "implementador":
         if titulo.startswith(("escribe ", "choca ")):

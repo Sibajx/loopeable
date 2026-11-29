@@ -237,6 +237,10 @@ class Estado:
         r = self.db.execute("SELECT huella FROM fuentes WHERE ruta=?", (ruta,)).fetchone()
         return bool(r and r[0] == huella)
 
+    def huella_fuente(self, ruta: str) -> str | None:
+        r = self.db.execute("SELECT huella FROM fuentes WHERE ruta=?", (ruta,)).fetchone()
+        return r[0] if r else None
+
     def marcar_fuente(self, ruta: str, huella: str):
         self.db.execute("INSERT OR REPLACE INTO fuentes VALUES (?,?,?)", (ruta, huella, time.time()))
 

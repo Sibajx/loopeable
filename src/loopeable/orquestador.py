@@ -469,9 +469,12 @@ class Orquestador:
             externa = self._externas.get(p)
             nombre = externa["nombre"] if externa else p.name
             info, fuente = texto, nombre
-            solo_diff = copia is not None and copia.is_file()
+            previo = copia.read_text() if copia is not None and copia.is_file() else None
+            # El diff solo vale contra lo que estado.db dice que se planeó: con un estado.db nuevo u otro y
+            # .loopeable/fuentes/ viejo, el planificador no vería ni las tareas ni el resto de la fuente.
+            solo_diff = previo is not None and self.est.huella_fuente(str(p)) == hashlib.sha1(previo.encode()).hexdigest()
             if solo_diff:
-                info = diff_fuente(copia.read_text(), texto)
+                info = diff_fuente(previo, texto)
                 fuente = f"{nombre}: solo lo que cambió desde el último plan, diff unificado; `+` nuevo, `-` quitado"
                 if not info:
                     self.log(f"📥 {p.name} cambió sin líneas nuevas: nada que planear")

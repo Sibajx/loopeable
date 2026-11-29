@@ -1248,6 +1248,23 @@ def test_fuente_recortada_por_el_tope_se_replanea_entera(tmp_path):
     assert len(plan) == 1 and "solo lo que cambió" not in plan[0] and "idea recortada" in plan[0]
 
 
+def test_copia_de_fuente_sin_su_estado_no_manda_solo_el_diff(tmp_path):
+    # Borrar estado.db para empezar de cero y dejar .loopeable/fuentes/: la copia ya no es lo planeado.
+    r = repo(tmp_path, [])
+    (r / ".loopeable" / "bandeja" / "ideas.md").unlink()
+    toml = r / "loopeable.toml"
+    toml.write_text('fuentes = ["PENDIENTES.md"]\n' + toml.read_text())
+    v1 = "# Pendientes\n- idea vieja\n" + _bloque("escribe a.txt uno")
+    plan, _ = _plan_pendientes(r, v1)
+    assert len(plan) == 1
+    plan, _ = _plan_pendientes(r, v1 + "- nueva\n")                     # mismo estado.db: solo el diff
+    assert "solo lo que cambió" in plan[0] and "idea vieja" not in plan[0]
+    (r / ".loopeable" / "estado.db").unlink()
+    plan, est = _plan_pendientes(r, v1 + "- nueva\n- otra\n")
+    assert len(plan) == 1 and "solo lo que cambió" not in plan[0] and "idea vieja" in plan[0]
+    assert [t["titulo"] for t in est.todas()] == ["escribe a.txt uno"]
+
+
 def test_lecciones_se_guardan_en_loopeable_y_sirven_sin_merge(tmp_path):
     # D08: la lección se commitea en la rama de integración; si nunca se hace merge, main no la tiene. Debe quedar
     # también en .loopeable/aprendizajes.md y llegar a los prompts de la siguiente corrida, sin repetirse.
