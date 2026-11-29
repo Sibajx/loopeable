@@ -110,7 +110,8 @@ From your phone (`[control]`, off by default): approve the plan and answer decis
 integration-branch PR (`pr = true` + `pr_autores` = allowed GitHub logins, read with `gh pr view --json comments`) or
 a message to the `[avisos]` Telegram bot (`telegram = true`, `getUpdates`, only from `telegram_chat`, and by default
 only your private chat with the bot, `from.id == chat.id`; to use a group, list the allowed Telegram user ids in
-`telegram_usuarios` and nobody else in it counts). Use **one bot
+`telegram_usuarios` and nobody else in it counts; with a group, negative id, and an empty list, `correr` warns at
+startup that no command will count). Use **one bot
 per project** with `telegram = true`: `getUpdates` acknowledges each message for every reader of that bot, so two
 projects sharing one would eat each other's commands, and `aprobar T01` meant for one could approve the other's T01
 (simultaneous readers get HTTP 409, which loopeable reports). Notifications alone can share a bot. Commands, alone

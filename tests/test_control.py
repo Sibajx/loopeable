@@ -294,6 +294,32 @@ def test_en_un_grupo_de_telegram_solo_ordena_quien_esta_autorizado(monkeypatch):
     assert [t for t, _ in control.mensajes_telegram(cfg, 0, 0)[0]] == ["estado"]
 
 
+def test_grupo_de_telegram_sin_telegram_usuarios_avisa_al_arrancar(tmp_path, monkeypatch):
+    # Revisión Q09: con un grupo (id negativo) y sin telegram_usuarios, toda orden se descarta en silencio; al
+    # arrancar tiene que salir un aviso en la terminal y un evento, no solo una nota en el README.
+    monkeypatch.setenv("TG_PRUEBA", "secreto-tg")
+    monkeypatch.setattr(avisos, "_SECRETOS", {})
+    cfg = {"avisos": {"telegram_token_env": "TG_PRUEBA", "telegram_chat": " -1001234 "},
+           "control": {"telegram": True, "telegram_usuarios": []}}
+    r = avisos.revisar(cfg)
+    assert len(r) == 1 and "-1001234" in r[0] and "telegram_usuarios" in r[0] and "secreto-tg" not in r[0]
+    cfg["control"]["telegram_usuarios"] = [42]                   # con la lista, el grupo sirve: sin aviso
+    assert avisos.revisar(cfg) == []
+    cfg["control"] = {"telegram": True, "telegram_usuarios": []}
+    cfg["avisos"]["telegram_chat"] = "42"                        # chat privado: sin aviso
+    assert avisos.revisar(cfg) == []
+    cfg["avisos"]["telegram_chat"], cfg["control"]["telegram"] = "-1001234", False   # grupo solo para avisos
+    assert avisos.revisar(cfg) == []
+
+    from test_orquestador import Orquestador
+    rp = repo(tmp_path, [], toml=["[avisos]", 'telegram_token_env = "TG_PRUEBA"', 'telegram_chat = "-1001234"',
+                                  "[control]", "telegram = true"])
+    lineas = []
+    orq = Orquestador(rp, config.cargar(rp), log=lineas.append)
+    assert any("telegram_usuarios" in x for x in lineas)
+    assert any("telegram_usuarios" in e["texto"] for e in orq.est.eventos("avisos"))
+
+
 def test_telegram_usuarios_debe_ser_una_lista_de_ids(tmp_path):
     r = repo(tmp_path, [{"titulo": "x"}], toml=["[control]", 'telegram_usuarios = ["yo"]'])
     with pytest.raises(ValueError, match="telegram_usuarios"):

@@ -94,7 +94,8 @@ def _motivo(e: Exception) -> str:
 
 
 def revisar(cfg: dict) -> list[str]:
-    """Avisos configurados que no pueden salir (variable vacía, falta el chat o el token). Tras guardar_secretos."""
+    """Avisos configurados que no pueden salir (variable vacía, falta el chat o el token), y órdenes de Telegram que no
+    contarían (grupo sin [control] telegram_usuarios). Tras guardar_secretos."""
     a, r = cfg.get("avisos", {}), []
     nombre = a.get("ntfy_env") or ""
     if nombre and not _url_ntfy(a):
@@ -106,6 +107,14 @@ def revisar(cfg: dict) -> list[str]:
     if bool(tg) != bool(a.get("telegram_chat")):
         r.append("[avisos] Telegram necesita telegram_token_env y telegram_chat; falta "
                  f"{'telegram_chat' if tg else 'telegram_token_env'}: no saldrán avisos por Telegram.")
+    c = cfg.get("control") or {}
+    if (c.get("telegram") and str(a.get("telegram_chat") or "").strip().startswith("-")
+            and not c.get("telegram_usuarios")):
+        # Un id negativo es un grupo; sin telegram_usuarios, control.mensajes_telegram solo acepta el chat privado y
+        # descarta todo lo del grupo sin contestar: el «ok» no aprobaría y `correr` esperaría en vano.
+        r.append(f"[avisos] telegram_chat = \"{str(a['telegram_chat']).strip()}\" es un grupo y [control] "
+                 "telegram_usuarios está vacío: ninguna orden de ese grupo contará. Pon en telegram_usuarios los ids "
+                 "de Telegram de quienes pueden ordenar, o usa tu chat privado con el bot.")
     return r
 
 

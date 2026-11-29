@@ -175,7 +175,8 @@ loopeable avisa al arrancar que cualquiera con edición en la base puede crear t
 PR de la rama de integración (`pr = true`, leído con `gh pr view --json comments`; solo de los logins de
 `pr_autores`) o un mensaje al bot de Telegram de `[avisos]` (`telegram = true`, `getUpdates`; solo del chat de
 `telegram_chat`, y de una persona: sin más, solo tu chat privado con el bot, `from.id == chat.id`; para usar un
-grupo, pon en `telegram_usuarios` los ids de Telegram de quienes pueden ordenar, y nadie más del grupo cuenta; que
+grupo, pon en `telegram_usuarios` los ids de Telegram de quienes pueden ordenar, y nadie más del grupo cuenta; con
+un grupo, id negativo, y la lista vacía, `correr` avisa al arrancar de que ninguna orden contará; que
 nada más lea los updates del bot). **Un bot por proyecto** con
 `telegram = true`: `getUpdates` confirma cada mensaje para todos los que leen ese bot, así que dos proyectos con el
 mismo se comerían las órdenes, y `aprobar T01` pensado para uno podría aprobar la T01 del otro (si leen a la vez,
