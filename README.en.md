@@ -67,8 +67,8 @@ their path, since agents can't read outside the project, and set `seguridad` to 
 `.loopeable/bandeja/receta-<name>.md` (never overwriting one) and prints a suggested `loopeable.toml` snippet to merge
 by hand. `loopeable correr --cada 2h` (`30m`, `1h30m`, `1d`; 5 min to 7 days; `--vueltas N` caps the rounds) repeats
 plan+run, each round a fresh run starting that long after the previous one started; `horas` is per round, `usd` is
-project-wide (summed in `estado.db`), so repeating never spends more and a round that runs out of budget ends the
-loop; `loopeable parar` also stops it while waiting. Night mode on a server: `despliegue/loopeable-noche@.timer`
+project-wide (summed in `estado.db`), so repeating never spends more and a round that runs out of budget (or of balance for a task's
+minimum) ends the loop; `loopeable parar` also stops it while waiting. Night mode on a server: `despliegue/loopeable-noche@.timer`
 starts `loopeable@<project>` every night at 23:00 and `horas` ends it (see `despliegue/SERVER.md`).
 Several projects in one invocation: `loopeable -C a -C b correr` or `loopeable correr --grupo grupo.toml`
 (`proyectos = [...]`, paths relative to the toml, optional `usd_total`; see `ejemplos/grupo.toml`). They run one after

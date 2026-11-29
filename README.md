@@ -119,8 +119,8 @@ un Ctrl-C o SIGTERM, y tiempo en sesiones de IA). Salen en
 **Cada X tiempo** (`loopeable correr --cada 2h`; `30m`, `1h30m`, `1d`; de 5 min a 7 días): cada vuelta es una
 corrida completa (relee `loopeable.toml`, planea lo nuevo de las fuentes y corre) y la siguiente arranca ese tiempo
 después de que empezó la anterior (enseguida, si tardó más). `horas` vale por vuelta; `usd` es del proyecto entero
-(se suma en `estado.db`), así que repetir no gasta más que ese tope: si una vuelta termina sin presupuesto, no
-repite. `loopeable parar` corta también mientras espera (mira `.loopeable/PARAR` cada 5 s) y Ctrl-C igual. Una vuelta
+(se suma en `estado.db`), así que repetir no gasta más que ese tope: si una vuelta termina sin presupuesto o sin
+saldo para el mínimo de una tarea, no repite. `loopeable parar` corta también mientras espera (mira `.loopeable/PARAR` cada 5 s) y Ctrl-C igual. Una vuelta
 sin nada que hacer no manda el aviso «loopeable terminó». Entre vueltas el candado se suelta: un `planear` a mano
 cabe ahí. **Modo noche** en un server: `despliegue/loopeable-noche@.timer` lanza `loopeable@<proyecto>` cada noche
 a las 23:00 y `horas` la corta (ver `despliegue/SERVER.md`).

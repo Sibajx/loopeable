@@ -111,6 +111,23 @@ def test_sin_presupuesto_no_repite(tmp_path):
     assert reloj.dormido == []
 
 
+def test_saldo_insuficiente_para_una_tarea_no_repite(tmp_path):
+    # revisión E08: lo que queda da el mínimo general (freno() no corta) pero no el de T01, que subió con lo que ya
+    # costó su sesión anterior. Cada vuelta acababa en «saldo insuficiente» sin gastar y avisaba para siempre.
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], aprobar=True, limites={"usd": 3})
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    asyncio.run(orq.correr())                             # planea y espera el OK
+    orq.est.evento("T01", "implementador", "2.500 USD")   # el intento anterior costó 2.50: su mínimo es 2.50
+    orq.est.cambiar("T01", estado="PENDIENTE")
+    orq.est.sumar_costo_extra(1.0)                        # quedan ~1.99: da el mínimo general (1.5), no el de T01
+    orq.soltar_candado()
+    reloj, logs = Reloj(), []
+    res = asyncio.run(cada.repetir(_vuelta(r), 600, r / ".loopeable" / "PARAR", vueltas=3, dormir=reloj.dormir,
+                                   reloj=reloj, log=logs.append))
+    assert len(res) == 1 and res[0]["motivo"].startswith("saldo insuficiente")
+    assert reloj.dormido == [] and any("No repito: saldo insuficiente" in l for l in logs)
+
+
 def test_timer_de_modo_noche_lanza_el_servicio_y_no_recupera_noches():
     from pathlib import Path
     dep = Path(__file__).resolve().parent.parent / "despliegue"

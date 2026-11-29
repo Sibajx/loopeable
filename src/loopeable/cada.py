@@ -1,4 +1,4 @@
-"""`loopeable correr --cada 2h`: repite planear+correr cada intervalo hasta PARAR, Ctrl-C o sin presupuesto.
+"""`loopeable correr --cada 2h`: repite planear+correr cada intervalo hasta PARAR, Ctrl-C o sin presupuesto (o sin saldo).
 
 Cada vuelta es una corrida nueva (relee loopeable.toml; `horas` y los cortes valen por vuelta). `usd` es del proyecto
 entero (se suma en estado.db), así que repetir nunca gasta más que ese tope."""
@@ -34,7 +34,9 @@ def fin(motivo: str, parar: Path) -> str | None:
     """Por qué no repetir tras una vuelta, o None. PARAR se mira también en el disco: la vuelta siguiente lo borraría."""
     if parar.exists() or motivo.startswith("pediste parar"):
         return "pediste parar (.loopeable/PARAR)"
-    if motivo.startswith("presupuesto agotado"):    # usd es acumulado: otra vuelta frenaría igual
+    # usd es acumulado: otra vuelta frenaría igual. «saldo insuficiente» también: lo que queda no da el mínimo de una
+    # tarea (sube con lo que ya costó) y sin gastar nada la próxima vuelta llegaría a lo mismo.
+    if motivo.startswith(("presupuesto agotado", "saldo insuficiente")):
         return motivo
     return None
 
