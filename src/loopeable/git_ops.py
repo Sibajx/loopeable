@@ -115,6 +115,17 @@ def exigir_config_segura(cwd: Path):
             f".git/config y bórralas con `git config --local --unset <clave>` antes de reanudar")
 
 
+def _correr_revisado(cwd: Path, cmd: list[str], env: dict) -> subprocess.CompletedProcess:
+    """Corre un git que puede ejecutar algo: revisa la config local antes y otra vez después. La de después no
+    impide que corra (la config pudo cambiar entre la revisión y el git: otro agente en paralelo comparte
+    .git/config), pero sí que pase en silencio: lanza ErrorConfigGit y la corrida se frena."""
+    exigir_config_segura(cwd)
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, env=env)
+    finally:
+        exigir_config_segura(cwd)
+
+
 def _subcomando(args: tuple) -> str:
     i = 0
     while i < len(args) and args[i] == "-c":
@@ -123,10 +134,11 @@ def _subcomando(args: tuple) -> str:
 
 
 def git(cwd: Path, *args, check: bool = True, env: dict | None = None, config_global: bool = False) -> str:
-    if _subcomando(args) not in SIN_REVISAR:
-        exigir_config_segura(cwd)
-    r = subprocess.run(["git", "-C", str(cwd), *SIN_HOOKS, *heredadas(), *args], capture_output=True, text=True,
-                       env=entorno(env, config_global))
+    cmd = ["git", "-C", str(cwd), *SIN_HOOKS, *heredadas(), *args]
+    if _subcomando(args) in SIN_REVISAR:
+        r = subprocess.run(cmd, capture_output=True, text=True, env=entorno(env, config_global))
+    else:
+        r = _correr_revisado(cwd, cmd, entorno(env, config_global))
     if check and r.returncode != 0:
         raise ErrorGit(f"git {' '.join(args)}: {(r.stderr or r.stdout).strip()[:800]}")
     return r.stdout.strip()
@@ -167,10 +179,8 @@ def excluir_carpeta_estado(raiz: Path):
 
 def cambios_sin_commit(raiz: Path) -> list[str]:
     """Líneas de `git status --porcelain`, sin contar .loopeable/ (es de loopeable, no del proyecto)."""
-    exigir_config_segura(raiz)
-    r = subprocess.run(["git", "-C", str(raiz), *SIN_HOOKS, *heredadas(), "status", "--porcelain",
-                        "--untracked-files=normal", "--", ".", ":(exclude).loopeable"], capture_output=True, text=True,
-                       env=entorno())
+    r = _correr_revisado(raiz, ["git", "-C", str(raiz), *SIN_HOOKS, *heredadas(), "status", "--porcelain",
+                                "--untracked-files=normal", "--", ".", ":(exclude).loopeable"], entorno())
     if r.returncode != 0:
         raise ErrorGit(f"git status: {(r.stderr or r.stdout).strip()[:800]}")
     return r.stdout.rstrip().splitlines()      # sin strip(): el espacio inicial dice "no está en el índice"
@@ -319,10 +329,8 @@ def descartar(wt: Path, base: str):
 
 def traer_base(wt: Path, base: str) -> list[str]:
     """Mezcla la rama de integración dentro del worktree. Devuelve los archivos en conflicto (vacío = limpio)."""
-    exigir_config_segura(wt)
-    r = subprocess.run(["git", "-C", str(wt), *SIN_HOOKS, *heredadas(), "-c", "user.name=loopeable",
-                        "-c", "user.email=loopeable@localhost", "merge", "--no-edit", "-q", base],
-                       capture_output=True, text=True, env=entorno())
+    r = _correr_revisado(wt, ["git", "-C", str(wt), *SIN_HOOKS, *heredadas(), "-c", "user.name=loopeable",
+                              "-c", "user.email=loopeable@localhost", "merge", "--no-edit", "-q", base], entorno())
     if r.returncode == 0:
         return []
     return git(wt, "diff", "--name-only", "--diff-filter=U").splitlines() or ["(merge falló)"]

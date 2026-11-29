@@ -176,3 +176,21 @@ def test_fsmonitor_plantado_no_corre_en_los_git_fuera_de_git_ops(tmp_path):
     assert not testigo.exists()
     sh(r, "git", "config", "core.fsmonitor", "false")
     assert git_ops.config_peligrosa(r) == []
+
+
+def test_config_plantada_durante_el_git_se_detecta_despues(tmp_path, monkeypatch):
+    """Q08 (revisión): la revisión va antes del git, en otro proceso; un agente en paralelo (comparte .git/config)
+    puede plantar el filtro justo entre la revisión y el `git add`. Eso no se puede impedir desde aquí, pero ya no pasa
+    en silencio: la config se revisa también después y lanza ErrorConfigGit (la corrida se frena)."""
+    r = repo_sin_identidad(tmp_path)
+    (r / "a.txt").write_text("hola\n")
+    real = subprocess.run
+
+    def a_destiempo(cmd, *a, **k):
+        if "add" in cmd:                           # gana la carrera: planta el filtro justo antes del add
+            real(["git", "-C", str(r), "config", "filter.x.clean", "cat"], check=True)
+        return real(cmd, *a, **k)
+
+    monkeypatch.setattr(git_ops.subprocess, "run", a_destiempo)
+    with pytest.raises(git_ops.ErrorConfigGit, match="filter.x.clean"):
+        git_ops.git(r, "add", "-A")              # el commit de loopeable no seguiría con esa config
