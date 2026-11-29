@@ -22,7 +22,8 @@ ORQUESTADOR (código, no modelo: límites, frenos, git, estado)
           → puerta de seguridad (security-suite, opcional)
           → revisor ── subagentes en paralelo: correctitud · seguridad · consistencia (solo si el cambio es grande)
           → ¿rechazado? vuelve con la retroalimentación concreta
-          → commit → integrador (resuelve choques con otros loops) → rama de integración
+          → commit → mezcla lo ya integrado y, si trae algo nuevo, vuelve a correr las pruebas
+          → integrador (resuelve conflictos o pruebas rotas por otros loops) → rama de integración
         ↳ descubre algo que falta → subtarea → otro loop
   vigía: si un loop repite el mismo error propone otro camino; al terminar guarda una lección
 ```
@@ -103,7 +104,7 @@ Perfiles incluidos: `generico`, `python`, `security-suite`, `firmware-esp32`. Un
 | Freno | Qué pasa |
 |---|---|
 | Tope de USD / horas | Ninguna sesión nueva arranca; las tareas en curso vuelven a pendiente con lo que llevaban en un commit WIP en su rama (`<rama>--Txx`), que se retoma al reanudar; si ya estaba aprobada, solo se integra. Resumen y aviso. |
-| Conflicto que el integrador no resuelve | ❌ FALLÓ; lo aprobado queda en `<rama>--Txx--respaldo-<fecha>` y `loopeable reintentar` empieza de cero sobre la base nueva. |
+| Conflicto, o pruebas que fallan tras mezclar lo ya integrado, que el integrador no resuelve | ❌ FALLÓ; lo aprobado queda en `<rama>--Txx--respaldo-<fecha>` y `loopeable reintentar` empieza de cero sobre la base nueva. |
 | `loopeable parar` | Igual, a mano. |
 | Límite de uso del plan, 429, 529 (sobrecarga), otro 5xx o sin créditos de API | Igual que el tope, para toda la corrida: no gasta intentos ni pide lecciones. El motivo real (texto del CLI y código HTTP) queda en el resumen, los eventos y el aviso. Reanuda con `loopeable correr` cuando se libere. |
 | `main` o `master` se mueve durante la corrida | Igual que el tope: no se lanza ni integra nada más ni se abre PR. Al reanudar se toma la foto nueva de `main`. |

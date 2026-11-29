@@ -14,7 +14,7 @@ ORCHESTRATOR (code, not the model: limits, brakes, git, state)
   └─ loop T03 …              ┘
        implementer (+ explorer, researcher, tester) → verify (your tests, no AI) → security gate (security-suite,
        optional) → reviewer (+ correctness · security · consistency in parallel, only for big diffs) → fix … →
-       commit → integrator
+       commit → merge what is already integrated (tests run again if it brought anything new) → integrator
        ↳ finds something missing → subtask → another loop
   watcher: proposes a new approach when a loop repeats the same error; records a lesson at the end
 ```

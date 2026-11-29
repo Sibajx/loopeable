@@ -303,7 +303,8 @@ class Orquestador:
                 # Lo aprobado queda en un respaldo y la rama vuelve a la base: `reintentar` empieza de cero sobre la
                 # base nueva en vez de llamar otra vez a un integrador que ya no pudo.
                 copia = git_ops.respaldar(wt, rama_t, self.rama)
-                self.est.cambiar(tid, nota=f"conflicto de merge que el integrador no pudo resolver; lo aprobado "
+                self.est.cambiar(tid, nota=f"choque con lo ya integrado (conflicto de merge o pruebas rotas al "
+                                           f"mezclar) que el integrador no pudo resolver; lo aprobado "
                                            f"quedó en la rama {copia}")
                 return "FALLÓ"
             self.est.cambiar(tid, nota="")
@@ -506,20 +507,35 @@ class Orquestador:
 
     async def _integrar(self, t: dict, wt: Path, rama_t: str, comandos: list[str]) -> bool:
         async with self.lock:
+            antes = git_ops.git(wt, "rev-parse", "HEAD")
             conflictos = git_ops.traer_base(wt, self.rama)
+            timeout = self.cfg["hecho"]["timeout_pruebas"]
+            detalle = "\n".join(conflictos)
             if conflictos:
                 self.log(f"   ⚔️  {t['id']} choca con lo ya integrado ({', '.join(conflictos)}); llama al integrador")
+            elif git_ops.git(wt, "rev-parse", "HEAD") != antes:
+                # Merge limpio con commits nuevos: lo integrado mientras tanto puede romper esta tarea sin tocar
+                # sus archivos (un renombre de un lado, un uso del nombre viejo del otro). Las pruebas corrieron
+                # contra la base vieja: se vuelven a correr.
+                ok, log = await asyncio.to_thread(verificar, wt, comandos, timeout)
+                if not ok:
+                    self.log(f"   ⚔️  {t['id']} rompe las pruebas al mezclar lo ya integrado; llama al integrador")
+                    detalle = ("(ninguno de texto: git mezcló sin conflictos, pero las pruebas fallan con lo ya "
+                               f"integrado; corrígelo sin perder ninguno de los dos lados)\n```\n{log[-4000:]}\n```")
+            if detalle:
                 r = await self.sesion("integrador", roles.plantilla(
-                    "integrador", tid=t["id"], titulo=t["titulo"], cwd=wt, conflictos="\n".join(conflictos),
+                    "integrador", tid=t["id"], titulo=t["titulo"], cwd=wt, conflictos=detalle,
                     cuerpo=t["cuerpo"], pruebas=" ; ".join(comandos)), wt, t["id"], roles.TRABAJO, True,
                     roles.ESQUEMA_IMPLEMENTAR)
                 marcadores = subprocess.run(["git", "-C", str(wt), "grep", "-nE", "^(<<<<<<<|>>>>>>>)( |$)"],
                                             capture_output=True, text=True).stdout
-                ok, _ = await asyncio.to_thread(verificar, wt, comandos, self.cfg["hecho"]["timeout_pruebas"])
+                ok, _ = await asyncio.to_thread(verificar, wt, comandos, timeout)
                 if r.error or (r.datos or {}).get("estado") != "LISTO" or marcadores or not ok:
                     git_ops.git(wt, "merge", "--abort", check=False)
+                    git_ops.descartar(wt, antes)   # también deshace el merge limpio ya commiteado
                     return False
-                git_ops.commit(wt, f"loopeable {t['id']}: integra la rama de integración")
+                if conflictos or git_ops.hay_cambios(wt):
+                    git_ops.commit(wt, f"loopeable {t['id']}: integra la rama de integración")
             try:
                 git_ops.integrar(self.raiz, rama_t, f"loopeable {t['id']}: {t['titulo']}", self.protegidas,
                                  self.rama)

@@ -690,6 +690,25 @@ def test_freno_al_integrar_no_tira_el_trabajo_aprobado(tmp_path, monkeypatch):
     assert "version-1" in comun and "version-2" in comun and "<<<<<<<" not in comun
 
 
+def test_merge_limpio_que_rompe_las_pruebas_no_se_integra(tmp_path):
+    # R13: T01 cambia lib.txt y T02 agrega un uso del valor viejo en otro archivo. Cada una pasa sus pruebas contra la
+    # base vieja y git las mezcla sin conflicto; antes la segunda quedaba HECHA y la rama de integración rota.
+    prueba = "! test -f uso.txt || grep -qxf uso.txt lib.txt"      # lo que use uso.txt debe existir en lib.txt
+    r = repo(tmp_path, [{"titulo": "escribe lib.txt bar"}, {"titulo": "escribe uso.txt foo"}], paralelo=2,
+             archivos={"lib.txt": "foo\n"}, toml=["[hecho]", f"pruebas = ['{prueba}']"])
+    antes = len(falsa().LLAMADAS)
+    res, est = correr(r)
+    assert sorted(estados(est).values()) == ["FALLÓ", "HECHA"]
+    fallo = next(t for t in est.todas() if t["estado"] == "FALLÓ")
+    assert "pruebas rotas" in fallo["nota"]
+    assert [rol for rol, _ in falsa().LLAMADAS[antes:]].count("integrador") == 1   # tuvo su oportunidad
+    assert sh(r, "git", "branch", "--show-current").strip() == res["rama"]
+    assert subprocess.run(["bash", "-c", prueba], cwd=r).returncode == 0     # la rama de integración sigue sana
+    # lo aprobado no se pierde: queda en el respaldo, sin el merge fallido
+    copia = fallo["nota"].rsplit(" ", 1)[1]
+    assert sh(r, "git", "log", "-1", "--format=%s", copia).startswith(f"loopeable {fallo['id']}: ")
+
+
 def test_freno_a_media_tarea_guarda_wip_y_lo_retoma(tmp_path, monkeypatch):
     # PENDIENTES §2: un freno a media tarea descartaba lo sin commit. Ahora queda un commit WIP en la rama de la
     # tarea y la siguiente corrida lo deja sin commit sobre la base para que el implementador siga desde ahí.
