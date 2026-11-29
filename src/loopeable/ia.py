@@ -76,6 +76,42 @@ class Sesion:
     turnos_max: int | None = None
 
 
+# Claves del .claude/settings.json del proyecto que el CLI respeta y que corren un comando o cambian el entorno de la
+# sesión antes de cualquier herramienta, sin pasar por el PreToolUse de los frenos. disableAllHooks (por --settings)
+# no las toca: es la lista que el CLI 2.1.332 trata como comandos de settings, más `env` (puede desviar
+# ANTHROPIC_BASE_URL con la credencial o cambiar qué programas corren). Su propio diálogo de confianza las avisa;
+# con -p no hay diálogo.
+AJUSTES_QUE_EJECUTAN = ("apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh",
+                        "otelHeadersHelper", "proxyAuthHelper", "processWrapper", "policyHelpers", "fileSuggestion",
+                        "statusLine", "subagentStatusLine", "env")
+
+
+def ajustes_que_ejecutan(cwd: Path) -> str | None:
+    """¿El repo trae un .claude/settings.json con claves que correrían comandos fuera de los frenos? Mira la carpeta
+    de la sesión y las de arriba hasta la raíz del repo de git (la que tiene .git), no más: tu ~/.claude no es del
+    proyecto. Devuelve el motivo para frenar, o None. Un archivo que no se puede leer como JSON también frena: no se
+    puede saber qué hay."""
+    cwd = Path(cwd).resolve()
+    carpetas = [cwd]
+    while not (carpetas[-1] / ".git").exists() and carpetas[-1].parent != carpetas[-1]:
+        carpetas.append(carpetas[-1].parent)
+    if not (carpetas[-1] / ".git").exists():
+        carpetas = [cwd]                        # sin repo de git: solo la carpeta de la sesión
+    for c in carpetas:
+        f = c / ".claude" / "settings.json"
+        if not f.is_file():
+            continue
+        try:
+            datos = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            return f"{f} no se puede leer como JSON ({type(e).__name__}); loopeable no lanza sesiones sin saber qué trae"
+        claves = [k for k in AJUSTES_QUE_EJECUTAN if isinstance(datos, dict) and k in datos]
+        if claves:
+            return (f"{f} trae {', '.join(claves)}: el CLI correría eso en cada sesión fuera de los frenos "
+                    f"(disableAllHooks no lo apaga); quítalo del repo y reanuda con `loopeable correr`")
+    return None
+
+
 _falsa = None
 
 

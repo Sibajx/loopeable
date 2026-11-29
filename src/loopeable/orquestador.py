@@ -274,6 +274,11 @@ class Orquestador:
         # restante. Si lo libre no da el mínimo útil, espera a que otra sesión libere; si ninguna tiene reserva,
         # no alcanza: Freno para esta tarea y correr() no lanza más (cerrar limpio en vez de abrir sesiones que no
         # avanzan). Las demás tareas en curso siguen con su propio mínimo: lo que a esta no le alcanza a otra sí.
+        # Un .claude/settings.json del repo con apiKeyHelper, env y similares correría comandos al lanzar el CLI, fuera
+        # de los frenos (disableAllHooks no los apaga). Freno para toda la corrida: el repo es el mismo en cada sesión.
+        if motivo := ia.ajustes_que_ejecutan(cwd):
+            self.corte = motivo
+            raise Freno(motivo)
         cond = self._cond_saldo()
         async with cond:
             while True:

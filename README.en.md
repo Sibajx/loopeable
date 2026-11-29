@@ -188,9 +188,13 @@ commits at start, is yours: it counts as approved).
 but not its hooks: loopeable passes `--settings '{"disableAllHooks": true}'`, which turns off the hooks in
 `.claude/settings.json` (and plugin hooks, including the security-gate plugin's) whatever the repo says. The brakes'
 hook belongs to the Agent SDK and keeps running. Nor does it load the repo's MCP servers (`.mcp.json`, settings
-`mcpServers`, `enableAllProjectMcpServers`): sessions run with `--strict-mcp-config`. Other settings keys the CLI
-honours remain (`env`, `apiKeyHelper`); that is why `.claude/` is read-only and a change to it is not integrated
-without your OK.
+`mcpServers`, `enableAllProjectMcpServers`): sessions run with `--strict-mcp-config`. Other settings keys run
+commands or change the environment when the CLI starts, and `disableAllHooks` does not turn them off (`apiKeyHelper`,
+`awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper`, `proxyAuthHelper`, `processWrapper`,
+`policyHelpers`, `fileSuggestion`, `statusLine`, `subagentStatusLine` and `env`): if the repo's `.claude/settings.json`
+(in the session folder or above it, up to the repo root) has any of them, or cannot be read as JSON, loopeable starts
+no session and stops the run naming it; remove it from the repo and resume. On top of that `.claude/` is read-only
+and a change to it is not integrated without your OK.
 **loopeable's own git:** runs without the repo's hooks or fsmonitor, without the `ext::` transport, without signing
 commits and without your global or system config
 (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`); from those it only inherits `safe.directory`,
