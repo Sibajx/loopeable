@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -1293,6 +1294,19 @@ def test_lecciones_se_guardan_en_loopeable_y_sirven_sin_merge(tmp_path):
     assert texto.lower().count("lección de prueba sobre rechaza-una-vez") == 1 and "otra del repo" in texto
     assert unir_lecciones("- a  _(T1, d)_\n- b\n", "- A\n- c  _(T3, d)_\n# no\n") == ["- a  _(T1, d)_", "- b",
                                                                                     "- c  _(T3, d)_"]
+
+
+def test_leccion_de_varias_lineas_se_aplana_y_no_se_repite(tmp_path):
+    # D08 (revisión): si el modelo devuelve la lección en varias líneas, se guarda en una sola; si no, la clave de la
+    # línea nunca coincide con las que lee unir_lecciones y la misma lección se agrega en cada corrida.
+    from loopeable.orquestador import ACUMULADAS, unir_lecciones
+    r = repo(tmp_path, [])
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    t = {"id": "T01", "titulo": "multilinea", "cuerpo": ""}
+    for _ in range(2):
+        asyncio.run(orq._leccion(t, [], "HECHA"))
+    for p in (r / ".loopeable" / ACUMULADAS, r / "LOOPEABLE-APRENDIZAJES.md"):
+        assert unir_lecciones(p.read_text()) == [f"- - Evita X. - Usa Y en vez de Z.  _(T01, {time.strftime('%Y-%m-%d')})_"]
 
 
 def test_replanea_la_bandeja_a_media_corrida_con_el_tope_de_tareas(tmp_path):

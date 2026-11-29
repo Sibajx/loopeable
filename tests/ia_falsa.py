@@ -128,6 +128,8 @@ def responder(rol, prompt, cwd, esquema, sesion=None):
     if rol == "vigia":
         if esquema and "estrategia" in esquema.get("properties", {}):
             return {"datos": {"atorado": True, "estrategia": "prueba otro enfoque"}, "costo": 0.001}
+        if "multilinea" in titulo:
+            return {"datos": {"leccion": "- Evita X.\n- Usa Y en vez de Z."}, "costo": 0.001}
         return {"datos": {"leccion": f"lección de prueba sobre {titulo}"}, "costo": 0.001}
 
     if rol == "seguridad":

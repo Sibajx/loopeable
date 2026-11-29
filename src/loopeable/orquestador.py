@@ -784,7 +784,8 @@ class Orquestador:
         r = await self.sesion("vigia", roles.plantilla("vigia", pedido=pedido, tid=t["id"], titulo=t["titulo"],
                                                        cuerpo=t["cuerpo"], historia="\n".join(historia) or "(a la primera)"),
                               self.raiz, t["id"], [], False, roles.ESQUEMA_APRENDIZAJE)
-        leccion = ((r.datos or {}).get("leccion", "") if isinstance(r.datos, dict) else "").strip()
+        # En una sola línea: unir_lecciones lee por líneas y una de varias nunca coincidiría consigo misma.
+        leccion = " ".join(((r.datos or {}).get("leccion", "") if isinstance(r.datos, dict) else "").split())
         if not leccion:
             return
         async with self.lock:
