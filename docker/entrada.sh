@@ -16,9 +16,10 @@ fi
 
 # Secretos de avisos (los nombres en LOOPEABLE_SECRETOS_AVISOS): fuera del entorno de loopeable, porque los agentes
 # corren con su mismo usuario y podrían leer /proc/1/environ. Le llegan por el descriptor 3 y loopeable los guarda
-# en memoria (avisos.guardar_secretos).
+# en memoria (avisos.guardar_secretos). La variable de [avisos] ntfy_env también tiene que estar en esta lista: por
+# defecto van TELEGRAM_TOKEN y NTFY_URL; si usas otro nombre, ponlo en LOOPEABLE_SECRETOS_AVISOS.
 secretos=""
-for v in ${LOOPEABLE_SECRETOS_AVISOS:-TELEGRAM_TOKEN}; do
+for v in ${LOOPEABLE_SECRETOS_AVISOS:-TELEGRAM_TOKEN NTFY_URL}; do
   [ -n "${!v:-}" ] && secretos+="$v=${!v}"$'\n'
   unset "$v"
 done
