@@ -529,6 +529,46 @@ def test_estado_versionado_en_la_rama_de_integracion(tmp_path):
     assert git_ops.estado_versionado(r, "loopeable/otra") == []
 
 
+def test_versionado_solo_en_la_rama_de_integracion_no_cambia_de_rama(tmp_path, monkeypatch):
+    # main limpio y .loopeable versionado solo en la rama de la corrida: abortar sin checkout, y el camino que da el
+    # mensaje no puede pasar por `git checkout <rama>`, que pisaba estado.db con la copia del commit
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    bandeja = (r / ".loopeable" / "bandeja" / "ideas.md").read_text()
+    sh(r, "git", "checkout", "-qb", "loopeable/x")
+    Estado(r / ".loopeable").poner_meta("gasto_previo", "VIEJO")
+    sh(r, "git", "add", "-f", ".loopeable")
+    sh(r, "git", "commit", "-qm", "con estado")
+    sh(r, "git", "checkout", "-q", "main")                         # main no lo versiona: el checkout lo quitó
+    est = Estado(r / ".loopeable")
+    est.poner_meta("rama", "loopeable/x")
+    est.poner_meta("gasto_previo", "VALIOSO")
+    with pytest.raises(SystemExit, match="versionado en loopeable/x") as e:
+        correr(r)
+    msg = str(e.value)
+    assert "SIN `git checkout loopeable/x`" in msg and "git worktree add" in msg and "en main" not in msg
+    assert sh(r, "git", "branch", "--show-current").strip() == "main"
+    assert Estado(r / ".loopeable").meta("gasto_previo") == "VALIOSO"
+    # el comando del mensaje lo saca de la rama sin tocar el árbol principal
+    cmd = msg.split("worktree temporal: ", 1)[1].strip()
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    subprocess.run(["bash", "-c", cmd], cwd=r, check=True, capture_output=True)
+    assert sh(r, "git", "branch", "--show-current").strip() == "main"
+    assert not sh(r, "git", "ls-tree", "-r", "--name-only", "loopeable/x", "--", ".loopeable")
+    assert Estado(r / ".loopeable").meta("gasto_previo") == "VALIOSO"
+    (r / ".loopeable" / "bandeja").mkdir(exist_ok=True)
+    (r / ".loopeable" / "bandeja" / "ideas.md").write_text(bandeja)
+    res, est = correr(r)                                           # ahora sí pasa a la rama y estado.db sigue
+    assert res["rama"] == "loopeable/x" and est.meta("gasto_previo") == "VALIOSO"
+    assert estados(est) == {"escribe a.txt uno": "HECHA"}
+
+
+def test_como_sacar_estado():
+    assert git_ops.como_sacar_estado("main", ["main"]).count("git rm -r -q --cached .loopeable") == 1
+    assert "worktree" not in git_ops.como_sacar_estado("main", ["main"])
+    ambos = git_ops.como_sacar_estado("main", ["main", "loopeable/x"]).splitlines()
+    assert "la actual" in ambos[0] and "git worktree add" in ambos[1] and "checkout loopeable/x`" in ambos[1]
+
+
 def test_revision_proporcional_al_cambio(tmp_path):
     from loopeable import roles
     r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}, {"titulo": "grande"}])

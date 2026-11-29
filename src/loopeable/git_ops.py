@@ -88,6 +88,21 @@ def estado_versionado(raiz: Path, rama: str) -> list[str]:
     return donde
 
 
+def como_sacar_estado(actual: str, donde: list[str]) -> str:
+    """Comandos para sacar .loopeable/ de git en cada rama de `donde`. En otra rama que la actual, sin checkout en
+    el árbol principal: un `git checkout` a esa rama pisaría estado.db con la copia del commit."""
+    pasos = []
+    for rama in donde:
+        if rama == actual:
+            pasos.append(f"   en {rama} (la actual): git rm -r -q --cached .loopeable && git commit -qm \"saca .loopeable\"")
+        else:
+            wt = '"$d/lp"'
+            pasos.append(f"   en {rama}, SIN `git checkout {rama}` (pisaría estado.db), desde un worktree temporal: "
+                         f"d=$(mktemp -d) && git worktree add -q {wt} {rama} && git -C {wt} rm -r -q --cached "
+                         f".loopeable && git -C {wt} commit -qm \"saca .loopeable\" && git worktree remove --force {wt}")
+    return "\n".join(pasos)
+
+
 def preparar_rama(raiz: Path, rama: str):
     actual = git(raiz, "branch", "--show-current")
     if actual == rama:

@@ -310,8 +310,9 @@ class Orquestador:
         versionado = git_ops.estado_versionado(self.raiz, self.rama)
         if versionado:                                 # antes de cualquier checkout, que pisaría o borraría estado.db
             raise SystemExit(f".loopeable/ está versionado en {', '.join(versionado)}: al cambiar de rama git pisaría "
-                             "o borraría .loopeable/estado.db (tareas, gasto, rama). Sácalo de git en esa rama sin "
-                             "borrar tus archivos: `git rm -r --cached .loopeable && git commit -m \"saca .loopeable\"`.")
+                             "o borraría .loopeable/estado.db (tareas, gasto, rama). Sácalo de git sin borrar tus "
+                             "archivos:\n" + git_ops.como_sacar_estado(
+                                 git_ops.git(self.raiz, "branch", "--show-current") or "HEAD", versionado))
         sucios = git_ops.cambios_sin_commit(self.raiz)
         if indice := git_ops.en_indice(sucios):        # el merge de cada tarea y el commit de lecciones los tomarían
             raise SystemExit("Hay cambios en el índice (git add) o un merge a medias: los merges y commits de "

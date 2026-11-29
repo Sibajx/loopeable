@@ -96,8 +96,9 @@ is executed. `ok` only approves tasks created before it was written, each commen
 on `correr` waits up to `espera_horas` for your answer instead of stopping. The PR exists after the first delivery,
 so approve the first plan via Telegram or `loopeable aprobar`.
 Commit your project before creating `.loopeable/bandeja/` (if `.loopeable/` ends up in git, loopeable refuses to
-start, since switching branches would overwrite or delete `.loopeable/estado.db`; run
-`git rm -r --cached .loopeable && git commit` on that branch).
+start, since switching branches would overwrite or delete `.loopeable/estado.db`; on the current branch run
+`git rm -r --cached .loopeable && git commit`; if only the integration branch has it, don't check it out, which would
+overwrite estado.db: the message gives a command that fixes it from a temporary worktree).
 Uncommitted changes don't stop a run, but loopeable lists the files agents won't see (each task starts from the
 last commit of the integration branch); they stay in your tree, and if a task touches one, git won't merge over it
 and the run stops (approved work is merged on resume, after you commit or `git stash`). If `loopeable.toml` is the

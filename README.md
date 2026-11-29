@@ -267,7 +267,9 @@ mkdir -p .loopeable/bandeja && echo "- calc.py con suma y resta, y tests/test_ca
 loopeable correr && git log --oneline --all
 ```
 Si `.loopeable/` quedó versionado, loopeable no arranca: al cambiar de rama git pisaría o borraría
-`.loopeable/estado.db`. Sácalo de git en esa rama con `git rm -r --cached .loopeable && git commit`.
+`.loopeable/estado.db`. En la rama actual sácalo con `git rm -r --cached .loopeable && git commit`; si solo está
+en la rama de integración, no hagas `git checkout` a ella (pisaría estado.db): el aviso trae el comando que lo saca
+desde un worktree temporal.
 
 Con cambios sin commit arranca, pero avisa qué archivos no verán los agentes: cada tarea parte del último commit de
 la rama de integración. Esos cambios siguen en tu árbol; si una tarea toca uno, git no integra encima y la corrida
