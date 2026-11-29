@@ -1387,6 +1387,19 @@ def test_freno_del_planificador_no_calla_las_propuestas_ya_creadas(tmp_path):
     assert "escribe n.txt n" in aviso
 
 
+def test_planificador_que_falla_a_media_corrida_no_se_reintenta(tmp_path):
+    # E01 (revisión): z-falla.md hace fallar al planificador; la corrida sigue, pero esa fuente no vuelve a abrir
+    # sesión cada vez que termina una tarea (el seguro contra el bucle de gasto); queda para la próxima corrida.
+    r = repo(tmp_path, [{"titulo": "deja-falla", "prioridad": 1}, {"titulo": "escribe b.txt b"},
+                        {"titulo": "escribe c.txt c"}], paralelo=1)
+    antes = len(falsa().SESIONES)
+    res, est = correr(r)
+    assert sum(s.rol == "planificador" for _, s in falsa().SESIONES[antes:]) == 3     # ideas, a-nueva y z-falla
+    assert set(estados(est).values()) == {"HECHA"} and "escribe n.txt n" in estados(est)
+    assert res["motivo"] == "sin tareas pendientes"
+    assert (r / ".loopeable" / "bandeja" / "z-falla.md").exists()
+
+
 def test_metricas_por_tarea_en_estado_json_ver_y_tablero(tmp_path, capsys):
     from loopeable.tablero import datos
     r = repo(tmp_path, [{"titulo": "rechaza-una-vez"}, {"titulo": "rompe"}])

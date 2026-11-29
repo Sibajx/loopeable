@@ -259,6 +259,7 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [x] v0.2 — Replaneación a media corrida (tareas nuevas en la bandeja sin reiniciar), tablero web de solo lectura
       detrás de Cloudflare Access, métricas por tarea (costo, vueltas, motivo de rechazo, modelo).
       > [x] E01 (29-nov): replaneación a media corrida hecha; falta el resto de la v0.2.
+      > [x] E01 revisión (29-nov): sin replanear fuentes del repo a media corrida; Freno del plan se mantiene.
       > [x] E02 (29-nov): métricas por tarea en estado.db, `ver`, `estado --json` y tablero.
       > [x] E03 (29-nov): guía de Cloudflare Tunnel + Access en `despliegue/SERVER.md`, `cloudflared.yml` y
       >     `loopeable-tablero@.service`; el bind sigue en 127.0.0.1. Sin probar contra Cloudflare real.
