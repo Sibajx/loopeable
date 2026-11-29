@@ -90,3 +90,13 @@ def test_cli_grupo_valida_antes_de_correr(tmp_path):
             main(args)
         assert isinstance(e.value.code, str)
     assert not (tmp_path / "x" / ".loopeable").exists()
+
+
+def test_usd_total_sin_C_corre_la_carpeta_actual(tmp_path, monkeypatch, capsys):
+    a, _ = _dos(tmp_path)
+    monkeypatch.chdir(a)                              # sin -C: la carpeta actual, como `correr` a secas
+    main(["correr", "--usd-total", "5"])
+    out = capsys.readouterr().out
+    res = json.loads(out[out.rindex('{\n  "proyectos"'):])
+    assert list(res["proyectos"]) == [str(a.resolve())] and res["usd_total"] == 5
+    assert estados(Estado(a / ".loopeable")) == {"escribe a.txt uno": "HECHA", "escribe b.txt dos": "HECHA"}

@@ -109,7 +109,8 @@ def _correr_grupo(a):
     if a.grupo and a.proyecto:
         sys.exit("Usa --grupo o -C, no los dos: los proyectos del grupo van en su toml.")
     try:
-        rutas, usd = grupo.leer(Path(a.grupo)) if a.grupo else (a.proyecto, None)
+        # sin -C ni --grupo (`correr --usd-total N`): la carpeta actual, como `correr` a secas
+        rutas, usd = grupo.leer(Path(a.grupo)) if a.grupo else (a.proyecto or ["."], None)
         if a.usd_total is not None:          # el de la línea de comandos manda sobre el del toml
             usd = grupo.validar_usd(a.usd_total)
         raices = grupo.raices(rutas)
