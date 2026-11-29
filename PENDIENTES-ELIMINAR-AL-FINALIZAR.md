@@ -29,7 +29,10 @@
         subagentes lo pasan ~30 %), por eso `margen_saldo` y la reserva por sesión.
   - [x] que los nombres de modelo de `[modelos]` en `config.py` son válidos para tu cuenta.
 - [x] **Construir la imagen de Docker** (2026-11-29: construye; `loopeable-firewall` deja pasar api.anthropic.com y bloquea
-      example.com y DNS a 1.1.1.1. Falta una corrida completa dentro del contenedor) (aquí no había daemon): `docker compose -f docker/compose.yml build` y una
+      example.com y DNS a 1.1.1.1. Falta una corrida completa dentro del contenedor.
+      29-nov, tras R15: reconstruida; `loopeable-firewall` sale con rc=0 y deja ip6tables en solo loopback +
+      ESTABLISHED con política DROP, en la red por defecto y en una red con `--ipv6` (curl -6 rechazado). Probado en
+      kernel 7.0 con backend iptables de Docker; en otro host, si el contenedor no arranca, mirar `ip6tables`) (aquí no había daemon): `docker compose -f docker/compose.yml build` y una
       corrida con `LOOPEABLE_FIREWALL=1`. Revisar `entrada.sh`: `usermod/groupmod` cuando el UID ya existe,
       `setpriv`, y que el firewall no bloquee algo que el SDK necesita (agregar dominios en
       `LOOPEABLE_DOMINIOS_EXTRA` o en `firewall.sh`).
