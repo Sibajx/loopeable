@@ -62,7 +62,8 @@ paths not to touch, gates, notifications), writes `loopeable.toml`, shows the pl
 CLI: `iniciar` (template; `[modelos]` and `[rutas]` commented out at their defaults) · `planear` · `aprobar todas` · `correr` · `estado` · `ver T03` · `responder T03 "..."` ·
 `reintentar` · `parar` · `pruebas` · `receta`. Ready-made recipes: `loopeable receta` lists them
 (`arreglar-ci` until the suite passes, `cobertura`, `dependencias` one at a time, `documentar-modulos`,
-`traducir-readme`, `security-suite` to work through its findings) and `loopeable receta <name>` drops
+`traducir-readme`, `security-suite` to work through its findings: paste the `DIAGNOSTICO.md` rows and each repro's contents, not
+their path, since agents can't read outside the project, and set `seguridad` to your suite clone or the gate stays off) and `loopeable receta <name>` drops
 `.loopeable/bandeja/receta-<name>.md` (never overwriting one) and prints a suggested `loopeable.toml` snippet to merge
 by hand. `loopeable correr --cada 2h` (`30m`, `1h30m`, `1d`; 5 min to 7 days; `--vueltas N` caps the rounds) repeats
 plan+run, each round a fresh run starting that long after the previous one started; `horas` is per round, `usd` is

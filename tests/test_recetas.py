@@ -48,3 +48,17 @@ def test_receta_desconocida_o_con_ruta_no_escribe_nada(tmp_path, nombre):
     with pytest.raises(SystemExit, match="No existe la receta"):
         main(["-C", str(tmp_path), "receta", nombre])
     assert not (tmp_path / ".loopeable").exists()
+
+
+def test_security_suite_pide_pegar_filas_y_repro_y_avisa_la_puerta_apagada(tmp_path, capsys):
+    # Los agentes no leen fuera del proyecto (frenos.decidir): una ruta al DIAGNOSTICO.md no les sirve.
+    from loopeable import frenos
+    r = recetas.receta("security-suite")
+    assert "ruta (o las filas)" not in r["nota"] and "ruta del DIAGNOSTICO.md o" not in r["cuerpo"]
+    assert "filas" in r["nota"] and "repro" in r["nota"] and "repro" in r["cuerpo"]
+    afuera = "/home/x/Reportes-securitysuite/s_RSS/2026-11-29/DIAGNOSTICO.md"
+    assert frenos.decidir("Read", {"file_path": afuera}, tmp_path, {})
+    # Con `seguridad = ""` la puerta queda apagada: la nota que se imprime antes de planear lo dice.
+    main(["-C", str(tmp_path), "receta", "security-suite"])
+    salida = capsys.readouterr().out
+    assert "Antes de planear:" in salida and "APAGADA" in salida and "seguridad" in salida.split("Sugerido")[0]

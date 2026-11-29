@@ -105,7 +105,9 @@ que mezclas a mano: tu archivo no se toca. `arreglar-ci` (una tarea por causa de
 `skip` ni tocar el CI; `intentos = 5`), `cobertura` (pruebas módulo por módulo, sin cambiar el código),
 `dependencias` (una por una y en serie, `paralelo = 1`), `documentar-modulos` (solo comentarios y docstrings),
 `traducir-readme` (a `README.en.md` por defecto) y `security-suite` (un hallazgo pendiente del `DIAGNOSTICO.md` por
-tarea, con su repro como prueba; pega la ruta o las filas al final del archivo). Revisa el archivo y corre
+tarea, con su repro como prueba; pega al final del archivo las filas y el contenido de cada repro, no su
+ruta, porque los agentes no leen fuera del proyecto; y pon en `seguridad` la ruta a tu clon de la suite, o la puerta
+queda apagada). Revisa el archivo y corre
 `loopeable planear`; los frenos de siempre aplican. Una receta propia es un `.md` cualquiera en la bandeja.
 **Métricas por tarea** (en `.loopeable/estado.db`, tabla `sesiones` + eventos): costo total y por rol, vueltas
 (sesiones del implementador; no se reinician con frenos ni `reintentar`, a diferencia de los intentos), rechazos por
