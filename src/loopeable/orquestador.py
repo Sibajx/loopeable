@@ -1221,10 +1221,13 @@ class Orquestador:
                 ([f"comentarios del PR de {', '.join(c['pr_autores'])}"] if c["pr"] else []) +
                 (["mensajes del chat de Telegram configurado"] if c["telegram"] else [])))
             await self.revisar_control()        # lo que llegó entre corridas, antes de planear lo nuevo
+        # Un Freno del planificador (p. ej. topó su parte del saldo) vale para toda la corrida, igual que en la
+        # replaneación: lo ya planeado queda en la cola (y se avisa), pero no se lanza ninguna tarea.
+        freno_plan = None
         try:
             await self.planear()
         except Freno as f:
-            self.log(f"⏹️  {f}")
+            freno_plan = str(f)
         propuestas = [t for t in self.est.todas() if t["estado"] == "PROPUESTA"]
         if propuestas:
             e = self.estimado(len(propuestas))
@@ -1234,11 +1237,11 @@ class Orquestador:
             # Con aprobar_plan = false solo quedan PROPUESTA las de un issue que cambió: lo demás corre igual y lo
             # propuesto se espera al final, como una DECISIÓN.
             sigue = not self.cfg["puertas"]["aprobar_plan"] and self.est.listas()
-            if not sigue and not await self.esperar_ordenes():
+            if not sigue and not freno_plan and not await self.esperar_ordenes():
                 return self.resumen("esperando aprobación del plan")
 
         activas: dict[str, asyncio.Task] = {}
-        motivo = freno_plan = None
+        motivo = None
         while True:
             # Sin saldo o con un Freno del planificador (p. ej. topó su parte del saldo, que no deja ni corte ni
             # sin_saldo): las en curso terminan y no se lanzan más hasta el final de la corrida.

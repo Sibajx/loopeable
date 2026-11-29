@@ -2316,3 +2316,16 @@ def test_ctrl_c_durante_la_leccion_rescata_y_quita_el_worktree(tmp_path, monkeyp
     assert sh(r, "git", "worktree", "list").count("\n") == 1                         # worktree quitado
     copias = [b.strip(" *+") for b in sh(r, "git", "branch").splitlines() if "--respaldo-" in b]
     assert copias and sh(r, "git", "show", f"{copias[0]}:a.txt") == "casi listo\n"  # lo hecho, rescatado
+
+
+def test_freno_del_planificador_al_arrancar_no_lanza_tareas(tmp_path):
+    # Revisión #9: en el planear() previo al bucle, el `except Freno` solo imprimía; freno_plan solo se asignaba en
+    # la replaneación, así que si el planificador topaba su parte del saldo la corrida lanzaba tareas igual.
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], paralelo=1)
+    (r / ".loopeable" / "bandeja" / "z-topa.md").write_text("PLANIFICADOR-TOPA\n")
+    antes = len(falsa().SESIONES)
+    res, est = correr(r)
+    assert "topó su parte del saldo" in res["motivo"]
+    assert estados(est) == {"escribe a.txt uno": "PENDIENTE"}                       # planeada antes del Freno
+    assert [s.rol for _, s in falsa().SESIONES[antes:]].count("implementador") == 0
+    assert (r / ".loopeable" / "bandeja" / "z-topa.md").exists()                     # queda para la próxima
