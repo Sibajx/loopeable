@@ -43,14 +43,45 @@ def _rel(ruta: str, raiz: Path) -> str | None:
         return None
 
 
+def _glob_re(patron: str) -> re.Pattern:
+    """Glob por segmentos: `*` y `?` no cruzan `/`; `**/` son cero o más carpetas y `/**` al final, todo lo de abajo
+    (fnmatch deja que `*` cruce `/`, y `**/secrets*` atrapaba cualquier ruta con `/secrets` en una carpeta padre)."""
+    out, i = "", 0
+    while i < len(patron):
+        if patron.startswith("**/", i):
+            out, i = out + "(?:.*/)?", i + 3
+        elif patron.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif patron[i] == "*":
+            out, i = out + "[^/]*", i + 1
+        elif patron[i] == "?":
+            out, i = out + "[^/]", i + 1
+        elif patron[i] == "[" and (fin := patron.find("]", i + 2)) != -1:
+            clase = patron[i + 1:fin]
+            out, i = out + "[" + ("^" + clase[1:] if clase.startswith("!") else clase) + "]", fin + 1
+        else:
+            out, i = out + re.escape(patron[i]), i + 1
+    return re.compile(out + r"\Z")
+
+
 def _coincide(ruta: str, raiz: Path, patrones: list[str]) -> str | None:
-    """El patrón que atrapa a la ruta: contra la relativa a la raíz (si está dentro), el nombre y la ruta absoluta
-    ya resuelta (así `**/.git/**` atrapa también el .git del repo principal visto desde un worktree)."""
+    """El patrón que atrapa a la ruta. Uno sin `/` (`.env`, `**/secrets*`) se compara, como en .gitignore, con el
+    nombre y con cada carpeta de la ruta relativa a la raíz, nunca con las carpetas de arriba del proyecto. Uno con
+    `/` se compara por segmentos con la relativa y, si empieza con `**/`, `/` o `~`, también con la absoluta ya
+    resuelta (así `**/.git/**` atrapa el .git del repo principal visto desde un worktree)."""
     absoluta = _resolver(ruta, raiz)
     rel = _rel(ruta, raiz)
-    candidatos = [absoluta.as_posix(), absoluta.name, Path(ruta).name] + ([rel] if rel is not None else [])
     for patron in patrones:
-        if any(fnmatch.fnmatch(x, patron) for x in candidatos):
+        resto = patron[3:] if patron.startswith("**/") else patron
+        if "/" not in resto:
+            nombres = [absoluta.name, Path(ruta).name] + (rel.split("/") if rel is not None else [])
+            if any(fnmatch.fnmatchcase(n, resto) for n in nombres):
+                return patron
+            continue
+        exp = _glob_re(str(Path(patron).expanduser()) if patron.startswith("~") else patron)
+        candidatos = ([rel] if rel is not None else []) + \
+            ([absoluta.as_posix()] if patron.startswith(("**/", "/", "~")) else [])
+        if any(exp.match(x) for x in candidatos):
             return patron
     return None
 

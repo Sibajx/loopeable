@@ -139,3 +139,24 @@ def test_bash_no_toca_el_repo_principal_desde_un_worktree(tmp_path):
     h = frenos.hook(wt, RUTAS, principal=principal)
     r = asyncio.run(h({"tool_name": "Bash", "tool_input": {"command": f"touch {principal}/x"}}, None, {}))
     assert r["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_glob_con_doble_asterisco_no_atrapa_de_mas():
+    # Una carpeta padre que se llama secrets-* ya no prohíbe todo el proyecto.
+    raiz = Path("/home/u/Proyectos/secrets-vault")
+    assert not negar("Edit", {"file_path": f"{raiz}/src/app.py"}, raiz=raiz)
+    assert not negar("Read", {"file_path": f"{raiz}/README.md"}, raiz=raiz)
+    assert not negar("Bash", {"command": "cat README.md"}, raiz=raiz)
+    # `*` no cruza `/`: credentials*.json no atrapa una carpeta credentials-api.
+    assert not negar("Read", {"file_path": "/proy/services/credentials-api/package.json"})
+    # Lo que sí es secreto sigue prohibido, también dentro de una carpeta secrets/.
+    assert negar("Read", {"file_path": "/proy/config/secrets.yaml"})
+    assert negar("Read", {"file_path": "/proy/config/secrets/db.yml"})
+    assert negar("Read", {"file_path": "/proy/a/b/credentials-prod.json"})
+    assert negar("Read", {"file_path": "/proy/.env"}) and negar("Read", {"file_path": "/proy/app/.env.local"})
+    # `**/.git/**` sigue atrapando el .git del repo principal visto desde un worktree, y solo carpetas .git.
+    wt = Path("/repo/.loopeable/worktrees/T01")
+    assert negar("Write", {"file_path": "/repo/.git/config"}, raiz=wt)
+    assert negar("Write", {"file_path": f"{wt}/.git/hooks/pre-commit"}, raiz=wt)
+    assert not negar("Write", {"file_path": "/proy/docs/.github-notas/x.md"})
+    assert negar("Write", {"file_path": "/proy/.github/workflows/ci.yml"})
