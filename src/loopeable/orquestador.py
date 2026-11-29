@@ -726,8 +726,10 @@ class Orquestador:
             return resultado
         except asyncio.CancelledError:
             # Ctrl-C: es un corte, no un fracaso. Sin lección (sería una sesión pagada y una lección falsa);
-            # la tarea queda EN_CURSO y preparar() la devuelve a PENDIENTE al reanudar.
+            # la tarea queda EN_CURSO y preparar() la devuelve a PENDIENTE al reanudar. El evento `corte` cierra
+            # el tramo de la duración: el tiempo con loopeable parado no cuenta.
             resultado = "PENDIENTE"
+            self.est.evento(tid, "corte", "Ctrl-C o SIGTERM")
             self._guardar_wip(tid, wt, "Ctrl-C")
             raise
         finally:

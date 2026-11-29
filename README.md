@@ -110,7 +110,8 @@ tarea, con su repro como prueba; pega la ruta o las filas al final del archivo).
 **Métricas por tarea** (en `.loopeable/estado.db`, tabla `sesiones` + eventos): costo total y por rol, vueltas
 (sesiones del implementador; no se reinician con frenos ni `reintentar`, a diferencia de los intentos), rechazos por
 motivo (pruebas, revisor, seguridad, sin cambios, sesión falló) con el texto de cada uno, modelos que usó cada rol
-(los que reporta el CLI, con subagentes) y duración (tiempo EN_CURSO y tiempo en sesiones de IA). Salen en
+(los que reporta el CLI, con subagentes) y duración (tiempo EN_CURSO, sin lo que loopeable estuvo parado tras
+un Ctrl-C o SIGTERM, y tiempo en sesiones de IA). Salen en
 `loopeable ver T03`, en `loopeable estado --json` (campo `metricas` de cada tarea) y en el tablero web.
 
 **Cada X tiempo** (`loopeable correr --cada 2h`; `30m`, `1h30m`, `1d`; de 5 min a 7 días): cada vuelta es una

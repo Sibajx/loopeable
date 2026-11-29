@@ -871,6 +871,42 @@ def test_ctrl_c_no_pide_leccion_ni_la_commitea(tmp_path, monkeypatch):
     assert set(estados(orq.est).values()) == {"EN_CURSO"}                          # preparar() las recupera
 
 
+def test_ctrl_c_cierra_el_tramo_de_duracion(tmp_path, monkeypatch):
+    # Revisión E02: tras un corte la tarea sigue EN_CURSO; sin el evento `corte`, la duración seguía creciendo con
+    # loopeable parado (y al reanudar contaba toda la noche).
+    import time
+
+    from loopeable import ia
+    from loopeable.estado import calcular_metricas
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    original, trabajando = ia.correr, asyncio.Event()
+
+    async def lenta(s):
+        if s.rol == "implementador":
+            trabajando.set()
+            await asyncio.sleep(60)
+        return await original(s)
+
+    monkeypatch.setattr(ia, "correr", lenta)
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+
+    async def principal():
+        tarea = asyncio.create_task(orq.correr())
+        await asyncio.wait_for(trabajando.wait(), 10)
+        tarea.cancel()
+        await asyncio.gather(tarea, return_exceptions=True)
+
+    asyncio.run(principal())
+    (tid,) = [t["id"] for t in orq.est.todas()]
+    assert orq.est.contar_eventos(tid, "corte") == 1
+    antes = orq.est.metricas()[tid]["duracion_s"]
+    t = orq.est.tarea(tid)
+    evs = [e for e in orq.est.eventos(tid, 500) if e["tipo"] in ("estado", "corte")]
+    assert t["estado"] == "EN_CURSO"
+    despues = calcular_metricas(t, [], evs, ahora=time.time() + 10 * 3600)        # se reanuda a la mañana
+    assert despues["duracion_s"] == antes < 60
+
+
 def test_candado_impide_dos_corridas_a_la_vez(tmp_path):
     r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
     est = Estado(r / ".loopeable")

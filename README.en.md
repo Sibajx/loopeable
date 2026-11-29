@@ -46,7 +46,8 @@ ORCHESTRATOR (code, not the model: limits, brakes, git, state)
   (`loopeable ver T03`, web board).
 - **Per-task metrics.** Cost (total and per role), rounds (implementer sessions; unlike attempts, they don't reset
   on brakes or `reintentar`), rejections by reason with each reason's text, models each role actually used, and
-  duration (time IN PROGRESS and time in AI sessions). Stored in `estado.db`; shown in `loopeable ver T03`,
+  duration (time IN PROGRESS, minus the time loopeable sat stopped after Ctrl-C or SIGTERM, and time in AI
+  sessions). Stored in `estado.db`; shown in `loopeable ver T03`,
   `loopeable estado --json` (`metricas` field of each task) and the web board.
 
 ## Install & use

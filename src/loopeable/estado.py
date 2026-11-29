@@ -57,7 +57,8 @@ def texto_metricas(m: dict) -> list[str]:
 def calcular_metricas(tarea: dict, sesiones: list[dict], eventos: list[dict], ahora: float) -> dict:
     """Métricas de una tarea a partir de sus sesiones y eventos (en cualquier orden). Vueltas = sesiones del
     implementador, sin reiniciarse con frenos ni `reintentar` (a diferencia de `intentos`). Duración = tiempo en
-    EN_CURSO sumando cada tramo, sin contar lo que pasó en la cola o esperando una decisión."""
+    EN_CURSO sumando cada tramo, sin contar lo que pasó en la cola o esperando una decisión. Un `corte` (Ctrl-C o
+    SIGTERM) cierra el tramo: la tarea sigue EN_CURSO, pero con loopeable parado no corre nada."""
     modelos, costo_rol = {}, {}
     for s in sesiones:
         vistos = modelos.setdefault(s["rol"], [])
@@ -76,6 +77,9 @@ def calcular_metricas(tarea: dict, sesiones: list[dict], eventos: list[dict], ah
             if desde is not None:
                 duracion += e["ts"] - desde
             desde = e["ts"] if e["texto"] == "EN_CURSO" else None
+        elif e["tipo"] == "corte" and desde is not None:
+            duracion += e["ts"] - desde
+            desde = None
     if desde is not None and tarea["estado"] == "EN_CURSO":
         duracion += ahora - desde
     return {"costo_usd": round(tarea["costo"], 4), "intentos": tarea["intentos"],
@@ -205,7 +209,7 @@ class Estado:
         ses, evs = {}, {}
         for r in self.db.execute("SELECT * FROM sesiones"):
             ses.setdefault(r["tarea"], []).append(dict(r))
-        for r in self.db.execute("SELECT * FROM eventos WHERE tipo IN ('rechazo','estado')"):
+        for r in self.db.execute("SELECT * FROM eventos WHERE tipo IN ('rechazo','estado','corte')"):
             evs.setdefault(r["tarea"], []).append(dict(r))
         ahora = time.time()
         return {t["id"]: calcular_metricas(t, ses.get(t["id"], []), evs.get(t["id"], []), ahora) for t in ts}
