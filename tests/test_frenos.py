@@ -650,3 +650,25 @@ def test_variable_secreta_entre_comillas_simples_que_otro_expande(tmp_path):
     assert frenos._variable_secreta("echo 'echo $GH_TOKEN' | bash")
     for cmd in ["awk '{print $KEY}'", "echo '$API_KEY' > notas.txt", "echo '$x' | envsubst"]:
         assert not n(cmd), cmd
+
+
+def test_plantilla_de_env_solo_se_lee_y_no_dentro_de_carpetas_prohibidas(tmp_path):
+    # Revisión de Q04: la excepción de plantillas se saltaba cualquier patrón con comodín (también los de carpeta) y
+    # valía para escribir desde Bash.
+    for d in ["", "secrets/", ".aws/", ".ssh/", "docs/"]:
+        (tmp_path / d).mkdir(exist_ok=True)
+        (tmp_path / f"{d}.env.example").write_text("FOO=")
+    (tmp_path / "package.json").write_text("{}")
+    n = lambda cmd: negar("Bash", {"command": cmd}, raiz=tmp_path)    # noqa: E731
+    for d in ["secrets/", ".aws/", ".ssh/"]:
+        assert negar("Read", {"file_path": str(tmp_path / f"{d}.env.example")}, raiz=tmp_path), d
+        assert n(f"cat {d}.env.example"), d
+    assert negar("Read", {"file_path": str(tmp_path / "docs/.env.example")}, raiz=tmp_path,
+                 rutas={**RUTAS, "prohibidas": RUTAS["prohibidas"] + ["docs/*"]})
+    for cmd in ["echo X > .env.example", "sed -i s/a/b/ .env.example", "cp package.json .env.example",
+                "cat package.json > .env.example", "cat package.json | tee .env.example", "echo X >> docs/.env.example"]:
+        assert n(cmd), cmd
+    assert not negar("Read", {"file_path": str(tmp_path / "docs/.env.example")}, raiz=tmp_path)
+    for cmd in ["cat .env.example", "head -n 3 docs/.env.example", "cat .env.example > copia.txt",
+                "grep FOO .env.example", "diff .env.example docs/.env.example"]:
+        assert not n(cmd), cmd

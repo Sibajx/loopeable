@@ -96,6 +96,12 @@ def _bajo_comun(absoluta: Path, raiz: Path) -> str:
 PLANTILLAS_ENV = {".env.example", ".env.sample", ".env.template"}
 
 
+def _patron_env(nombre: str) -> bool:
+    """Si el último segmento de un patrón es uno de .env con comodín (`.env.*`, `.env*`): el que deja pasar a las
+    plantillas. `*`, `**`, `secrets*` o `.e*` no lo son."""
+    return bool(re.search(r"[*?\[]", nombre)) and nombre.startswith(".env")
+
+
 def _coincide(ruta: str, raiz: Path, patrones: list[str], plantillas: bool = False) -> str | None:
     """El patrón que atrapa a la ruta. Uno sin `/` (`.env`, `**/secrets*`) se compara, como en .gitignore, con el
     nombre y con cada carpeta de la ruta relativa a la raíz (fuera de ella, de la parte bajo lo que comparten), nunca
@@ -106,9 +112,16 @@ def _coincide(ruta: str, raiz: Path, patrones: list[str], plantillas: bool = Fal
     rel = _rel(ruta, raiz)
     plantilla = plantillas and absoluta.name in PLANTILLAS_ENV and Path(ruta).name in PLANTILLAS_ENV
     for patron in patrones:
-        if plantilla and re.search(r"[*?\[]", patron):     # `.env.*` no la alcanza; un patrón que la nombra, sí
-            continue
         resto = patron[3:] if patron.startswith("**/") else patron
+        # `.env.*` o `config/.env*` no alcanzan a la plantilla; un patrón que la nombra sin comodín, sí, y uno de
+        # carpeta (`**/secrets*`, `**/.aws/**`, `secretos/*`) también: la excepción es para el nombre, no la carpeta.
+        if plantilla and _patron_env(resto.rsplit("/", 1)[-1]):
+            if "/" in resto:
+                continue
+            carpetas = (rel or _bajo_comun(absoluta, raiz)).split("/")[:-1]
+            if any(fnmatch.fnmatchcase(n, resto) for n in carpetas):
+                return patron
+            continue
         if "/" not in resto:
             nombres = [absoluta.name, Path(ruta).name] + (rel or _bajo_comun(absoluta, raiz)).split("/")
             if any(fnmatch.fnmatchcase(n, resto) for n in nombres):
@@ -356,12 +369,14 @@ def busqueda_recursiva_prohibida(cmd: str, raiz: Path, prohibidas: list[str]) ->
 
 
 def ruta_bloqueada(ruta: str, raiz: Path, permitidas: list[str], prohibidas: list[str],
-                   escribir: bool, solo_lectura: list[str] = (), fuera: bool | None = None) -> str | None:
-    """`fuera`: si se niega una ruta fuera del proyecto (por defecto, solo al escribir)."""
+                   escribir: bool, solo_lectura: list[str] = (), fuera: bool | None = None,
+                   plantillas: bool | None = None) -> str | None:
+    """`fuera`: si se niega una ruta fuera del proyecto (por defecto, solo al escribir). `plantillas`: si se puede
+    nombrar una plantilla de .env (por defecto, solo al leer)."""
     rel = _rel(ruta, raiz)
     if rel is None and (escribir or fuera):
         return f"{ruta} está fuera del proyecto"
-    patron = _coincide(ruta, raiz, prohibidas, plantillas=not escribir)
+    patron = _coincide(ruta, raiz, prohibidas, plantillas=not escribir if plantillas is None else plantillas)
     if patron:
         return f"{rel or ruta} es una ruta prohibida ({patron})"
     if escribir:
@@ -838,6 +853,10 @@ def _variable_secreta(cmd: str) -> bool:
 
 
 _JQS = {"jq", "yq", "gojq", "jaq", "xq"}
+# Comandos que solo leen los archivos que nombran (sin opciones que escriban, como `sort -o` o `sed -i`).
+_LECTORES = {"cat", "head", "tail", "less", "more", "bat", "batcat", "grep", "egrep", "fgrep", "rg", "ag", "ack",
+             "diff", "cmp", "wc", "file", "stat", "ls", "jq", "yq", "gojq", "nl", "md5sum", "sha1sum", "sha256sum",
+             "strings", "echo", "printf", "test", "["}
 _JQ_VALOR = {"--arg": 2, "--argjson": 2, "--slurpfile": 2, "--rawfile": 2, "--indent": 1, "-L": 1, "--tab": 0}
 
 
@@ -882,6 +901,9 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
     except ValueError:
         palabras = cmd.split()
     previa, expandibles, filtros = "", _sin_comillas(cmd), _filtros_jq(cmd)
+    # Desde Bash una plantilla de .env solo se puede leer: con lectores (cat, head, grep…) y sin redirigir a ella.
+    # `echo X > .env.example`, `sed -i … .env.example` o `cp x .env.example` la escriben.
+    solo_lee = all(Path(w).name in _LECTORES for w, _ in _comandos(_sin_heredocs(cmd)))
     for w in palabras:                       # tocar archivos prohibidos desde Bash (cat .env, > .env, cp key …)
         # Cada trozo entre = y < > & (--env-file=.env, 2>secrets). Uno sin / ni . (id_ed25519, secrets) solo cuenta
         # si existe en el proyecto o es el destino de una redirección: así un patrón (`grep -rn token src`) no cuenta.
@@ -908,7 +930,7 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
             ruta = _variables(t, raiz)
             if not (con_ruta or _existe(ruta, raiz)):
                 continue
-            if ruta_bloqueada(ruta, raiz, [], prohibidas, escribir=False):
+            if ruta_bloqueada(ruta, raiz, [], prohibidas, escribir=False, plantillas=solo_lee and not destino):
                 return f"el comando toca una ruta prohibida ({w})"
             if patron := _coincide(ruta, raiz, solo_lectura):
                 return f"el comando toca una ruta de solo lectura ({w}, {patron}): cámbiala con Edit si se puede"
