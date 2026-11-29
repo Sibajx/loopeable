@@ -167,7 +167,9 @@ agentes. Quien pueda editar la base decide qué entra: usa una base dedicada.
 **Desde el celular** (`[control]`, apagado por defecto): aprueba el plan y contesta decisiones con un comentario en el
 PR de la rama de integración (`pr = true`, leído con `gh pr view --json comments`; solo de los logins de
 `pr_autores`) o un mensaje al bot de Telegram de `[avisos]` (`telegram = true`, `getUpdates`; solo del chat de
-`telegram_chat`: usa un chat privado con el bot y que nada más lea sus updates). **Un bot por proyecto** con
+`telegram_chat`, y de una persona: sin más, solo tu chat privado con el bot, `from.id == chat.id`; para usar un
+grupo, pon en `telegram_usuarios` los ids de Telegram de quienes pueden ordenar, y nadie más del grupo cuenta; que
+nada más lea los updates del bot). **Un bot por proyecto** con
 `telegram = true`: `getUpdates` confirma cada mensaje para todos los que leen ese bot, así que dos proyectos con el
 mismo se comerían las órdenes, y `aprobar T01` pensado para uno podría aprobar la T01 del otro (si leen a la vez,
 Telegram responde HTTP 409 y loopeable lo dice). Los avisos sí pueden compartir bot. Órdenes, solas en el mensaje:
@@ -195,7 +197,7 @@ arrancar, porque cada tarea corre en un worktree del repo entero y el agente y l
 | `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`; la única llave es `{fecha}` y el resultado tiene que ser un nombre de rama válido para git: sin espacios, `..`, `~`, `:`…), `pr` (push de la rama + PR en borrador con `gh`; en Docker pon `GH_TOKEN` en el archivo de secretos; un origin SSH de GitHub se sube por HTTPS), `subir_tags` (con `pr`, sube también los tags de puntos de control `loopeable/<rama>/<Txx>`) | `loopeable/{fecha}` · no · no |
 | `[cuenta]` | `modo`: `plan` (tu suscripción; los "$" son equivalente de API) o `api` (la key de `api_env`, p. ej. los créditos de API de Max/Ultra/Team); `plan`: free/pro/max/ultra/team/enterprise, para sugerir límites y avisar (Free no incluye Claude Code: solo `api`) | `plan` |
 | `[notion]` | `token_env` (NOMBRE de la variable con el token de la integración; el token nunca va en el toml) y `base` (id o URL de la base de datos); solo se usan con `"notion"` en `fuentes` | vacíos |
-| `[control]` | `pr` y `pr_autores` (logins de GitHub; obligatorio con `pr = true`), `telegram` (necesita `telegram_token_env` y `telegram_chat` de `[avisos]`), `espera_horas` (cuánto espera `correr` tu orden si solo quedan PROPUESTA o DECISIÓN; 0 = corta como antes) | apagado · 2 |
+| `[control]` | `pr` y `pr_autores` (logins de GitHub; obligatorio con `pr = true`), `telegram` (necesita `telegram_token_env` y `telegram_chat` de `[avisos]`), `telegram_usuarios` (ids numéricos de Telegram que pueden ordenar; vacío = solo tu chat privado con el bot), `espera_horas` (cuánto espera `correr` tu orden si solo quedan PROPUESTA o DECISIÓN; 0 = corta como antes) | apagado · 2 |
 | `[avisos]` | `ntfy_env` (recomendado: NOMBRE de la variable con la URL de ntfy, que es un secreto; en Docker va en el archivo de `LOOPEABLE_AVISOS_ENV` y `entrada.sh` la saca del entorno de los agentes), `ntfy` (URL escrita en el toml, no recomendado), `telegram_token_env`, `telegram_chat`. Si falta la variable o el chat al arrancar, o un envío falla (HTTP 401, sin conexión), lo dice en la terminal y queda un evento `aviso-fallo` en el tablero, sin la URL ni el token | apagados |
 
 `loopeable` comprueba los tipos al cargar y sale con un mensaje si no cuadran: `fuentes` y `criterios` son listas

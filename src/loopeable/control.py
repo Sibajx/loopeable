@@ -163,12 +163,24 @@ def _api_telegram(token: str, metodo: str, datos: dict, timeout: float) -> dict:
         return json.loads(resp.read(1_000_000) or b"{}")
 
 
+def _persona_autorizada(m: dict, usuarios: set[str]) -> bool:
+    """Quién escribió, no solo dónde. Con [control] telegram_usuarios, su from.id tiene que estar en la lista (así
+    sirve un grupo). Sin ella, solo vale el chat privado con el bot: chat.type == "private" y from.id == chat.id; en
+    un grupo, cualquiera que entre aprobaría, pararía o contestaría."""
+    de, chat = str((m.get("from") or {}).get("id") or ""), m.get("chat") or {}
+    if usuarios:
+        return de in usuarios
+    return chat.get("type") == "private" and bool(de) and de == str(chat.get("id"))
+
+
 def mensajes_telegram(cfg: dict, offset: int, desde: float,
                       espera: int = 0) -> tuple[list[tuple[str, float]], int]:
-    """([(texto, fecha)], offset siguiente) de los mensajes nuevos del chat autorizado escritos después de `desde`. Los
-    demás (otro chat, un bot, editados, sin texto) se descartan igual: el offset avanza para no volver a leerlos.
+    """([(texto, fecha)], offset siguiente) de los mensajes nuevos del chat autorizado escritos después de `desde` por
+    una persona autorizada (_persona_autorizada). Los demás (otro chat, otra persona, un bot, editados, sin texto) se
+    descartan igual: el offset avanza para no volver a leerlos.
     Lanza la excepción de urllib si falla (el motivo se muestra con avisos._motivo, sin el token)."""
     a = cfg["avisos"]
+    usuarios = {str(x) for x in ((cfg.get("control") or {}).get("telegram_usuarios") or [])}
     token = avisos.secreto(a.get("telegram_token_env") or "")
     datos = {"offset": offset, "timeout": espera, "limit": MAX_UPDATES, "allowed_updates": ["message"]}
     r = _api_telegram(token, "getUpdates", datos, espera + 15)
@@ -178,6 +190,7 @@ def mensajes_telegram(cfg: dict, offset: int, desde: float,
             offset = max(offset, u["update_id"] + 1)
         m = u.get("message") or {}
         if (str((m.get("chat") or {}).get("id")) == str(a["telegram_chat"]).strip()
+                and _persona_autorizada(m, usuarios)
                 and not (m.get("from") or {}).get("is_bot") and isinstance(m.get("text"), str)
                 and (m.get("date") or 0) >= desde):
             textos.append((m["text"], float(m["date"])))

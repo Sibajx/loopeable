@@ -78,7 +78,7 @@ print(json.dumps({{"comments": c}}))
         d = int(time.time()) + 1
 
         def msg(uid, chat, texto, bot=False):
-            return {"update_id": uid, "message": {"date": d, "chat": {"id": chat}, "text": texto,
+            return {"update_id": uid, "message": {"date": d, "chat": {"id": chat, "type": "private"}, "text": texto,
                                                   "from": {"id": chat, "is_bot": bot}}}
         return Resp(json.dumps({"ok": True, "result": [
             msg(10, 999, "ok"), msg(11, 555, "ok", bot=True), msg(12, 555, "hola; rm -rf ."),
@@ -156,7 +156,7 @@ def test_mensaje_de_telegram_anterior_a_encender_control_no_cuenta_pero_avanza_o
 
     def urlopen(req, timeout=None):
         def msg(uid, fecha, texto):
-            return {"update_id": uid, "message": {"date": fecha, "chat": {"id": 555}, "text": texto,
+            return {"update_id": uid, "message": {"date": fecha, "chat": {"id": 555, "type": "private"}, "text": texto,
                                                   "from": {"id": 555, "is_bot": False}}}
         return _Resp(json.dumps({"ok": True, "result": [msg(7, desde - 60, "ok"),
                                                         msg(8, desde + 1, "estado")]}).encode())
@@ -220,7 +220,7 @@ if fila and fila[0] == "DECISIÓN":
             time.sleep(0.01)
             return _Resp(b'{"ok": true, "result": []}')
         return _Resp(json.dumps({"ok": True, "result": [{"update_id": 20, "message": {
-            "date": int(time.time()) + 1, "chat": {"id": 555}, "text": orden,
+            "date": int(time.time()) + 1, "chat": {"id": 555, "type": "private"}, "text": orden,
             "from": {"id": 555, "is_bot": False}}}]}).encode())
 
     monkeypatch.setattr(control.urllib.request, "urlopen", urlopen)
@@ -245,3 +245,43 @@ def test_409_de_telegram_dice_que_hace_falta_un_bot_por_proyecto():
     assert m.startswith("HTTP 409") and "un bot por proyecto" in m and "SECRETO" not in m
     assert control.motivo_telegram(urllib.error.HTTPError("u", 401, "x", {}, None)) == "HTTP 401"
     assert control.motivo_telegram(TimeoutError()) == "TimeoutError"
+
+
+def _updates_telegram(monkeypatch, mensajes):
+    """urlopen falso: getUpdates devuelve `mensajes` (chat, from.id, texto) con la fecha de ahora."""
+    monkeypatch.setenv("TG_PRUEBA", "secreto-tg")
+    monkeypatch.setattr(avisos, "_SECRETOS", {})
+
+    def urlopen(req, timeout=None):
+        return _Resp(json.dumps({"ok": True, "result": [
+            {"update_id": i, "message": {"date": 1_800_000_000, "chat": chat, "text": texto,
+                                         "from": {"id": de, "is_bot": False}}}
+            for i, (chat, de, texto) in enumerate(mensajes)]}).encode())
+
+    monkeypatch.setattr(control.urllib.request, "urlopen", urlopen)
+
+
+def test_en_un_grupo_de_telegram_solo_ordena_quien_esta_autorizado(monkeypatch):
+    # Seguridad: validar el chat no basta. En un grupo con id -100 (telegram_chat), cualquiera que entre aprobaría,
+    # pararía o contestaría. Sin telegram_usuarios solo vale el chat privado (from.id == chat.id).
+    grupo = {"id": -100, "type": "supergroup"}
+    _updates_telegram(monkeypatch, [(grupo, 777, "parar"), (grupo, 42, "ok")])
+    cfg = {"avisos": {"telegram_token_env": "TG_PRUEBA", "telegram_chat": "-100"}, "control": {}}
+    assert control.mensajes_telegram(cfg, 0, 0)[0] == []
+    cfg["control"]["telegram_usuarios"] = [42]           # con la lista, el grupo sirve, pero solo para el 42
+    assert [t for t, _ in control.mensajes_telegram(cfg, 0, 0)[0]] == ["ok"]
+
+    # Chat privado: vale si quien escribe es el dueño del chat (from.id == chat.id) y el chat es privado.
+    privado = {"id": 42, "type": "private"}
+    _updates_telegram(monkeypatch, [(privado, 42, "estado"), (privado, 777, "parar"),
+                                    ({"id": 42, "type": "group"}, 42, "ok")])
+    cfg = {"avisos": {"telegram_token_env": "TG_PRUEBA", "telegram_chat": "42"}, "control": {}}
+    assert [t for t, _ in control.mensajes_telegram(cfg, 0, 0)[0]] == ["estado"]
+
+
+def test_telegram_usuarios_debe_ser_una_lista_de_ids(tmp_path):
+    r = repo(tmp_path, [{"titulo": "x"}], toml=["[control]", 'telegram_usuarios = ["yo"]'])
+    with pytest.raises(ValueError, match="telegram_usuarios"):
+        config.cargar(r)
+    (r / "loopeable.toml").write_text((r / "loopeable.toml").read_text().replace('["yo"]', "[123]"))
+    assert config.cargar(r)["control"]["telegram_usuarios"] == [123]

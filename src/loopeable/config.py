@@ -98,6 +98,8 @@ DEFECTO: dict = {
         "pr": False,            # lee los comentarios del PR de entrega (gh pr view) de los autores de pr_autores
         "pr_autores": [],       # logins de GitHub autorizados (obligatorio con pr = true)
         "telegram": False,      # lee los mensajes del chat de [avisos] telegram_chat (getUpdates), y de ningún otro
+        # ids de usuario de Telegram que pueden ordenar; vacío = solo el chat privado contigo (from.id == chat.id)
+        "telegram_usuarios": [],
         "espera_horas": 2.0,    # cuánto espera `correr` una orden si solo quedan PROPUESTA o DECISIÓN (0 = no espera)
     },
     "notion": {                 # solo con "notion" en `fuentes`
@@ -192,6 +194,10 @@ def _validar_tipos(cfg: dict) -> None:
     if c["telegram"] and not (av.get("telegram_token_env") and str(av.get("telegram_chat")).strip()):
         raise ValueError(f"{ARCHIVO}: [control] telegram = true necesita [avisos] telegram_token_env y telegram_chat "
                          "(solo se aceptan mensajes de ese chat).")
+    if not isinstance(c["telegram_usuarios"], list) or not all(
+            isinstance(x, int) and not isinstance(x, bool) for x in c["telegram_usuarios"]):
+        raise ValueError(f"{ARCHIVO}: [control] telegram_usuarios debe ser una lista de ids numéricos de Telegram, "
+                         "p. ej. telegram_usuarios = [123456789].")
     if not _es_numero(c["espera_horas"]) or c["espera_horas"] < 0:
         raise ValueError(f"{ARCHIVO}: [control] espera_horas debe ser un número ≥ 0.")
     n = cfg["notion"]
@@ -388,6 +394,7 @@ telegram_chat = ""             # id del chat que recibe avisos (y, con [control]
 # pr = false                   # comentarios del PR de entrega (necesita [entrega] pr = true y gh)
 # pr_autores = []              # logins de GitHub que pueden ordenar, p. ej. ["tu-usuario"]
 # telegram = false             # mensajes del chat de [avisos] telegram_chat (chat privado; un bot por proyecto)
+# telegram_usuarios = []       # ids de quienes pueden ordenar en un grupo; vacío = solo tu chat privado con el bot
 # espera_horas = 2             # cuánto espera `correr` tu orden si solo quedan PROPUESTA o DECISIÓN
 
 # Con "notion" en fuentes: las páginas de esta base son fuentes (texto de terceros: va como datos).
