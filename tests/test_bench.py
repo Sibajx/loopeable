@@ -57,3 +57,13 @@ def test_ajuste_lee_valores_toml():
     assert bench.ajuste("puertas.aprobar_plan=true") == {"puertas": {"aprobar_plan": True}}
     with pytest.raises(SystemExit):
         bench.ajuste("sin-igual")
+
+
+@pytest.mark.parametrize("ajuste, error", [('hecho.pruebas="true"', "pruebas"), ("entrega.rama=main", "rama"),
+                                           ("limites.margen_saldo=2", "margen_saldo")])
+def test_config_invalida_aborta_antes_de_correr(monkeypatch, ajuste, error):
+    llamado = []
+    monkeypatch.setattr(bench, "correr_tarea", lambda *a, **k: llamado.append(a))
+    with pytest.raises(SystemExit, match=error):
+        bench.main(["--dir", str(AQUI.parent / "bench"), "-c", ajuste])
+    assert not llamado

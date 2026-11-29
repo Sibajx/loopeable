@@ -328,7 +328,8 @@ Sin `--real` solo corre con la IA falsa; con `--real` avisa el tope total antes 
 `limites.usd = 3` salvo que su `[loopeable]` diga otra cosa). `-c limites.intentos=2` ajusta todas las variantes;
 `v.toml` tiene una tabla por variante, p. ej. `[haiku]` con `modelos.implementador = "claude-haiku-5-5"`. El informe
 muestra por variante cuántas quedaron HECHA, cuántas pasan la aceptación, los falsos HECHA, USD y segundos.
-`--conservar` deja los repos temporales para inspeccionarlos.
+`--conservar` deja los repos temporales para inspeccionarlos. La config de cada tarea × variante pasa por las mismas
+validaciones que `loopeable.toml` antes de correr nada (y antes del tope de `--real`): un `-c` inválido aborta.
 
 ## Motor interno: hook Stop (experimental)
 

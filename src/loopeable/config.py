@@ -211,6 +211,12 @@ def cargar(raiz: Path) -> dict:
         cfg = _mezclar(DEFECTO, tomllib.loads(ruta.read_text()))
     except (tomllib.TOMLDecodeError, TypeError, KeyError) as e:   # sintaxis, o una tabla donde va un valor
         raise ValueError(f"{ARCHIVO}: {e}") from None
+    validar(cfg)
+    return cfg
+
+
+def validar(cfg: dict) -> None:
+    """Todas las comprobaciones de `cargar` sobre una config ya mezclada (la usa también el banco)."""
     if not isinstance(cfg["objetivo"], str):
         raise ValueError(f"{ARCHIVO}: `objetivo` debe ser texto.")
     _validar_tipos(cfg)
@@ -243,7 +249,6 @@ def cargar(raiz: Path) -> dict:
     if base in ("", "main", "master"):
         raise ValueError(f"{ARCHIVO}: [entrega] rama no puede ser la rama principal (main/master) ni quedar vacía "
                          f"(rama = \"{rama}\"); usa algo como rama = \"loopeable/{{fecha}}\".")
-    return cfg
 
 
 PLANES = ("free", "pro", "max", "ultra", "team", "enterprise")

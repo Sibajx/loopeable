@@ -125,6 +125,16 @@ def aceptar(t: dict, repo: Path, rama: str, destino: Path, python: str) -> tuple
     return p.returncode == 0, (p.stdout + p.stderr)[-2000:]
 
 
+def config_de(t: dict, extra: dict, python: str) -> dict:
+    """La config con que corre la tarea (DEFECTO + objetivo + BASE + [loopeable] + -c/variante), con las mismas
+    validaciones que `config.cargar`: un -c raro debe fallar antes de correr nada, no a media tarea."""
+    cfg = config._mezclar(config.DEFECTO, {"objetivo": t.get("objetivo") or t["titulo"]})
+    cfg = config._mezclar(cfg, _sustituir(config._mezclar(config._mezclar(BASE, t.get("loopeable", {})), extra),
+                                          python))
+    config.validar(cfg)
+    return cfg
+
+
 def correr_tarea(t: dict, extra: dict, falsa: bool, log=lambda *_: None, conservar: bool = False) -> dict:
     from .orquestador import Orquestador
 
@@ -137,10 +147,7 @@ def correr_tarea(t: dict, extra: dict, falsa: bool, log=lambda *_: None, conserv
     inicio = time.monotonic()
     try:
         r = preparar_repo(t, destino, falsa)
-        cfg = config.cargar(r)
-        cfg = config._mezclar(cfg, _sustituir(config._mezclar(config._mezclar(BASE, t.get("loopeable", {})), extra),
-                                              python))
-        config._validar_tipos(cfg)
+        cfg = config_de(t, extra, python)
         orq = Orquestador(r, cfg, log=log)
         fin = asyncio.run(orq.correr())
         res["estados"] = {x["titulo"]: x["estado"] for x in orq.est.todas()}
@@ -208,9 +215,15 @@ def main(argv: list[str] | None = None) -> int:
     if a.variantes:
         datos = tomllib.loads(Path(a.variantes).read_text())
         variantes = {k: v for k, v in datos.items() if isinstance(v, dict)} or variantes
+    python = shlex.quote(sys.executable)
+    tope = 0.0
+    for nombre, v in variantes.items():            # todo se valida antes de correr (y de gastar) nada
+        for t in tareas:
+            try:
+                tope += config_de(t, config._mezclar(extra, v), python)["limites"]["usd"]
+            except (ValueError, TypeError, KeyError) as e:
+                raise SystemExit(f"Config inválida en {nombre} · {t['nombre']}: {e}") from None
     if a.real:
-        tope = sum(config._mezclar(config._mezclar(BASE, t.get("loopeable", {})), config._mezclar(extra, v))
-                   ["limites"]["usd"] for t in tareas for v in variantes.values())
         print(f"⚠️  Con Claude real: {len(tareas)} tareas × {len(variantes)} variantes, tope total {tope:.2f} USD.")
 
     resultados = []
