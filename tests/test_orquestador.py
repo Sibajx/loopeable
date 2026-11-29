@@ -768,3 +768,31 @@ def test_main_movido_corta_la_corrida_y_no_paga_las_demas(tmp_path, monkeypatch)
     res, est = correr(r)                                                 # reanudar: foto nueva de main
     assert set(estados(est).values()) == {"HECHA"}
     assert ("implementador", "escribe a.txt uno") not in falsa().LLAMADAS[antes:]       # T01 solo se integró
+
+
+def test_avisos_que_fallan_dejan_rastro_sin_secretos(tmp_path, monkeypatch):
+    import urllib.error
+    from loopeable import avisos
+    monkeypatch.setattr(avisos, "_SECRETOS", {})
+    monkeypatch.setenv("TG_PRUEBA", "123:token-secreto")
+    monkeypatch.setenv("NTFY_PRUEBA", "https://ntfy.example/tema-secreto")
+    monkeypatch.delenv("TG_FALTA", raising=False)
+
+    def urlopen(req, timeout=0):
+        if "telegram" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)
+        raise urllib.error.URLError(ConnectionRefusedError("tema-secreto"))
+    monkeypatch.setattr(avisos.urllib.request, "urlopen", urlopen)
+    cfg = {"avisos": {"ntfy_env": "NTFY_PRUEBA", "telegram_token_env": "TG_PRUEBA", "telegram_chat": "9"}}
+    assert avisos.avisar(cfg, "t", "x", urgente=True) == ["ntfy: sin conexión (ConnectionRefusedError)",
+                                                          "Telegram: HTTP 401"]
+    assert avisos.revisar(cfg) == []
+    # Al arrancar: token sin definir → aviso en la terminal y evento; al avisar, el fallo también queda.
+    r = repo(tmp_path, [], toml=["[avisos]", 'telegram_token_env = "TG_FALTA"', 'telegram_chat = "9"'])
+    lineas = []
+    orq = Orquestador(r, config.cargar(r), log=lineas.append)
+    orq.avisar("loopeable: T01 DECISIÓN", "¿A o B?", urgente=True)
+    ev = [e["texto"] for e in orq.est.eventos("avisos") if e["tipo"] == "aviso-fallo"]
+    assert len(ev) == 2 and any("TG_FALTA" in t for t in ev) and any("Telegram: falta el token" in t for t in ev)
+    assert any("no salió por Telegram" in l for l in lineas) and any("TG_FALTA" in l for l in lineas)
+    assert not any("token-secreto" in t or "tema-secreto" in t for t in ev + lineas)

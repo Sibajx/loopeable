@@ -50,11 +50,20 @@ class Orquestador:
         avisos.guardar_secretos(cfg)                # el token de Telegram sale del entorno antes de lanzar agentes
         for aviso in avisos_plan(cfg):
             self.log(f"⚠️  {aviso}")
+        for aviso in avisos.revisar(cfg):
+            self.log(f"⚠️  {aviso}")
+            self.est.evento("avisos", "aviso-fallo", aviso)
         if cfg["cuenta"]["modo"] == "plan" and os.environ.get("ANTHROPIC_API_KEY"):
             self.log("⚠️  [cuenta] modo = \"plan\", pero ANTHROPIC_API_KEY está definida en tu terminal: el SDK la "
                      "usará y se cobrará a la API. Quítala (unset ANTHROPIC_API_KEY) si quieres usar tu plan.")
 
     # ───────────────────── utilidades ─────────────────────
+
+    def avisar(self, titulo: str, texto: str, urgente: bool = False):
+        """Aviso al celular; si un canal falla queda en la terminal y en los eventos (tipo aviso-fallo)."""
+        for fallo in avisos.avisar(self.cfg, titulo, texto, urgente=urgente):
+            self.log(f"⚠️  El aviso «{titulo}» no salió por {fallo}")
+            self.est.evento("avisos", "aviso-fallo", f"{fallo} · {titulo}")
 
     def restante(self) -> float:
         return self.L["usd"] - self.est.gasto_total()
@@ -567,7 +576,7 @@ class Orquestador:
                               (f"\n     prueba propia (se ejecutará): {t['prueba']}" if t["prueba"] else "")
                               for t in propuestas)
             self.log(f"\n📝 Plan listo, esperando tu OK:\n{texto}\n\nApruébalo con: loopeable aprobar todas")
-            avisos.avisar(self.cfg, "loopeable: plan listo para aprobar", texto)
+            self.avisar("loopeable: plan listo para aprobar", texto)
             return self.resumen("esperando aprobación del plan")
 
         activas: dict[str, asyncio.Task] = {}
@@ -598,7 +607,7 @@ class Orquestador:
                 if estado in ("DECISIÓN", "ESTANCADA", "NO_PUDE", "FALLÓ"):
                     t = self.est.tarea(tid)
                     self.log(f"{'❓' if estado == 'DECISIÓN' else '❌'} {tid} {estado}: {t['nota'][:200]}")
-                    avisos.avisar(self.cfg, f"loopeable: {tid} {estado}", f"{t['titulo']}\n{t['nota'][:500]}",
+                    self.avisar(f"loopeable: {tid} {estado}", f"{t['titulo']}\n{t['nota'][:500]}",
                                   urgente=estado == "DECISIÓN")
             self.tablero()
         self.tablero()
@@ -623,7 +632,7 @@ class Orquestador:
         if motivo != "esperando aprobación del plan":
             texto = (f"{motivo}\n" + " · ".join(f"{k}: {v}" for k, v in cuenta.items()) +
                      f"\nGasto: {res['gasto_usd']} USD · rama {self.rama}")
-            avisos.avisar(self.cfg, "loopeable terminó", texto)
+            self.avisar("loopeable terminó", texto)
             if self.cfg["entrega"]["pr"] and cuenta.get("HECHA"):
                 res["pr"] = self.entregar_pr()
         return res

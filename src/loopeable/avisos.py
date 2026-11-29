@@ -1,4 +1,5 @@
-"""Avisos al celular (ntfy y/o Telegram). Si fallan, no detienen la corrida.
+"""Avisos al celular (ntfy y/o Telegram). Si fallan, no detienen la corrida, pero `avisar` devuelve qué canal
+falló (sin URL ni token) para que el orquestador lo deje en la terminal y en los eventos.
 
 El token de Telegram y la URL de ntfy de `ntfy_env` (quien la conoce lee y escribe en el tema) no se quedan en
 el entorno: `guardar_secretos` los saca de os.environ al arrancar, así no lo
@@ -11,6 +12,7 @@ import json
 import os
 import sys
 import tomllib
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -55,8 +57,34 @@ def hosts(cfg_avisos: dict) -> list[str]:
     return [h for h in r if h]
 
 
-def avisar(cfg: dict, titulo: str, texto: str, urgente: bool = False):
-    a = cfg.get("avisos", {})
+def _motivo(e: Exception) -> str:
+    """Motivo de un fallo de envío sin la URL (ntfy) ni el token (Telegram)."""
+    if isinstance(e, urllib.error.HTTPError):
+        return f"HTTP {e.code}"
+    if isinstance(e, urllib.error.URLError):
+        return f"sin conexión ({type(e.reason).__name__})"
+    return type(e).__name__
+
+
+def revisar(cfg: dict) -> list[str]:
+    """Avisos configurados que no pueden salir (variable vacía, falta el chat o el token). Tras guardar_secretos."""
+    a, r = cfg.get("avisos", {}), []
+    nombre = a.get("ntfy_env") or ""
+    if nombre and not _url_ntfy(a):
+        r.append(f"[avisos] ntfy_env = \"{nombre}\", pero esa variable no está definida: no saldrán avisos por ntfy.")
+    tg = a.get("telegram_token_env") or ""
+    if tg and not (_SECRETOS.get(tg) or os.environ.get(tg)):
+        r.append(f"[avisos] telegram_token_env = \"{tg}\", pero esa variable no está definida: no saldrán avisos "
+                 "por Telegram.")
+    if bool(tg) != bool(a.get("telegram_chat")):
+        r.append("[avisos] Telegram necesita telegram_token_env y telegram_chat; falta "
+                 f"{'telegram_chat' if tg else 'telegram_token_env'}: no saldrán avisos por Telegram.")
+    return r
+
+
+def avisar(cfg: dict, titulo: str, texto: str, urgente: bool = False) -> list[str]:
+    """Manda el aviso por los canales configurados. Devuelve los fallos ("ntfy: HTTP 404"), vacío si salió."""
+    a, fallos = cfg.get("avisos", {}), []
     url = _url_ntfy(a)
     if url:
         try:
@@ -65,8 +93,10 @@ def avisar(cfg: dict, titulo: str, texto: str, urgente: bool = False):
                                                   "Priority": "high" if urgente else "default",
                                                   "Tags": "repeat"})
             urllib.request.urlopen(req, timeout=10)
-        except Exception:
-            pass
+        except Exception as e:
+            fallos.append(f"ntfy: {_motivo(e)}")
+    elif a.get("ntfy_env"):
+        fallos.append("ntfy: la variable de ntfy_env no está definida")
     nombre = a.get("telegram_token_env") or ""
     token = _SECRETOS.get(nombre) or os.environ.get(nombre, "")
     if token and a.get("telegram_chat"):
@@ -75,9 +105,11 @@ def avisar(cfg: dict, titulo: str, texto: str, urgente: bool = False):
             req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=datos,
                                          headers={"Content-Type": "application/json"})
             urllib.request.urlopen(req, timeout=10)
-        except Exception:
-            pass
-
+        except Exception as e:
+            fallos.append(f"Telegram: {_motivo(e)}")
+    elif nombre or a.get("telegram_chat"):
+        fallos.append("Telegram: falta el token o telegram_chat")
+    return fallos
 
 if __name__ == "__main__":       # python3 -I -m loopeable.avisos <loopeable.toml>: dominios para el firewall
     try:
