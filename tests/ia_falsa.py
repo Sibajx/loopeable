@@ -15,6 +15,7 @@
     "revisor-caro"                escribe revisor-caro.txt → LISTO; su revisión cuesta 0.60 y, si no cabe, el CLI sale
                                   con ProcessError y el motivo solo en stderr (como en la corrida real del 27-nov)
     "sin-saldo"                   la sesión siempre topa su presupuesto (error "Reached maximum budget")
+    "limite-uso"                  la cuenta agotó su límite de uso: error del API con HTTP 429 y costo 0
 - integrador: resuelve conflictos quedándose con las dos versiones, sin marcadores.
 - revisor: aprueba todo salvo "rechaza-una-vez" la primera vez.
 """
@@ -87,6 +88,9 @@ def responder(rol, prompt, cwd, esquema, sesion=None):
             return {"datos": {"estado": "LISTO"}, "costo": 0.05}
         if titulo == "sin-saldo":
             return _cortar(float("inf"), sesion) | {"costo": min(0.30, sesion.usd_max)}
+        if titulo == "limite-uso":
+            return {"error": "Claude AI usage limit reached|1764460800 (HTTP 429)", "api_status": 429,
+                    "reanuda": 1764460800, "costo": 0.0}
         if titulo == "nada":
             return {"datos": {"estado": "LISTO"}, "costo": 0.01}
         return {"datos": {"estado": "NO_PUDE", "nota": "no sé"}, "costo": 0.01}

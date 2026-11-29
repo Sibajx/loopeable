@@ -44,6 +44,7 @@ class Orquestador:
         self.perfil_ctx, self.perfil_rev = roles.perfil(cfg["perfil"], raiz)
         self.rama = self.est.meta("rama") or cfg["entrega"]["rama"].format(fecha=time.strftime("%Y-%m-%d_%H%M"))
         self.n_sesion = 0
+        self.corte: str | None = None               # límite de uso o error de la API: frena la corrida entera
         self.protegidas: dict[str, str] = {}
         self._candado = None                        # fd de .loopeable/corrida.lock mientras dure la corrida
         self.env = config_entorno(cfg)
@@ -64,6 +65,8 @@ class Orquestador:
         return min(self.L["usd_minimo_sesion"], self.L["usd"])
 
     def freno(self) -> str | None:
+        if self.corte:
+            return self.corte
         if (self.dir / "PARAR").exists():
             return "pediste parar (.loopeable/PARAR)"
         if self.est.gasto_total() >= self.L["usd"] or self.restante() < self.minimo_sesion():
@@ -120,6 +123,13 @@ class Orquestador:
             f"## Prompt\n{prompt}\n\n## Respuesta\n{r.texto}\n\n## Datos\n{r.datos}\n")
         self.est.evento(tid, rol, f"{r.costo:.3f} USD" + (f" · {etiqueta}" if etiqueta else "") +
                         (f" · error: {r.error}" if r.error else ""))
+        # La cuenta o la API cortaron la sesión (límite de uso, 429, 529…): cada sesión nueva fallaría igual en
+        # segundos. Freno para toda la corrida: la tarea vuelve a PENDIENTE sin gastar intentos y no se lanzan más.
+        if r.limite:
+            libera = f"; se libera hacia las {time.strftime('%H:%M', time.localtime(r.reanuda))}" if r.reanuda else ""
+            self.corte = (f"límite de uso o error de la API en la sesión de {rol} ({r.error.splitlines()[0][:200]})"
+                          f"{libera}; reanuda con `loopeable correr`")
+            raise Freno(self.corte)
         # El SDK cortó la sesión por max_budget_usd. Si el tope venía del saldo de la corrida (no de usd_por_sesion),
         # es el presupuesto global el que se acabó: Freno, no un intento fallido.
         if r.tope and usd_max < self.L["usd_por_sesion"]:

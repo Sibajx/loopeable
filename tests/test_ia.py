@@ -39,3 +39,24 @@ def test_plantillas_sin_variables_sueltas():
     for p in ["generico", "python", "security-suite", "firmware-esp32"]:
         ctx, rev = roles.perfil(p, Path("/tmp"))
         assert ctx.strip() and rev.strip()
+
+
+def test_error_del_api_registra_el_motivo_real_y_es_limite(monkeypatch):
+    # El CLI manda un fallo del API como is_error con subtype "success" y errors vacío: antes quedaba "success".
+    import claude_agent_sdk
+    from claude_agent_sdk import RateLimitEvent, ResultMessage
+    from claude_agent_sdk.types import RateLimitInfo
+
+    async def query(prompt, options):
+        yield RateLimitEvent(rate_limit_info=RateLimitInfo(status="rejected", resets_at=1764460800), uuid="u",
+                             session_id="s")
+        yield ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=True, num_turns=1,
+                            session_id="s", result="API Error: Claude AI usage limit reached", api_error_status=429)
+
+    monkeypatch.delenv("LOOPEABLE_IA_FALSA", raising=False)
+    monkeypatch.setattr(ia, "_falsa", None)
+    monkeypatch.setattr(claude_agent_sdk, "query", query)
+    import asyncio
+    r = asyncio.run(ia.correr(ia.Sesion(rol="implementador", prompt="x", cwd=Path("/tmp"))))
+    assert r.error == "API Error: Claude AI usage limit reached (HTTP 429)"
+    assert r.limite and not r.tope and r.reanuda == 1764460800

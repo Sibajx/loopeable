@@ -263,6 +263,32 @@ def test_tope_como_processerror_es_freno_no_rechazo_del_revisor(tmp_path):
     assert "ProcessError" not in (est.tarea("T01")["nota"] or "")
 
 
+def test_limite_de_uso_es_freno_de_la_corrida_no_intento(tmp_path):
+    # límite de uso del plan (429) a media noche: antes cada tarea gastaba sus 3 intentos en segundos, pedía una
+    # lección y quedaba FALLÓ, y la corrida seguía con la siguiente. Debe frenar todo y dejar la cola en PENDIENTE.
+    r = repo(tmp_path, [{"titulo": "limite-uso"}, {"titulo": "escribe a.txt uno"}], paralelo=1)
+    n = len(falsa().LLAMADAS) if falsa() else 0
+    res, est = correr(r)
+    assert estados(est) == {"limite-uso": "PENDIENTE", "escribe a.txt uno": "PENDIENTE"}
+    assert est.tarea("T01")["intentos"] == 0
+    assert "límite de uso" in res["motivo"] and "429" in res["motivo"]
+    llamadas = falsa().LLAMADAS[n:]
+    assert [rol for rol, _ in llamadas if rol != "planificador"] == ["implementador"]   # ni reintentos ni lección
+    ev = est.eventos("T01", 200)
+    assert any(e["tipo"] == "freno" for e in ev) and not any(e["tipo"] == "rechazo" for e in ev)
+
+
+def test_es_limite_reconoce_cuenta_y_api_pero_no_otros_errores():
+    from loopeable.ia import es_limite
+    assert es_limite("Claude AI usage limit reached|1764460800")
+    assert es_limite("API Error: 529 {\"type\":\"overloaded_error\"}")
+    assert es_limite("API Error: 500 Internal server error")
+    assert es_limite("Credit balance is too low")
+    assert es_limite("", status=429) and es_limite("", status=503)
+    assert not es_limite("error_max_turns", status=400)
+    assert not es_limite("ProcessError: Command failed with exit code 1", "costó $0.429")
+
+
 def test_es_tope_reconoce_las_dos_formas_del_sdk():
     from loopeable.ia import es_tope
     assert es_tope("ResultError: Claude Code returned an error result: Reached maximum budget ($0.25)")

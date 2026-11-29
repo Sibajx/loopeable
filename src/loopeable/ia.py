@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,6 +21,8 @@ class Resultado:
     turnos: int = 0
     negadas: list = field(default_factory=list)
     tope: bool = False                    # el SDK cortó la sesión por max_budget_usd
+    limite: bool = False                  # la cortó la cuenta o la API (límite de uso, 429, 529…), no el agente
+    reanuda: int | None = None            # cuándo se libera el límite (unix), si el CLI lo dijo
 
 
 def es_tope(*textos: str) -> bool:
@@ -28,6 +31,18 @@ def es_tope(*textos: str) -> bool:
     stderr: "Budget limit reached ($0.33 of $0.25)"."""
     t = " ".join(textos).lower()
     return "maximum budget" in t or "budget limit reached" in t or "error_max_budget" in t
+
+
+_LIMITE = ("usage limit", "rate limit", "rate_limit", "overloaded", "too many requests", "credit balance")
+
+
+def es_limite(*textos: str, status: int | None = None) -> bool:
+    """¿La sesión la cortó la cuenta o la API y no el agente? Límite de uso del plan, 429, 529 (sobrecarga), otro
+    5xx o sin créditos de API. Reintentar enseguida falla igual: es Freno, no un intento fallido."""
+    if status is not None and (status == 429 or status >= 500):
+        return True
+    t = " ".join(textos).lower()
+    return any(p in t for p in _LIMITE) or bool(re.search(r"api error:?\s*(429|5\d\d)\b", t))
 
 
 @dataclass
@@ -97,16 +112,21 @@ async def correr(s: Sesion) -> Resultado:
     if falsa:
         d = falsa.responder(s.rol, s.prompt, s.cwd, s.esquema, sesion=s) or {}
         error = d.get("error", "")
-        return Resultado(texto=d.get("texto", ""), datos=d.get("datos"), costo=d.get("costo", 0.0),
-                         error=error, tope=es_tope(error, d.get("stderr", "")))
+        tope = es_tope(error, d.get("stderr", ""))
+        return Resultado(texto=d.get("texto", ""), datos=d.get("datos"), costo=d.get("costo", 0.0), error=error,
+                         tope=tope, reanuda=d.get("reanuda"), limite=bool(error) and not tope and es_limite(
+                             error, d.get("stderr", ""), status=d.get("api_status")))
 
-    from claude_agent_sdk import ResultMessage, query
+    from claude_agent_sdk import RateLimitEvent, ResultMessage, query
 
     salida_err: list[str] = []            # stderr del CLI: ahí viene el motivo cuando sale con código 1
     opciones = opciones_sdk(s, stderr=lambda linea: salida_err.append(linea))
     r = Resultado()
+    rechazado = False                     # el CLI avisó que el límite de uso se agotó
     try:
         async for msg in query(prompt=s.prompt, options=opciones):
+            if isinstance(msg, RateLimitEvent) and msg.rate_limit_info.status == "rejected":
+                rechazado, r.reanuda = True, msg.rate_limit_info.resets_at
             if isinstance(msg, ResultMessage):
                 r.texto = msg.result or ""
                 r.datos = msg.structured_output
@@ -114,12 +134,19 @@ async def correr(s: Sesion) -> Resultado:
                 r.turnos = msg.num_turns
                 r.negadas = msg.permission_denials or []
                 if msg.is_error:
-                    r.error = "; ".join(msg.errors or []) or msg.subtype
+                    # Un fallo del API llega con subtype "success" y errors vacío: el motivo va en result.
+                    r.error = "; ".join(msg.errors or []) or (msg.result or "").strip()[:500] or msg.subtype
+                    if msg.api_error_status:
+                        r.error += f" (HTTP {msg.api_error_status})"
                     r.tope = msg.subtype == "error_max_budget_usd"
+                    r.limite = es_limite(status=msg.api_error_status)
     except Exception as e:  # el CLI se cayó, límite de uso, red…
         r.error = "; ".join(x for x in (r.error, f"{type(e).__name__}: {e}") if x)
+        r.limite = r.limite or getattr(e, "terminal_reason", None) == "api_error" or \
+            es_limite(status=getattr(e, "api_error_status", None))
     cola = "\n".join(l.rstrip() for l in salida_err[-5:])
     if r.error and cola:
         r.error += f"\n{cola}"
     r.tope = r.tope or es_tope(r.error, cola)
+    r.limite = bool(r.error) and not r.tope and (r.limite or rechazado or es_limite(r.error, cola))
     return r
