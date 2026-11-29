@@ -520,3 +520,38 @@ def test_prueba_en_worktree_solo_cambia_la_raiz_exacta(tmp_path):
     assert prueba_en_worktree(f"test -d {raiz}-2/src", raiz) == f"test -d {raiz}-2/src"
     assert prueba_en_worktree(f"cd '{raiz}' && true", raiz) == "cd '.' && true"
     assert prueba_en_worktree("test -f b.txt", raiz) == "test -f b.txt"
+
+
+def test_ctrl_c_no_pide_leccion_ni_la_commitea(tmp_path, monkeypatch):
+    # Ctrl-C a media corrida: asyncio.run cancela cada loop. Antes, el finally pedía una lección (sesión pagada)
+    # partiendo de "terminó como FALLÓ" y la commiteaba. Ahora solo se limpia el worktree.
+    from loopeable import ia
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}, {"titulo": "escribe b.txt dos"}], paralelo=2)
+    original, roles_vistos, trabajando = ia.correr, [], asyncio.Event()
+
+    async def lenta(s):
+        roles_vistos.append(s.rol)
+        if s.rol == "implementador":
+            if roles_vistos.count("implementador") == 2:
+                trabajando.set()
+            await asyncio.sleep(60)
+        return await original(s)
+
+    monkeypatch.setattr(ia, "correr", lenta)
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+
+    async def principal():
+        tarea = asyncio.create_task(orq.correr())
+        await asyncio.wait_for(trabajando.wait(), 10)
+        otras = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        for t in otras:                                   # lo mismo que hace asyncio.run tras un Ctrl-C
+            t.cancel()
+        await asyncio.gather(*otras, return_exceptions=True)
+        assert tarea.cancelled()
+
+    asyncio.run(principal())
+    assert roles_vistos == ["planificador", "implementador", "implementador"]       # ningún vigía
+    assert "lección" not in sh(r, "git", "log", "--all", "--oneline")
+    assert not (r / "LOOPEABLE-APRENDIZAJES.md").exists()
+    assert sh(r, "git", "worktree", "list").count("\n") == 1                         # worktrees quitados
+    assert set(estados(orq.est).values()) == {"EN_CURSO"}                          # preparar() las recupera

@@ -39,6 +39,7 @@ ORQUESTADOR (código, no modelo: límites, frenos, git, estado)
 - **Aprende.** `LOOPEABLE-APRENDIZAJES.md` guarda una lección por tarea difícil; el planificador y los
   implementadores la leen en la siguiente corrida.
 - **Reanudable.** Estado en SQLite (`.loopeable/estado.db`). Si se corta la luz, vuelves a correrlo y sigue.
+  Ctrl-C corta sin pedir lecciones ni gastar más: las tareas en curso vuelven a la cola al reanudar.
 
 ## Instalación
 

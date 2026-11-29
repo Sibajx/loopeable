@@ -338,6 +338,11 @@ class Orquestador:
             self.est.cambiar(tid, intentos=0)          # vuelve a la cola con todos sus intentos
             resultado = "PENDIENTE"
             return resultado
+        except asyncio.CancelledError:
+            # Ctrl-C: es un corte, no un fracaso. Sin lección (sería una sesión pagada y una lección falsa);
+            # la tarea queda EN_CURSO y preparar() la devuelve a PENDIENTE al reanudar.
+            resultado = "PENDIENTE"
+            raise
         finally:
             if resultado not in ("PENDIENTE",) and (historia or resultado != "HECHA"):
                 try:

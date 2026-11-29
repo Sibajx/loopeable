@@ -26,7 +26,8 @@ ORCHESTRATOR (code, not the model: limits, brakes, git, state)
 - **Clean history.** Each loop works in its own `git worktree`; passing tasks become one commit each on
   `loopeable/<date>`; failures are discarded. `main` is never touched.
 - **Learns.** `LOOPEABLE-APRENDIZAJES.md` keeps one lesson per hard task, read by the next run.
-- **Resumable.** SQLite state in `.loopeable/estado.db`.
+- **Resumable.** SQLite state in `.loopeable/estado.db`. Ctrl-C stops without asking for lessons or spending
+  more; tasks in progress go back to the queue on resume.
 - **Budget-aware.** `[limites] usd_minimo_sesion` (0.25): no session starts with less left than that, and only
   `margen_saldo` (0.75) of what's left is split across the running loops, since the SDK's per-session cap isn't
   hard (background subagents keep spending). Diffs up to `diff_chico_lineas` (40) lines and `diff_chico_archivos` (3)
