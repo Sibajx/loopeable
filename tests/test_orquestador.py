@@ -1458,6 +1458,15 @@ def test_metricas_por_tarea_en_estado_json_ver_y_tablero(tmp_path, capsys):
     assert "3 vueltas" in out and "Rechazos: pruebas 3" in out
 
 
+def test_metricas_guardan_los_modelos_que_reporta_el_cli(tmp_path):
+    # Revisión E02: si la sesión dice qué modelos usó (subagentes incluidos), esos van a la métrica, no s.modelo.
+    r = repo(tmp_path, [{"titulo": "con-subagentes"}])
+    _, est = correr(r)
+    (m,) = est.metricas().values()
+    assert m["modelos"]["implementador"] == ["claude-opus-5-5", "claude-haiku-5-5"]
+    assert m["modelos"]["revisor"] == ["claude-sonnet-5-5"]          # la IA falsa no lo dijo: el configurado
+
+
 def test_calcular_metricas_suma_tramos_en_curso_y_modelos_reales():
     from loopeable.estado import calcular_metricas, texto_duracion
     tarea = {"costo": 0.5, "intentos": 1, "estado": "EN_CURSO"}

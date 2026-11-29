@@ -131,3 +131,15 @@ def test_hora_de_liberacion_sale_del_texto_si_no_llego_ratelimitevent(monkeypatc
     r = _correr_con(monkeypatch, msg, error=err)
     assert r.limite and r.reanuda == 1764460800
     assert ia.hora_libera("API Error: 529 overloaded") is None
+
+
+def test_modelos_de_la_sesion_salen_de_model_usage(monkeypatch):
+    # Revisión E02: la métrica de modelos usa los que reporta el CLI (con subagentes), no el configurado.
+    from claude_agent_sdk import ResultMessage
+    uso = {"claude-opus-5-5": {"inputTokens": 1}, "claude-haiku-5-5": {"inputTokens": 2}}
+    r = _correr_con(monkeypatch, ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False,
+                                               num_turns=1, session_id="s", result="ok", model_usage=uso))
+    assert r.modelos == ["claude-opus-5-5", "claude-haiku-5-5"] and not r.error
+    sin = _correr_con(monkeypatch, ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False,
+                                                 num_turns=1, session_id="s", result="ok"))
+    assert sin.modelos == []

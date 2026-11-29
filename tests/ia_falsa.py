@@ -68,6 +68,9 @@ def responder(rol, prompt, cwd, esquema, sesion=None):
             (cwd / "padre.txt").write_text("padre\n")
             return {"datos": {"estado": "LISTO", "subtareas": [
                 {"titulo": "escribe hija.txt hija", "criterios": ["existe hija.txt"]}]}, "costo": 0.02}
+        if titulo == "con-subagentes":            # el CLI reporta los modelos que usó, subagentes incluidos
+            (cwd / "sub.txt").write_text("ok\n")
+            return {"datos": {"estado": "LISTO"}, "costo": 0.02, "modelos": ["claude-opus-5-5", "claude-haiku-5-5"]}
         if titulo == "rechaza-una-vez":
             (cwd / "rechazo.txt").write_text("ok\n")
             return {"datos": {"estado": "LISTO"}, "costo": 0.02}
