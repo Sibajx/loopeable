@@ -359,8 +359,11 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
 SIEMPRE_SOLO_LECTURA = [".git", ".git/**", "**/.git/**", "loopeable.toml", ".claude/**", ".mcp.json", "CLAUDE.md"]
 
 
-def decidir(herramienta: str, entrada: dict, raiz: Path, rutas: dict, principal: Path | None = None) -> str | None:
-    """Devuelve el motivo para negar, o None si se permite. `principal`: el repo principal si `raiz` es un worktree."""
+def decidir(herramienta: str, entrada: dict, raiz: Path, rutas: dict, principal: Path | None = None,
+            permitidos: list[str] = ()) -> str | None:
+    """Devuelve el motivo para negar, o None si se permite. `principal`: el repo principal si `raiz` es un worktree.
+    `permitidos`: los comandos de verificación que se le dieron al agente; uno idéntico (o todos unidos con ` ; `,
+    como llegan a {{pruebas}}) pasa aunque nombre git: loopeable ya los corre él mismo, fuera del hook."""
     perm, proh = rutas.get("permitidas", []), rutas.get("prohibidas", [])
     sl = list(rutas.get("solo_lectura", [])) + SIEMPRE_SOLO_LECTURA
     if herramienta in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
@@ -385,19 +388,23 @@ def decidir(herramienta: str, entrada: dict, raiz: Path, rutas: dict, principal:
                 return f"la búsqueda lee un archivo prohibido ({f}): usa glob o type para no incluirlo"
         return None
     if herramienta == "Bash":
+        cmd = (entrada.get("command") or "").strip()
+        if cmd and permitidos and cmd in {c.strip() for c in permitidos} | {" ; ".join(permitidos)}:
+            return None
         return comando_bloqueado(entrada.get("command", ""), raiz, proh, sl, principal)
     return None
 
 
-def hook(raiz: Path, rutas: dict, al_negar=None, principal: Path | None = None):
+def hook(raiz: Path, rutas: dict, al_negar=None, principal: Path | None = None, permitidos: list[str] = ()):
     """Crea el callback PreToolUse para el Agent SDK. `al_negar(herramienta, motivo, quien)`: quien es el tipo de
     subagente que pidió la acción (el SDK manda agent_id/agent_type solo dentro de un subagente) o "" si fue el
-    agente principal de la sesión. `principal`: el repo principal cuando `raiz` es un worktree suyo."""
+    agente principal de la sesión. `principal`: el repo principal cuando `raiz` es un worktree suyo. `permitidos`: los
+    comandos de verificación que el agente puede correr tal cual (ver decidir)."""
     async def pre_tool_use(entrada, tool_use_id, contexto):
         # Fail-closed: si el hook falla, el CLI deja pasar la acción sin freno; mejor negarla.
         try:
             motivo = decidir(entrada.get("tool_name", ""), entrada.get("tool_input", {}) or {}, raiz, rutas,
-                             principal)
+                             principal, list(permitidos))
         except Exception as e:
             motivo = f"no pude evaluar la acción ({type(e).__name__}); se niega por seguridad"
         if not motivo:

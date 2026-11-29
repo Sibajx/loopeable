@@ -231,3 +231,20 @@ def test_busqueda_recursiva_no_lee_archivos_prohibidos(tmp_path):
     assert not negar("Grep", {"pattern": "TOKEN"}, raiz=repo)
     assert not negar("Bash", {"command": "rg TOKEN"}, raiz=repo)
     assert negar("Bash", {"command": "grep -rn TOKEN ."}, raiz=repo)
+
+
+def test_comandos_de_verificacion_pasan_tal_cual(tmp_path):
+    # los chequeos de sintaxis detectados usan `git ls-files`: el implementador debe poder correrlos como se le dieron
+    from loopeable.verificar import detectar_pruebas
+    sh = lambda *c: subprocess.run(c, cwd=tmp_path, check=True, capture_output=True)    # noqa: E731
+    sh("git", "init", "-q")
+    cmds = detectar_pruebas(tmp_path)
+    assert cmds and all("git ls-files" in c for c in cmds)
+    h = frenos.hook(tmp_path, RUTAS, permitidos=cmds)
+    bash = lambda c: asyncio.run(h({"tool_name": "Bash", "tool_input": {"command": c}}, None, {}))     # noqa: E731
+    for c in cmds + [" ; ".join(cmds), f"  {cmds[0]}\n"]:
+        assert bash(c) == {}, c
+    for c in ["git status", cmds[0] + "; git push", "git ls-files", cmds[1].replace("'*.py'", "'*.py'; git push")]:
+        assert bash(c)["hookSpecificOutput"]["permissionDecision"] == "deny", c
+    sin = frenos.hook(tmp_path, RUTAS)                                  # sin permitidos, se sigue negando
+    assert asyncio.run(sin({"tool_name": "Bash", "tool_input": {"command": cmds[0]}}, None, {}))

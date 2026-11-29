@@ -98,7 +98,8 @@ class Orquestador:
 
     async def sesion(self, rol: str, prompt: str, cwd: Path, tid: str, herramientas: list[str], editar: bool,
                      esquema: dict | None, subagentes: list[str] | None = None, plugins: list[str] | None = None,
-                     modelo: str | None = None, etiqueta: str = "") -> ia.Resultado:
+                     modelo: str | None = None, etiqueta: str = "",
+                     permitidos: list[str] | None = None) -> ia.Resultado:
         motivo = self.freno()
         if motivo:
             raise Freno(motivo)
@@ -115,7 +116,8 @@ class Orquestador:
             subagentes=roles.subagentes(subagentes, self.M.get("subagentes", ""), herramientas) if subagentes else None,
             plugins=plugins or [],
             hook_pre=frenos.hook(cwd, self.cfg["rutas"], lambda h, m, quien: self.est.evento(
-                tid, "negado", f"{rol}{' › subagente ' + quien if quien else ''} · {h}: {m}"), principal=self.raiz),
+                tid, "negado", f"{rol}{' › subagente ' + quien if quien else ''} · {h}: {m}"), principal=self.raiz,
+                permitidos=permitidos or []),
             usd_max=usd_max, turnos_max=self.L["turnos_por_sesion"],
             env=self.env)
         r = await ia.correr(s)
@@ -341,8 +343,9 @@ class Orquestador:
                     criterios_globales="\n".join(f"- {c}" for c in self.cfg["hecho"]["criterios"]) or "- (ninguno)",
                     retro=f"\n## Por qué se rechazó el intento anterior\n{retro}\n" if retro else "",
                     pruebas=" ; ".join(comandos) or "(no hay; prueba a mano lo que hiciste)")
+                # Los comandos de {{pruebas}} pasan el hook tal cual: los chequeos de sintaxis usan git ls-files
                 r = await self.sesion("implementador", prompt, wt, tid, roles.TRABAJO, True,
-                                      roles.ESQUEMA_IMPLEMENTAR, roles.PARA_IMPLEMENTAR)
+                                      roles.ESQUEMA_IMPLEMENTAR, roles.PARA_IMPLEMENTAR, permitidos=comandos)
                 if r.error:
                     historia.append(f"intento {intento}: la sesión falló ({r.error[:200]})")
                     self._rechazo(tid, f"implementador: la sesión falló: {r.error[:500]}")
@@ -543,7 +546,7 @@ class Orquestador:
                 r = await self.sesion("integrador", roles.plantilla(
                     "integrador", tid=t["id"], titulo=t["titulo"], cwd=wt, conflictos=detalle,
                     cuerpo=t["cuerpo"], pruebas=" ; ".join(comandos)), wt, t["id"], roles.TRABAJO, True,
-                    roles.ESQUEMA_IMPLEMENTAR)
+                    roles.ESQUEMA_IMPLEMENTAR, permitidos=comandos)
                 marcadores = subprocess.run(["git", "-C", str(wt), "grep", "-nE", "^(<<<<<<<|>>>>>>>)( |$)"],
                                             capture_output=True, text=True).stdout
                 ok, _ = await asyncio.to_thread(verificar, wt, comandos, timeout)

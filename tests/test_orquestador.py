@@ -819,3 +819,19 @@ def test_avisos_que_fallan_dejan_rastro_sin_secretos(tmp_path, monkeypatch):
     assert len(ev) == 2 and any("TG_FALTA" in t for t in ev) and any("Telegram: falta el token" in t for t in ev)
     assert any("no salió por Telegram" in l for l in lineas) and any("TG_FALTA" in l for l in lineas)
     assert not any("token-secreto" in t or "tema-secreto" in t for t in ev + lineas)
+
+
+def test_implementador_puede_correr_los_chequeos_de_sintaxis(tmp_path):
+    # el hook negaba el chequeo detectado que empieza con `git ls-files` (corrida real del 29-nov)
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    falsa().SESIONES.clear()
+    correr(r)
+    s = next(s for t, s in falsa().SESIONES if s.rol == "implementador")
+    # {{pruebas}} tal cual (el chequeo de Python lleva un salto de línea dentro de las comillas)
+    linea = s.prompt.split("aunque nombren git):\n", 1)[1].split("\n- No uses git", 1)[0].strip()
+    chequeos = [c for c in linea.split(" ; ") if "git ls-files" in c]
+    assert len(chequeos) == 2
+    for c in chequeos + [linea]:
+        assert asyncio.run(s.hook_pre({"tool_name": "Bash", "tool_input": {"command": c}}, None, {})) == {}, c
+    git = {"tool_name": "Bash", "tool_input": {"command": "git status"}}
+    assert asyncio.run(s.hook_pre(git, None, {}))["hookSpecificOutput"]["permissionDecision"] == "deny"
