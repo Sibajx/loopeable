@@ -82,17 +82,25 @@ def _glob_re(patron: str) -> re.Pattern:
     return re.compile(out + r"\Z")
 
 
+def _bajo_comun(absoluta: Path, raiz: Path) -> str:
+    """De una ruta fuera de la raíz, lo que queda por debajo de lo que comparte con ella (`/home/u/otro/secrets/x`
+    con raíz `/home/u/proy` → `otro/secrets/x`): sus carpetas cuentan, las de arriba del proyecto no."""
+    comun = Path(os.path.commonpath([absoluta, raiz.resolve()]))
+    return absoluta.relative_to(comun).as_posix()
+
+
 def _coincide(ruta: str, raiz: Path, patrones: list[str]) -> str | None:
     """El patrón que atrapa a la ruta. Uno sin `/` (`.env`, `**/secrets*`) se compara, como en .gitignore, con el
-    nombre y con cada carpeta de la ruta relativa a la raíz, nunca con las carpetas de arriba del proyecto. Uno con
-    `/` se compara por segmentos con la relativa y, si empieza con `**/`, `/` o `~`, también con la absoluta ya
-    resuelta (así `**/.git/**` atrapa el .git del repo principal visto desde un worktree)."""
+    nombre y con cada carpeta de la ruta relativa a la raíz (fuera de ella, de la parte bajo lo que comparten), nunca
+    con las carpetas de arriba del proyecto. Uno con `/` se compara por segmentos con la relativa y, si empieza con
+    `**/`, `/` o `~`, también con la absoluta ya resuelta (así `**/.git/**` atrapa el .git del repo principal visto
+    desde un worktree)."""
     absoluta = _resolver(ruta, raiz)
     rel = _rel(ruta, raiz)
     for patron in patrones:
         resto = patron[3:] if patron.startswith("**/") else patron
         if "/" not in resto:
-            nombres = [absoluta.name, Path(ruta).name] + (rel.split("/") if rel is not None else [])
+            nombres = [absoluta.name, Path(ruta).name] + (rel or _bajo_comun(absoluta, raiz)).split("/")
             if any(fnmatch.fnmatchcase(n, resto) for n in nombres):
                 return patron
             continue

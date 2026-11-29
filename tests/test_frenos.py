@@ -212,6 +212,12 @@ def test_glob_con_doble_asterisco_no_atrapa_de_mas():
     assert negar("Write", {"file_path": f"{wt}/.git/hooks/pre-commit"}, raiz=wt)
     assert not negar("Write", {"file_path": "/proy/docs/.github-notas/x.md"})
     assert negar("Write", {"file_path": "/proy/.github/workflows/ci.yml"})
+    # Bash lee fuera del proyecto: una carpeta secrets/ de afuera sigue contando, las de arriba de la raíz no.
+    raiz = Path("/home/u/proy")
+    for cmd in ["cat ../otro/secrets/db.yml", "cat /home/u/otro/config/secrets/prod.yml",
+                "cat ~/.config/secrets/api.yml"]:
+        assert "ruta prohibida" in (negar("Bash", {"command": cmd}, raiz=raiz) or ""), cmd
+    assert not negar("Bash", {"command": "cat ../otro/README.md"}, raiz=Path("/home/u/secrets-vault/proy"))
 
 
 def test_busqueda_recursiva_no_lee_archivos_prohibidos(tmp_path):
