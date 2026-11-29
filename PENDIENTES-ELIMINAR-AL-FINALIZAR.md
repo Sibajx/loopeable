@@ -155,6 +155,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
   - [x] R05: si main/master se mueve a media corrida es un freno (no se lanzan ni pagan más tareas).
   - [x] `config.cargar` rechaza `[entrega] rama` vacía, `{fecha}` sola, `main` o `master` (además de la
         comprobación antes de integrar).
+  - [x] R22 (29-nov): `config.cargar` valida tipos de `fuentes`, `criterios`, tablas, límites y booleanos, y que
+        `[entrega] rama` solo use `{fecha}` y dé un nombre de rama válido para git.
   - [x] A3: `solo_lectura` vale también para Bash; `.claude/**`, `.mcp.json`, `CLAUDE.md` y `.git` siempre
         protegidos; git de loopeable corre sin hooks.
   - [x] S3: `.env*`, `*.pem`, `*.key` y llaves SSH en `EXCLUIR` y `.gitignore`.

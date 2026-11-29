@@ -97,9 +97,14 @@ arrancar, porque cada tarea corre en un worktree del repo entero y el agente y l
 | `[modelos]` | modelo por rol: planificador, implementador, revisor, integrador, vigía, subagentes | Opus para planear y revisar, Sonnet para implementar, Haiku para el vigía |
 | `[rutas]` | `prohibidas` (ni leer ni escribir: secretos), `solo_lectura` (CI, .git; también vale para Bash), `permitidas`. Globs como en .gitignore: uno sin `/` (`**/secrets*`) atrapa el nombre o una carpeta dentro del proyecto, nunca las de arriba; `*` no cruza `/` | secretos · CI · .git · `.claude/`, `.mcp.json`, `CLAUDE.md` y `loopeable.toml` siempre |
 | `[puertas]` | `aprobar_plan`, `seguridad` (ruta a security-suite), `bloquear_en` | sí · apagada · 🔴 |
-| `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`), `pr` (push de la rama + PR en borrador con `gh`) | `loopeable/{fecha}` · no |
+| `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`; la única llave es `{fecha}` y el resultado tiene que ser un nombre de rama válido para git: sin espacios, `..`, `~`, `:`…), `pr` (push de la rama + PR en borrador con `gh`) | `loopeable/{fecha}` · no |
 | `[cuenta]` | `modo`: `plan` (tu suscripción; los "$" son equivalente de API) o `api` (la key de `api_env`, p. ej. los créditos de API de Max/Ultra/Team); `plan`: free/pro/max/ultra/team/enterprise, para sugerir límites y avisar (Free no incluye Claude Code: solo `api`) | `plan` |
 | `[avisos]` | `ntfy_env` (recomendado: NOMBRE de la variable con la URL de ntfy, que es un secreto; en Docker va en `LOOPEABLE_SECRETOS_AVISOS`), `ntfy` (URL escrita en el toml, no recomendado), `telegram_token_env`, `telegram_chat`. Si falta la variable o el chat al arrancar, o un envío falla (HTTP 401, sin conexión), lo dice en la terminal y queda un evento `aviso-fallo` en el tablero, sin la URL ni el token | apagados |
+
+`loopeable` comprueba los tipos al cargar y sale con un mensaje si no cuadran: `fuentes` y `criterios` son listas
+de textos (no `fuentes = "PENDIENTES.md"`), cada sección es una tabla, los montos y `horas` son números > 0,
+`intentos`, `tareas`, `paralelo` y `turnos_por_sesion` enteros ≥ 1 (`profundidad` y `diff_chico_*` ≥ 0) y
+`aprobar_plan` y `pr` son `true`/`false` sin comillas.
 
 Perfiles incluidos: `generico`, `python`, `security-suite`, `firmware-esp32`. Uno propio es un `.md` con secciones
 `## Contexto` y `## Revisión`.

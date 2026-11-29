@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import tomllib
 from pathlib import Path
 
@@ -91,6 +92,70 @@ def _mezclar(base: dict, extra: dict) -> dict:
     return r
 
 
+def _nombre_rama_valido(nombre: str) -> bool:
+    """Las reglas de `git check-ref-format --branch` que importan aquí, sin llamar a git."""
+    if (not nombre or nombre.startswith(("-", "/")) or nombre.endswith(("/", ".")) or nombre == "@"
+            or ".." in nombre or "@{" in nombre or "//" in nombre or re.search(r"[\x00-\x20\x7f~^:?*\[\\]", nombre)):
+        return False
+    return all(p and not p.startswith(".") and not p.endswith(".lock") for p in nombre.split("/"))
+
+
+# Tipos de lo que el orquestador usa tal cual: un toml raro debe fallar al cargar, no dejar la corrida sin hacer nada
+# (`fuentes = "PENDIENTES.md"` se recorre letra por letra) ni reventar después con traceback.
+_ENTEROS = {"intentos": 1, "tareas": 1, "paralelo": 1, "turnos_por_sesion": 1,     # nombre: mínimo
+            "profundidad": 0, "diff_chico_lineas": 0, "diff_chico_archivos": 0}
+_NUMEROS = {"usd": False, "usd_por_sesion": False, "horas": False, "margen_saldo": False,   # nombre: ¿admite 0?
+            "usd_minimo_sesion": True}
+
+
+def _es_numero(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _lista_texto(v) -> bool:
+    return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+
+def _validar_tipos(cfg: dict) -> None:
+    for tabla in ("hecho", "limites", "modelos", "rutas", "puertas", "entrega", "cuenta", "avisos"):
+        if not isinstance(cfg[tabla], dict):
+            raise ValueError(f"{ARCHIVO}: [{tabla}] debe ser una tabla.")
+    if not isinstance(cfg["perfil"], str):
+        raise ValueError(f"{ARCHIVO}: `perfil` debe ser texto.")
+    if not _lista_texto(cfg["fuentes"]) or not cfg["fuentes"]:
+        raise ValueError(f"{ARCHIVO}: `fuentes` debe ser una lista de textos, p. ej. fuentes = [\"bandeja\", \"PENDIENTES.md\"].")
+    if not _lista_texto(cfg["hecho"]["criterios"]):
+        raise ValueError(f"{ARCHIVO}: [hecho] criterios debe ser una lista de textos, p. ej. criterios = [\"tests verdes\"].")
+    t = cfg["hecho"]["timeout_pruebas"]
+    if not _es_numero(t) or t <= 0:
+        raise ValueError(f"{ARCHIVO}: [hecho] timeout_pruebas debe ser un número de segundos mayor que 0.")
+    L = cfg["limites"]
+    for k, minimo in _ENTEROS.items():
+        if not isinstance(L[k], int) or isinstance(L[k], bool) or L[k] < minimo:
+            raise ValueError(f"{ARCHIVO}: [limites] {k} debe ser un entero ≥ {minimo}.")
+    for k, cero in _NUMEROS.items():
+        if not _es_numero(L[k]) or L[k] < 0 or (L[k] == 0 and not cero):
+            raise ValueError(f"{ARCHIVO}: [limites] {k} debe ser un número {'≥' if cero else '>'} 0.")
+    if not _lista_texto(L["diff_chico_ignorar"]):
+        raise ValueError(f"{ARCHIVO}: [limites] diff_chico_ignorar debe ser una lista de textos.")
+    for k in ("permitidas", "prohibidas", "solo_lectura"):
+        if not _lista_texto(cfg["rutas"][k]):
+            raise ValueError(f"{ARCHIVO}: [rutas] {k} debe ser una lista de textos.")
+    for k, v in cfg["modelos"].items():
+        if not isinstance(v, str):
+            raise ValueError(f"{ARCHIVO}: [modelos] {k} debe ser texto.")
+    p = cfg["puertas"]
+    if not isinstance(p["aprobar_plan"], bool):
+        raise ValueError(f"{ARCHIVO}: [puertas] aprobar_plan debe ser true o false (sin comillas).")
+    if not isinstance(p["seguridad"], str) or not _lista_texto(p["bloquear_en"]):
+        raise ValueError(f"{ARCHIVO}: [puertas] seguridad debe ser texto y bloquear_en una lista de textos.")
+    if not isinstance(cfg["entrega"]["pr"], bool):
+        raise ValueError(f"{ARCHIVO}: [entrega] pr debe ser true o false (sin comillas).")
+    for k in ("modo", "plan", "api_env"):
+        if not isinstance(cfg["cuenta"][k], str):
+            raise ValueError(f"{ARCHIVO}: [cuenta] {k} debe ser texto.")
+
+
 def cargar(raiz: Path) -> dict:
     ruta = raiz / ARCHIVO
     if not ruta.exists():
@@ -101,8 +166,7 @@ def cargar(raiz: Path) -> dict:
         raise ValueError(f"{ARCHIVO}: {e}") from None
     if not isinstance(cfg["objetivo"], str):
         raise ValueError(f"{ARCHIVO}: `objetivo` debe ser texto.")
-    if not isinstance(cfg["hecho"], dict):
-        raise ValueError(f"{ARCHIVO}: [hecho] debe ser una tabla.")
+    _validar_tipos(cfg)
     pruebas = cfg["hecho"]["pruebas"]
     if not isinstance(pruebas, list) or not all(isinstance(c, str) and c.strip() for c in pruebas):
         raise ValueError(f"{ARCHIVO}: [hecho] pruebas debe ser una lista de comandos no vacíos, "
@@ -116,6 +180,14 @@ def cargar(raiz: Path) -> dict:
     rama = cfg["entrega"]["rama"]
     if not isinstance(rama, str):
         raise ValueError(f"{ARCHIVO}: [entrega] rama debe ser texto, p. ej. rama = \"loopeable/{{fecha}}\".")
+    # El orquestador hace rama.format(fecha=...): otras llaves ({tema}, {}) reventarían ahí con traceback.
+    try:
+        ejemplo = rama.format(fecha="2026-01-01_0000")
+    except (KeyError, IndexError, ValueError, AttributeError):
+        raise ValueError(f"{ARCHIVO}: [entrega] rama solo admite la llave {{fecha}} (rama = \"{rama}\").") from None
+    if not _nombre_rama_valido(ejemplo):
+        raise ValueError(f"{ARCHIVO}: [entrega] rama no es un nombre de rama válido para git (rama = \"{rama}\"): "
+                         "sin espacios, ~ ^ : ? * [ \\, '..', '@{', '//' ni partes que empiecen con '.' o acaben en '.lock'.")
     # Sin {fecha}, espacios ni barras sobrantes: lo que queda no puede ser vacío ni la rama principal.
     # (Antes de integrar se vuelve a comprobar; esto avisa al cargar, antes de gastar nada.)
     base = rama.replace("{fecha}", "").strip().strip("/").strip()
