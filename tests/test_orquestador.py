@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1658,9 +1659,12 @@ def test_base_de_notion_como_fuente_con_urllib_falso(tmp_path, monkeypatch):
         "rich_text": [{"plain_text": "a" * (notion.MAX_TEXTO + 50)}]}}])
     assert len(largo) < notion.MAX_TEXTO + 100 and "recortado" in largo
     assert avisos.hosts_toml({"fuentes": ["notion"]}) == ["api.notion.com"]
-    toml.write_text(toml.read_text().replace('token_env = "NOTION_PRUEBA"', 'token_env = "secret_abc-123"'))
-    with pytest.raises(ValueError, match="NOMBRE de la variable"):
-        config.cargar(r)
+    original = toml.read_text()
+    for pegado in ("secret_" + "Ab1" * 14 + "x", "ntn_" + "7Kq2" * 11 + "Zz", "A" * 41):   # forma real, sin guion
+        assert re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", pegado)                       # el patrón solo no basta
+        toml.write_text(original.replace('token_env = "NOTION_PRUEBA"', f'token_env = "{pegado}"'))
+        with pytest.raises(ValueError, match="NOMBRE de la variable"):
+            config.cargar(r)
 
 
 def test_estimado_de_costo_antes_de_aprobar_con_defectos_e_historia(tmp_path, capsys):

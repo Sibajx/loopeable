@@ -192,7 +192,10 @@ def _validar_tipos(cfg: dict) -> None:
     if not isinstance(n["token_env"], str) or not isinstance(n["base"], str):
         raise ValueError(f"{ARCHIVO}: [notion] token_env y base deben ser texto.")
     if "notion" in cfg["fuentes"]:
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n["token_env"]):
+        # Un token de Notion (`secret_…` o `ntn_…` y ~45 letras y dígitos) también cumple el patrón de un nombre.
+        te = n["token_env"]
+        if (not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,39}", te)
+                or te.lower().startswith(("secret_", "ntn_"))):
             raise ValueError(f"{ARCHIVO}: con \"notion\" en `fuentes`, [notion] token_env debe ser el NOMBRE de la "
                              "variable con el token (p. ej. token_env = \"NOTION_TOKEN\"), no el token.")
         if not notion.id_base(n["base"]):
