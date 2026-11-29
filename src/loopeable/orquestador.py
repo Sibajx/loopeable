@@ -163,6 +163,10 @@ class Orquestador:
             self.log(f"⚠️  El aviso «{titulo}» no salió por {fallo}")
             self.est.evento("avisos", "aviso-fallo", f"{fallo} · {titulo}")
 
+    async def _avisar(self, titulo: str, texto: str, urgente: bool = False):
+        """avisar() desde el bucle asyncio: ntfy y Telegram corren en un hilo para no frenar las sesiones en curso."""
+        await asyncio.to_thread(self.avisar, titulo, texto, urgente=urgente)
+
     def restante(self) -> float:
         return self.L["usd"] - self.est.gasto_total()
 
@@ -420,16 +424,16 @@ class Orquestador:
 
     # ───────────────────── loop externo: planear ─────────────────────
 
-    def _fuentes(self) -> list[Path]:
+    async def _fuentes(self) -> list[Path]:
         r = []
         for f in self.cfg["fuentes"]:
             if f == "bandeja":
                 (self.dir / "bandeja").mkdir(parents=True, exist_ok=True)
                 r += sorted((self.dir / "bandeja").glob("*.md"))
             elif f == "github":
-                r += self._fuentes_github()
+                r += await self._fuentes_github()
             elif f == "notion":
-                r += self._fuentes_notion()
+                r += await self._fuentes_notion()
             elif (self.raiz / f).is_file():
                 r.append(self.raiz / f)
         return r
@@ -446,7 +450,7 @@ class Orquestador:
             raise RuntimeError(ultima[-1] if ultima else f"código {p.returncode}")
         return json.loads(p.stdout or "null")
 
-    def _gh_puede_escribir(self, login) -> bool:
+    async def _gh_puede_escribir(self, login) -> bool:
         """Si `login` tiene permiso de escritura (write, maintain o admin) en el repo, según la API; con caché por
         login durante la corrida. Un login raro o una consulta que falla (404 si no es colaborador) cuentan como no,
         y el fallo no se guarda en la caché (se reintenta en la próxima consulta, cada GH_CADA)."""
@@ -454,7 +458,7 @@ class Orquestador:
             return False
         if login not in self._gh_permisos:
             try:
-                d = self._gh_api(f"repos/{{owner}}/{{repo}}/collaborators/{login}/permission")
+                d = await asyncio.to_thread(self._gh_api, f"repos/{{owner}}/{{repo}}/collaborators/{login}/permission")
             except (RuntimeError, ValueError):
                 return False
             d = d if isinstance(d, dict) else {}
@@ -462,15 +466,16 @@ class Orquestador:
                                         or d.get("permission") in GH_PERMISOS)
         return self._gh_permisos[login]
 
-    def _fuentes_github(self) -> list[Path]:
+    async def _fuentes_github(self) -> list[Path]:
         """Issues abiertos con la etiqueta `loopeable` y autor con permiso de escritura en el repo (GH_AUTORES como
         primer filtro y después la API de permisos), cada uno en .loopeable/github/issue-N.md: así pasan por la misma
         huella, copia y diff que cualquier fuente del repo. Si gh falla, avisa una vez y sigue sin ellos.
-        `gh issue list --json` no da `authorAssociation`: va por la API."""
+        `gh issue list --json` no da `authorAssociation`: va por la API. `gh` corre en un hilo (hasta 60 s por llamada)
+        para no frenar el bucle asyncio."""
         if self._gh and time.time() - self._gh[0] < GH_CADA:
             return self._gh[1]
         try:
-            issues = self._gh_api("-X", "GET", "repos/{owner}/{repo}/issues", "-f", f"labels={GH_ETIQUETA}",
+            issues = await asyncio.to_thread(self._gh_api, "-X", "GET", "repos/{owner}/{repo}/issues", "-f", f"labels={GH_ETIQUETA}",
                                   "-f", "state=open", "-f", "per_page=100")
             if not isinstance(issues, list):
                 raise ValueError("gh no devolvió una lista")
@@ -489,7 +494,7 @@ class Orquestador:
         candidatos = [i for i in sorted(validos, key=lambda i: int(i["number"]))
                       if i.get("author_association") in GH_AUTORES][:GH_MAX_ISSUES]
         propios = [i for i in candidatos
-                   if self._gh_puede_escribir(i["user"].get("login") if isinstance(i.get("user"), dict) else None)]
+                   if await self._gh_puede_escribir(i["user"].get("login") if isinstance(i.get("user"), dict) else None)]
         ajenos = sorted([int(i["number"]) for i in validos if i.get("author_association") not in GH_AUTORES]
                         + [int(i["number"]) for i in candidatos if i not in propios])
         if ajenos and ajenos != self._gh_ajenos:
@@ -514,14 +519,16 @@ class Orquestador:
         self._gh = (time.time(), archivos)
         return archivos
 
-    def _fuentes_notion(self) -> list[Path]:
+    async def _fuentes_notion(self) -> list[Path]:
         """Páginas de la base de `[notion] base`, cada una en .loopeable/notion/pagina-<id>.md, con la misma huella,
-        copia y diff que cualquier fuente del repo. Si la API falla, avisa una vez y sigue sin ellas."""
+        copia y diff que cualquier fuente del repo. Si la API falla, avisa una vez y sigue sin ellas. La lectura (hasta
+        notion.MAX_SEGUNDOS) corre en un hilo para no frenar el bucle asyncio."""
         if self._notion and time.time() - self._notion[0] < NOTION_CADA:
             return self._notion[1]
         n, ajenas = self.cfg["notion"], []
         try:
-            paginas = notion.leer_base(avisos.secreto(n["token_env"]), n["base"], n["autores"], ajenas)
+            paginas = await asyncio.to_thread(notion.leer_base, avisos.secreto(n["token_env"]), n["base"],
+                                              n["autores"], ajenas)
         except RuntimeError as e:
             if not self._notion_avisado:
                 self._notion_avisado = True
@@ -555,14 +562,14 @@ class Orquestador:
         """Dónde queda lo último planeado de una fuente del repo (.loopeable/fuentes/)."""
         return self.dir / "fuentes" / f"{hashlib.sha1(str(p).encode()).hexdigest()[:10]}-{p.name}"
 
-    def fuentes_por_planear(self, en_marcha: bool = False) -> list[Path]:
+    async def fuentes_por_planear(self, en_marcha: bool = False) -> list[Path]:
         """Fuentes nuevas o cambiadas desde el último plan (sin las vacías ni las que ya fallaron en esta corrida).
         Con `en_marcha` (a media corrida) solo las de .loopeable/ (bandeja, issues, Notion): la raíz está en la rama
         de integración y cada tarea se integra ahí, así que una fuente del repo cambia con el trabajo de la propia
         corrida (un `[x]` en PENDIENTES.md) y replanearla pagaría al planificador por lo que loopeable acaba de
         hacer. Esas se planean en la próxima corrida, como antes."""
         r = []
-        for p in self._fuentes():
+        for p in await self._fuentes():
             if en_marcha and not p.is_relative_to(self.dir):
                 continue
             texto = p.read_text()
@@ -573,7 +580,7 @@ class Orquestador:
 
     async def planear(self, en_marcha: bool = False) -> list[str]:
         nuevas = []
-        for p in self.fuentes_por_planear(en_marcha):
+        for p in await self.fuentes_por_planear(en_marcha):
             texto = p.read_text()
             h = hashlib.sha1(texto.encode()).hexdigest()
             # Una fuente del repo (no la bandeja, que se procesa una vez) guarda lo último planeado: si cambia,
@@ -1112,23 +1119,24 @@ class Orquestador:
             self.est.poner_meta(clave, time.time())
         return float(self.est.meta(clave))
 
-    def _orden(self, canal: str, texto: str, fecha: float) -> bool:
+    async def _orden(self, canal: str, texto: str, fecha: float) -> bool:
         """Interpreta y aplica una orden ya autorizada (autor o chat). True si cambió una tarea o pidió parar."""
         orden = control.interpretar(texto)
         if orden is None:
             if canal == "Telegram":
-                self._contestar("No entendí. Órdenes: ok · aprobar T03 · responder T03: texto · parar · estado")
+                await self._contestar("No entendí. Órdenes: ok · aprobar T03 · responder T03: texto · parar · estado")
             return False
         respuesta, cambio = control.aplicar(self.est, self.dir, orden, fecha)
         self.log(f"📱 {canal}: {' '.join(orden[:2])} → {respuesta.splitlines()[0]}")
         self.est.evento(orden[1] if orden[0] == "responder" else "control", "control",
                         f"{canal}: {' '.join(orden[:2])} → {respuesta[:300]}")
         if canal == "Telegram":
-            self._contestar(respuesta)
+            await self._contestar(respuesta)
         return cambio
 
-    def _contestar(self, texto: str):
-        if fallo := control.contestar_telegram(self.cfg, texto):
+    async def _contestar(self, texto: str):
+        """Respuesta por Telegram en un hilo (urllib bloquea): las sesiones en curso no se frenan."""
+        if fallo := await asyncio.to_thread(control.contestar_telegram, self.cfg, texto):
             self.log(f"⚠️  La respuesta por Telegram no salió: {fallo}")
 
     def _fallo_control(self, canal: str, motivo: str):
@@ -1164,7 +1172,7 @@ class Orquestador:
             if nuevos:          # se marcan antes de aplicar: una orden nunca se aplica dos veces
                 self.est.poner_meta(clave + ":vistos", json.dumps((vistos + [n[0] for n in nuevos])[-500:]))
             for _, texto, fecha in nuevos:
-                cambio |= self._orden("PR", texto, fecha)
+                cambio |= await self._orden("PR", texto, fecha)
         if c["telegram"] and (espera or ahora - self._control_visto["telegram"] >= control.CADA):
             self._control_visto["telegram"] = ahora
             offset = int(self.est.meta("control_tg:offset") or 0)
@@ -1177,7 +1185,7 @@ class Orquestador:
                 await asyncio.sleep(min(espera, 30))         # sin red: no reintentar en seco
             self.est.poner_meta("control_tg:offset", offset)
             for texto, fecha in mensajes:
-                cambio |= self._orden("Telegram", texto, fecha)
+                cambio |= await self._orden("Telegram", texto, fecha)
         return cambio
 
     async def esperar_ordenes(self) -> bool:
@@ -1233,7 +1241,7 @@ class Orquestador:
             e = self.estimado(len(propuestas))
             texto = texto_plan(propuestas, e)
             self.log(f"\n📝 Plan listo, esperando tu OK:\n{texto}\n\nApruébalo con: loopeable aprobar todas")
-            self.avisar("loopeable: plan listo para aprobar", texto + self._como_ordenar())
+            await self._avisar("loopeable: plan listo para aprobar", texto + self._como_ordenar())
             # Con aprobar_plan = false solo quedan PROPUESTA las de un issue que cambió: lo demás corre igual y lo
             # propuesto se espera al final, como una DECISIÓN.
             sigue = not self.cfg["puertas"]["aprobar_plan"] and self.est.listas()
@@ -1246,7 +1254,7 @@ class Orquestador:
             # Sin saldo o con un Freno del planificador (p. ej. topó su parte del saldo, que no deja ni corte ni
             # sin_saldo): las en curso terminan y no se lanzan más hasta el final de la corrida.
             motivo = self.freno() or self.sin_saldo or freno_plan
-            if not motivo and self.fuentes_por_planear(en_marcha=True):
+            if not motivo and await self.fuentes_por_planear(en_marcha=True):
                 # Replaneación a media corrida: lo nuevo de la bandeja, issues o Notion se planea entre sesiones,
                 # con el mismo tope de tareas, la reserva de saldo de sesion() y el candado ya tomado. Las tareas
                 # en curso siguen mientras tanto. Las fuentes del repo esperan a la próxima corrida.
@@ -1263,7 +1271,7 @@ class Orquestador:
                     texto = texto_plan(propuestas, e)
                     self.log(f"📝 Tareas nuevas esperando tu OK (las demás siguen):\n{texto}\n"
                              "Apruébalas con: loopeable aprobar todas")
-                    self.avisar("loopeable: tareas nuevas para aprobar", texto + self._como_ordenar())
+                    await self._avisar("loopeable: tareas nuevas para aprobar", texto + self._como_ordenar())
                 motivo = motivo or self.freno() or self.sin_saldo
             if not motivo:
                 for t in self.est.listas():
@@ -1296,7 +1304,7 @@ class Orquestador:
                 if estado in ("DECISIÓN", "ESTANCADA", "NO_PUDE", "FALLÓ"):
                     t = self.est.tarea(tid)
                     self.log(f"{'❓' if estado == 'DECISIÓN' else '❌'} {tid} {estado}: {t['nota'][:200]}")
-                    self.avisar(f"loopeable: {tid} {estado}", f"{t['titulo']}\n{t['nota'][:500]}" +
+                    await self._avisar(f"loopeable: {tid} {estado}", f"{t['titulo']}\n{t['nota'][:500]}" +
                                 (self._como_ordenar(tid) if estado == "DECISIÓN" else ""),
                                 urgente=estado == "DECISIÓN")
             self.tablero()
@@ -1337,7 +1345,7 @@ class Orquestador:
                 self.callar_vacia and self.n_sesion == 0 and (motivo == "sin tareas pendientes" or igual)):
             texto = (f"{motivo}\n" + " · ".join(f"{k}: {v}" for k, v in cuenta.items()) +
                      f"\nGasto: {res['gasto_usd']} USD · rama {self.rama}")
-            self.avisar("loopeable terminó", texto)
+            self.avisar("loopeable terminó", texto)    # al final: no queda ninguna sesión en el bucle
             if self.cfg["entrega"]["pr"] and cuenta.get("HECHA"):
                 res["pr"] = self.entregar_pr()
         return res

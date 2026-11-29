@@ -2329,3 +2329,51 @@ def test_freno_del_planificador_al_arrancar_no_lanza_tareas(tmp_path):
     assert estados(est) == {"escribe a.txt uno": "PENDIENTE"}                       # planeada antes del Freno
     assert [s.rol for _, s in falsa().SESIONES[antes:]].count("implementador") == 0
     assert (r / ".loopeable" / "bandeja" / "z-topa.md").exists()                     # queda para la próxima
+
+
+def test_red_lenta_no_frena_el_bucle_asyncio(tmp_path, monkeypatch):
+    # Q13 (revisión #10): `gh api` (hasta 60 s), la lectura de Notion, los avisos y la respuesta por Telegram
+    # corrían dentro del bucle asyncio y congelaban las sesiones en curso. Ahora van en un hilo: con una fuente
+    # falsa que duerme, otra corrutina del bucle sigue latiendo mientras tanto.
+    from loopeable import avisos, control, notion
+    base = "0123456789abcdef0123456789abcdef"
+    r = repo(tmp_path, [], toml=["[notion]", 'token_env = "NOTION_PRUEBA"', f'base = "{base}"',
+                                 'autores = ["11111111-2222-3333-4444-555555555555"]'])
+    toml = r / "loopeable.toml"
+    toml.write_text('fuentes = ["bandeja", "github", "notion"]\n' + toml.read_text())
+    monkeypatch.setenv("NOTION_PRUEBA", "secreto-notion")
+    monkeypatch.setattr(avisos, "_SECRETOS", {})
+    o = Orquestador(r, config.cargar(r), log=lambda *_: None)
+
+    def lento(valor):
+        def f(*_, **__):
+            time.sleep(0.3)
+            return valor
+        return f
+    monkeypatch.setattr(o, "_gh_api", lento([]))
+    monkeypatch.setattr(notion, "leer_base", lento([]))
+    monkeypatch.setattr(control, "contestar_telegram", lento(None))
+    monkeypatch.setattr(avisos, "avisar", lento([]))
+
+    async def todo():
+        latidos = []
+
+        async def latir():
+            while True:
+                latidos.append(time.monotonic())
+                await asyncio.sleep(0.02)
+        tarea = asyncio.create_task(latir())
+        await asyncio.sleep(0)
+        try:
+            fuentes = None
+            for nombre, paso in (("fuentes", o.fuentes_por_planear()), ("telegram", o._contestar("hola")),
+                                 ("aviso", o._avisar("loopeable: t", "x"))):
+                antes = len(latidos)
+                res = await paso
+                fuentes = res if nombre == "fuentes" else fuentes
+                assert len(latidos) - antes >= 5, nombre         # 0.3 s o más con latidos cada 0.02 s
+        finally:
+            tarea.cancel()
+        return fuentes
+    fuentes = asyncio.run(todo())
+    assert [p.name for p in fuentes] == ["ideas.md"]
