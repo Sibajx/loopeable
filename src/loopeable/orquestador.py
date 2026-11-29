@@ -366,12 +366,19 @@ class Orquestador:
 
         async def integrar(intento: int) -> str:
             if not await self._integrar(t, wt, rama_t, comandos_ahora()):
-                # Lo aprobado queda en un respaldo y la rama vuelve a la base: `reintentar` empieza de cero sobre la
-                # base nueva en vez de llamar otra vez a un integrador que ya no pudo.
+                # Lo aprobado queda en un respaldo y la rama vuelve a la base: se rehace de cero sobre la base nueva
+                # en vez de llamar otra vez a un integrador que ya no pudo. Una sola vez por tarea; si vuelve a
+                # chocar, FALLÓ (y `reintentar` queda en tus manos).
                 copia = git_ops.respaldar(wt, rama_t, self.rama)
+                if not self.est.contar_eventos(tid, "reintento-base"):
+                    self.log(f"   🔄 {tid} vuelve a pendiente para rehacerse sobre la base nueva (respaldo: {copia})")
+                    self.est.evento(tid, "reintento-base", copia)
+                    self.est.cambiar(tid, intentos=0, nota=f"se rehace sobre la base nueva: el integrador no resolvió "
+                                                           f"el choque; lo aprobado antes quedó en la rama {copia}")
+                    return "PENDIENTE"
                 self.est.cambiar(tid, nota=f"choque con lo ya integrado (conflicto de merge o pruebas rotas al "
-                                           f"mezclar) que el integrador no pudo resolver; lo aprobado "
-                                           f"quedó en la rama {copia}")
+                                           f"mezclar) que el integrador no pudo resolver, también tras "
+                                           f"rehacerla sobre la base nueva; lo aprobado quedó en la rama {copia}")
                 return "FALLÓ"
             self.est.cambiar(tid, nota="")
             self.log(f"✅ {tid} integrada (intento {intento}, {self.est.tarea(tid)['costo']:.2f} USD)")

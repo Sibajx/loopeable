@@ -204,7 +204,9 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       tarea vuelve a PENDIENTE desde cero. Mejor: guardar un commit WIP en su rama y retomarlo.
       > R04: freno o Ctrl-C guardan un commit WIP en `<rama>--Txx`; al reanudar se retoma sin commit sobre la base.
       > Lo ya aprobado no se vuelve a pagar: va directo a integrar.
-- [ ] Si el integrador no resuelve un conflicto, la tarea queda FALLÓ. Mejor: reintentarla sobre la base nueva.
+- [x] Si el integrador no resuelve un conflicto, la tarea queda FALLÓ. Mejor: reintentarla sobre la base nueva.
+      > D02: vuelve a PENDIENTE una vez (respaldo de lo aprobado, rama sobre la base nueva, intentos a 0);
+      > si vuelve a chocar, FALLÓ. La marca es el evento `reintento-base`: cuenta para toda la vida de la tarea.
 - [ ] Una fuente tipo `PENDIENTES.md` se vuelve a planear entera cuando cambia (el planificador ve las tareas
       existentes y no debería duplicarlas, pero gasta). Mejor: mandar solo el diff de la fuente.
 - [ ] Con el árbol sucio no arranca; la skill hace commit de `loopeable.toml`, pero a mano hay que hacerlo.

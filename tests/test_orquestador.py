@@ -775,15 +775,50 @@ def test_merge_limpio_que_rompe_las_pruebas_no_se_integra(tmp_path):
              archivos={"lib.txt": "foo\n"}, toml=["[hecho]", f"pruebas = ['{prueba}']"])
     antes = len(falsa().LLAMADAS)
     res, est = correr(r)
-    assert sorted(estados(est).values()) == ["FALLÓ", "HECHA"]
-    fallo = next(t for t in est.todas() if t["estado"] == "FALLÓ")
-    assert "pruebas rotas" in fallo["nota"]
+    # D02: tras el integrador se rehace sobre la base nueva, donde sus pruebas fallan siempre igual → ESTANCADA
+    assert sorted(estados(est).values()) == ["ESTANCADA", "HECHA"]
+    fallo = next(t for t in est.todas() if t["estado"] == "ESTANCADA")
     assert [rol for rol, _ in falsa().LLAMADAS[antes:]].count("integrador") == 1   # tuvo su oportunidad
     assert sh(r, "git", "branch", "--show-current").strip() == res["rama"]
     assert subprocess.run(["bash", "-c", prueba], cwd=r).returncode == 0     # la rama de integración sigue sana
     # lo aprobado no se pierde: queda en el respaldo, sin el merge fallido
-    copia = fallo["nota"].rsplit(" ", 1)[1]
+    copia = next(e["texto"] for e in est.eventos(fallo["id"]) if e["tipo"] == "reintento-base")
     assert sh(r, "git", "log", "-1", "--format=%s", copia).startswith(f"loopeable {fallo['id']}: ")
+
+
+def test_choque_sin_resolver_se_rehace_una_vez_sobre_la_base_nueva(tmp_path):
+    # D02: si el integrador no resuelve el choque, la tarea vuelve a PENDIENTE (una vez) con su rama sobre la base
+    # nueva, en vez de quedar FALLÓ. Las dos "choca" escriben comun.txt; la que integra segunda choca y el
+    # integrador se niega; rehecha encima de la otra, mezcla limpio.
+    r = repo(tmp_path, [{"titulo": "choca comun.txt version-1"}, {"titulo": "choca comun.txt version-2"}],
+             paralelo=2)
+    antes = len(falsa().LLAMADAS)
+    res, est = correr(r)
+    assert set(estados(est).values()) == {"HECHA"}
+    nuevas = falsa().LLAMADAS[antes:]
+    assert [rol for rol, _ in nuevas].count("integrador") == 1
+    assert [rol for rol, _ in nuevas].count("implementador") == 3            # la que chocó se hizo dos veces
+    rehecha = [t for t in est.todas() if est.contar_eventos(t["id"], "reintento-base")]
+    assert len(rehecha) == 1
+    copia = next(e["texto"] for e in est.eventos(rehecha[0]["id"]) if e["tipo"] == "reintento-base")
+    assert sh(r, "git", "log", "-1", "--format=%s", copia).startswith(f"loopeable {rehecha[0]['id']}: ")
+    assert "<<<<<<<" not in sh(r, "git", "show", f"{res['rama']}:comun.txt")
+
+
+def test_choque_sin_resolver_dos_veces_queda_fallo(tmp_path, monkeypatch):
+    # D02: el reintento sobre la base nueva es uno solo; si vuelve a chocar, FALLÓ.
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], paralelo=1)
+
+    async def no_integra(self, *a, **k):
+        return False
+
+    monkeypatch.setattr(Orquestador, "_integrar", no_integra)
+    antes = len(falsa().LLAMADAS)
+    res, est = correr(r)
+    assert estados(est) == {"escribe a.txt uno": "FALLÓ"}
+    assert [rol for rol, _ in falsa().LLAMADAS[antes:]].count("implementador") == 2
+    assert est.contar_eventos("T01", "reintento-base") == 1
+    assert "también tras rehacerla" in est.tarea("T01")["nota"]
 
 
 def test_freno_a_media_tarea_guarda_wip_y_lo_retoma(tmp_path, monkeypatch):

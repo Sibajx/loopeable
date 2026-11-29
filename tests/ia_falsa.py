@@ -17,7 +17,8 @@
                                   con ProcessError y el motivo solo en stderr (como en la corrida real del 27-nov)
     "sin-saldo"                   la sesión siempre topa su presupuesto (error "Reached maximum budget")
     "limite-uso"                  la cuenta agotó su límite de uso: error del API con HTTP 429 y costo 0
-- integrador: resuelve conflictos quedándose con las dos versiones, sin marcadores.
+    "choca <archivo> <texto>"     como "escribe", pero el integrador no resuelve sus choques → NO_PUDE
+- integrador: resuelve conflictos quedándose con las dos versiones, sin marcadores (salvo las "choca").
 - revisor: aprueba todo salvo "rechaza-una-vez" la primera vez.
 """
 import json
@@ -50,7 +51,7 @@ def responder(rol, prompt, cwd, esquema, sesion=None):
         return {"datos": json.loads(plan.group(1)), "costo": 0.01}
 
     if rol == "implementador":
-        if titulo.startswith("escribe "):
+        if titulo.startswith(("escribe ", "choca ")):
             _, archivo, texto = titulo.split(" ", 2)
             (cwd / archivo).write_text(texto + "\n")
             return {"datos": {"estado": "LISTO"}, "costo": 0.02}
@@ -100,6 +101,8 @@ def responder(rol, prompt, cwd, esquema, sesion=None):
         return {"datos": {"estado": "NO_PUDE", "nota": "no sé"}, "costo": 0.01}
 
     if rol == "integrador":
+        if re.search(r"T\d+ · choca ", prompt):
+            return {"datos": {"estado": "NO_PUDE", "nota": "no sé mezclar esto"}, "costo": 0.02}
         for f in cwd.iterdir():
             if f.is_file() and "<<<<<<<" in f.read_text(errors="ignore"):
                 limpio = [l for l in f.read_text().splitlines() if not re.match(r"^(<<<<<<<|=======|>>>>>>>)", l)]

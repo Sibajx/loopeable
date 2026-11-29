@@ -109,6 +109,9 @@ class Estado:
         q = "SELECT * FROM eventos" + (" WHERE tarea=?" if tarea else "") + " ORDER BY ts DESC LIMIT ?"
         return [dict(r) for r in self.db.execute(q, ((tarea, limite) if tarea else (limite,)))]
 
+    def contar_eventos(self, tarea: str, tipo: str) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM eventos WHERE tarea=? AND tipo=?", (tarea, tipo)).fetchone()[0]
+
     def fuente_vista(self, ruta: str, huella: str) -> bool:
         r = self.db.execute("SELECT huella FROM fuentes WHERE ruta=?", (ruta,)).fetchone()
         return bool(r and r[0] == huella)
