@@ -78,7 +78,7 @@ A mano:
 loopeable iniciar                 # plantilla de loopeable.toml ([modelos] y [rutas] comentados, con sus valores por defecto)
 echo "- agregar X…" > .loopeable/bandeja/ideas.md
 git add loopeable.toml && git commit -m "loopeable"
-loopeable planear                 # tareas propuestas en .loopeable/TABLERO.md
+loopeable planear                 # tareas propuestas en .loopeable/TABLERO.md, con su costo estimado
 loopeable aprobar todas
 loopeable correr                  # horas: en segundo plano, tmux, Docker o server
 loopeable correr --cada 2h        # repite planear+correr cada 2 h hasta `parar` (--vueltas N para acotarlo)
@@ -90,6 +90,11 @@ loopeable reintentar T05          # solo FALLÓ / ESTANCADA / NO_PUDE
 loopeable parar                   # alto limpio
 loopeable receta                  # recetas listas; `loopeable receta cobertura` la deja en la bandeja
 ```
+**Costo estimado**: `planear` y el aviso de «plan listo para aprobar» muestran ~USD por tarea y el total (una vuelta
+de implementador + revisión), con el promedio de las sesiones anteriores guardadas en `estado.db` o, sin historia,
+0.15 (implementador) + 0.50 (revisión completa); la revisión se pondera por cuántas fueron chicas (~0.12). Si el
+total supera lo que queda de `usd`, avisa. Es solo un aviso: los reintentos no entran y el tope en código sigue
+mandando.
 **Recetas listas** (`src/loopeable/recetas/*.md`): `loopeable receta` las lista y `loopeable receta <nombre>` deja
 `.loopeable/bandeja/receta-<nombre>.md` (no pisa una que ya esté) e imprime un trozo de `loopeable.toml` sugerido,
 que mezclas a mano: tu archivo no se toca. `arreglar-ci` (una tarea por causa de falla hasta que la suite pase, sin

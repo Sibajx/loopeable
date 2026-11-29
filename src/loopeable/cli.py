@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 from . import config
-from .estado import Estado, texto_metricas
+from .estado import Estado, texto_estimado, texto_metricas
 
 
 AVISO_WINDOWS = ("loopeable no corre en Windows nativo: necesita bash, señales POSIX y git worktrees. "
@@ -253,6 +253,9 @@ def main(argv=None):
         finally:
             orq.soltar_candado()
         print((raiz / ".loopeable" / "TABLERO.md").read_text())
+        porhacer = sum(t["estado"] in ("PROPUESTA", "PENDIENTE") for t in orq.est.todas())
+        if porhacer:
+            print(texto_estimado(orq.estimado(porhacer), porhacer))
         return
     if a.cmd == "correr" and cada:
         from .cada import repetir

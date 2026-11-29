@@ -65,6 +65,10 @@ plan+run, each round a fresh run starting that long after the previous one start
 project-wide (summed in `estado.db`), so repeating never spends more and a round that runs out of budget ends the
 loop; `loopeable parar` also stops it while waiting. Night mode on a server: `despliegue/loopeable-noche@.timer`
 starts `loopeable@<project>` every night at 23:00 and `horas` ends it (see `despliegue/SERVER.md`).
+Cost estimate: `planear` and the "plan ready to approve" notice show ~USD per task and in total (one implementer pass +
+review), averaging past sessions in `estado.db` or, with no history, 0.15 (implementer) + 0.50 (full review), weighted
+by how many reviews were small (~0.12). It warns when the total exceeds what is left of `usd`; it is only a warning
+(retries are not counted) and the budget cap is still enforced in code.
 New information? Drop another `.md` in `.loopeable/bandeja/`: a running `correr` plans it between sessions
 without restarting (same task and budget caps); otherwise the next run picks it up.
 A repo source such as `PENDIENTES.md` is re-planned from its diff only (last planned copy in `.loopeable/fuentes/`).

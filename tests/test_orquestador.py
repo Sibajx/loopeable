@@ -1234,3 +1234,29 @@ def test_base_de_notion_como_fuente_con_urllib_falso(tmp_path, monkeypatch):
     toml.write_text(toml.read_text().replace('token_env = "NOTION_PRUEBA"', 'token_env = "secret_abc-123"'))
     with pytest.raises(ValueError, match="NOMBRE de la variable"):
         config.cargar(r)
+
+
+def test_estimado_de_costo_antes_de_aprobar_con_defectos_e_historia(tmp_path, capsys):
+    from loopeable.estado import estimar_costo
+    e = estimar_costo({}, 2, 5.0)                                         # sin historia: valores por defecto
+    assert (e["por_tarea"], e["total"], e["supera"]) == (0.65, 1.3, False)
+    e = estimar_costo({"implementador": [0.1, 0.3], "revisor chico": [0.1] * 3, "revisor completo": [0.5]}, 4, 1.5)
+    assert e["por_tarea"] == pytest.approx(0.4) and e["supera"]           # 0.2 + (¾·0.1 + ¼·0.5)
+    r = repo(tmp_path, [{"titulo": f"escribe f{i}.txt x"} for i in range(3)], aprobar=True,
+             limites={"usd": 1, "usd_minimo_sesion": 0.25})
+    lineas = []
+    orq = Orquestador(r, config.cargar(r), log=lineas.append)
+    assert asyncio.run(orq.correr())["motivo"] == "esperando aprobación del plan"
+    plan = "\n".join(lineas)
+    assert "· ~0.65 USD" in plan and "~1.95 USD (3 × ~0.65" in plan and "costos por defecto" in plan
+    assert "supera lo que queda del tope" in plan                         # 1.95 > ~0.99 que quedan
+    main(["-C", str(r), "aprobar", "todas"])
+    assert set(estados(correr(r)[1]).values()) == {"HECHA"}               # deja historia en estado.db
+    (r / ".loopeable" / "bandeja" / "mas.md").write_text(
+        'Más\n```json\n{"tareas": [{"titulo": "escribe g.txt y", "prioridad": 2, "descripcion": "d", '
+        '"criterios": ["c"]}]}\n```\n')
+    capsys.readouterr()
+    main(["-C", str(r), "planear"])
+    salida = capsys.readouterr().out
+    assert "costos de corridas anteriores" in salida and "supera" not in salida   # IA falsa: centavos por sesión
+    assert "(1 × ~0.0" in salida                                         # solo la nueva está por hacer

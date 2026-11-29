@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import avisos, control, frenos, git_ops, ia, notion, roles
 from .config import ARCHIVO as CONFIG, avisos_plan, entorno_cuenta as config_entorno
-from .estado import Estado
+from .estado import Estado, estimar_costo, texto_estimado
 from .verificar import detectar_pruebas, huella, prueba_en_worktree, verificar
 
 APRENDIZAJES = "LOOPEABLE-APRENDIZAJES.md"
@@ -131,6 +131,10 @@ class Orquestador:
 
     def restante(self) -> float:
         return self.L["usd"] - self.est.gasto_total()
+
+    def estimado(self, tareas: int) -> dict:
+        """Costo estimado de `tareas` con los costos históricos de estado.db, frente a lo que queda del tope."""
+        return estimar_costo(self.est.costos_historicos(), tareas, self.restante())
 
     def minimo_sesion(self, tid: str = "", rol: str = "") -> float:
         """Tope mínimo útil de una sesión: usd_minimo_sesion, fraccion_util_sesion × usd_por_sesion y lo más caro
@@ -954,9 +958,10 @@ class Orquestador:
             self.log(f"⏹️  {f}")
         propuestas = [t for t in self.est.todas() if t["estado"] == "PROPUESTA"]
         if propuestas:
-            texto = "\n".join(f"{t['id']} [{t['prioridad']}] {t['titulo']}" +
-                              (f"\n     prueba propia (se ejecutará): {t['prueba']}" if t["prueba"] else "")
-                              for t in propuestas)
+            e = self.estimado(len(propuestas))
+            texto = "\n".join(f"{t['id']} [{t['prioridad']}] {t['titulo']} · ~{e['por_tarea']:.2f} USD" +
+                               (f"\n     prueba propia (se ejecutará): {t['prueba']}" if t["prueba"] else "")
+                               for t in propuestas) + "\n\n" + texto_estimado(e, len(propuestas))
             self.log(f"\n📝 Plan listo, esperando tu OK:\n{texto}\n\nApruébalo con: loopeable aprobar todas")
             self.avisar("loopeable: plan listo para aprobar", texto + self._como_ordenar())
             if not await self.esperar_ordenes():
@@ -978,7 +983,9 @@ class Orquestador:
                     motivo = str(f)
                 propuestas = [t for tid in nuevas if (t := self.est.tarea(tid))["estado"] == "PROPUESTA"]
                 if propuestas:
-                    texto = "\n".join(f"{t['id']} [{t['prioridad']}] {t['titulo']}" for t in propuestas)
+                    e = self.estimado(len(propuestas))
+                    texto = "\n".join(f"{t['id']} [{t['prioridad']}] {t['titulo']} · ~{e['por_tarea']:.2f} USD"
+                                       for t in propuestas) + "\n\n" + texto_estimado(e, len(propuestas))
                     self.log(f"📝 Tareas nuevas esperando tu OK (las demás siguen):\n{texto}\n"
                              "Apruébalas con: loopeable aprobar todas")
                     self.avisar("loopeable: tareas nuevas para aprobar", texto + self._como_ordenar())

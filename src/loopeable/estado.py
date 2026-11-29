@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -81,6 +82,36 @@ def calcular_metricas(tarea: dict, sesiones: list[dict], eventos: list[dict], ah
             "vueltas": sum(s["rol"] == "implementador" for s in sesiones), "sesiones": len(sesiones),
             "rechazos": rechazos, "motivos_rechazo": motivos, "modelos": modelos, "costo_por_rol": costo_rol,
             "segundos_ia": round(sum(s["segundos"] or 0.0 for s in sesiones), 1), "duracion_s": round(duracion, 1)}
+
+
+# Costo por sesión (USD) si estado.db aún no tiene historia de ese rol: lo medido en las primeras corridas reales.
+# El planificador (~0.27) no entra: cuando se muestra el estimado, el plan ya está hecho y pagado.
+COSTO_DEFECTO = {"implementador": 0.15, "revisor chico": 0.12, "revisor completo": 0.5}
+
+
+def estimar_costo(historico: dict[str, list[float]], tareas: int, restante: float) -> dict:
+    """Estimado de una vuelta por tarea: implementador + revisión. Cada rol usa el promedio de `historico` (costos de
+    sesiones pasadas) o COSTO_DEFECTO. La revisión se pondera por cuántas fueron chicas o completas; sin historia,
+    completa (el estimado avisa, mejor que sobre). Los reintentos no entran: el tope en código sigue mandando."""
+    prom = {r: (sum(historico[r]) / len(historico[r]) if historico.get(r) else c) for r, c in COSTO_DEFECTO.items()}
+    chicas, completas = len(historico.get("revisor chico", [])), len(historico.get("revisor completo", []))
+    p_chica = chicas / (chicas + completas) if chicas + completas else 0.0
+    revision = p_chica * prom["revisor chico"] + (1 - p_chica) * prom["revisor completo"]
+    por_tarea = round(prom["implementador"] + revision, 2)
+    total = round(por_tarea * tareas, 2)
+    return {"por_tarea": por_tarea, "total": total, "implementador": round(prom["implementador"], 2),
+            "revision": round(revision, 2), "historico": bool(historico.get("implementador")),
+            "restante": round(restante, 2), "supera": total > restante}
+
+
+def texto_estimado(e: dict, tareas: int) -> str:
+    L = (f"💵 Estimado: ~{e['total']:.2f} USD ({tareas} × ~{e['por_tarea']:.2f}: implementador {e['implementador']:.2f}"
+         f" + revisión {e['revision']:.2f}; {'costos de corridas anteriores' if e['historico'] else 'costos por defecto'}"
+         f", una vuelta por tarea). Quedan {max(0.0, e['restante']):.2f} USD del tope.")
+    if e["supera"]:
+        L += (f"\n⚠️  El estimado supera lo que queda del tope ({max(0.0, e['restante']):.2f} USD): aprueba menos "
+              "tareas o sube [limites] usd; si no, la corrida frenará a medias.")
+    return L
 
 
 class Estado:
@@ -178,6 +209,18 @@ class Estado:
             evs.setdefault(r["tarea"], []).append(dict(r))
         ahora = time.time()
         return {t["id"]: calcular_metricas(t, ses.get(t["id"], []), evs.get(t["id"], []), ahora) for t in ts}
+
+    def costos_historicos(self) -> dict[str, list[float]]:
+        """Costo de cada sesión pasada por rol, leído de los eventos («0.123 USD · chico (…)»); la revisión se separa
+        en «revisor chico» y «revisor completo». Las sesiones sin costo (error antes de gastar) no cuentan."""
+        r: dict[str, list[float]] = {}
+        for e in self.db.execute("SELECT tipo, texto FROM eventos WHERE tipo IN ('implementador','revisor')"):
+            m = re.match(r"(\d+(?:\.\d+)?) USD(?: · (chico|completo))?", e["texto"] or "")
+            if not m or float(m.group(1)) <= 0:
+                continue
+            rol = e["tipo"] if e["tipo"] != "revisor" else f"revisor {m.group(2) or 'completo'}"
+            r.setdefault(rol, []).append(float(m.group(1)))
+        return r
 
     # ── eventos, fuentes, meta ──
     def evento(self, tarea: str, tipo: str, texto: str = ""):
