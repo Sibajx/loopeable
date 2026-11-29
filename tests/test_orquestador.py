@@ -1339,6 +1339,7 @@ def test_leccion_de_varias_lineas_se_aplana_y_no_se_repite(tmp_path):
     from loopeable.orquestador import ACUMULADAS, unir_lecciones
     r = repo(tmp_path, [])
     orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    git_ops.preparar_rama(r, orq.rama)          # la lección solo se commitea en la rama de integración
     t = {"id": "T01", "titulo": "multilinea", "cuerpo": ""}
     for _ in range(2):
         asyncio.run(orq._leccion(t, [], "HECHA"))
@@ -1959,3 +1960,53 @@ def test_no_pude_guarda_lo_hecho_en_una_rama_de_rescate(tmp_path, monkeypatch):
     for b in sh(r, "git", "branch").splitlines():          # la rama de la tarea volvió a la base: reintentar es limpio
         if b.strip(" *+").endswith("--T01"):
             assert "a.txt" not in sh(r, "git", "ls-tree", "--name-only", b.strip(" *+"))
+
+
+@pytest.mark.parametrize("cuando", ["antes-del-revisor", "antes-de-integrar"])
+def test_checkout_de_la_raiz_a_media_corrida_frena_y_no_commitea_en_main(tmp_path, monkeypatch, cuando):
+    # Revisión #1: si el usuario hace `git checkout main` a media corrida, integrar() fallaba con ErrorGit, la tarea
+    # quedaba FALLÓ tras pagar, se pagaba el vigía y la lección se commiteaba en main.
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], paralelo=1)
+    main_antes = sh(r, "git", "rev-parse", "main").strip()
+    original, hecho = Orquestador.sesion, []
+
+    async def sesion(self, rol, *a, **k):
+        if rol == "revisor" and cuando == "antes-del-revisor" and not hecho:
+            hecho.append(rol)
+            sh(r, "git", "checkout", "-q", "main")
+        res = await original(self, rol, *a, **k)
+        if rol == "revisor" and cuando == "antes-de-integrar" and not hecho:
+            hecho.append(rol)                        # tras el último freno() y antes del merge
+            sh(r, "git", "checkout", "-q", "main")
+        return res
+
+    monkeypatch.setattr(Orquestador, "sesion", sesion)
+    antes = len(falsa().LLAMADAS)
+    res, est = correr(r)
+    t = est.todas()[0]
+    assert t["estado"] == "PENDIENTE" and "no en loopeable/" in res["motivo"], (t, res)   # freno, no FALLÓ
+    assert sh(r, "git", "rev-parse", "main").strip() == main_antes        # nada se commiteó en main
+    assert "vigia" not in [rol for rol, _ in falsa().LLAMADAS[antes:]]     # ni se pagó la lección
+    sh(r, "git", "checkout", "-q", res["rama"])                         # al volver y reanudar, se integra
+    res, est = correr(r)
+    assert set(estados(est).values()) == {"HECHA"}, res
+    assert sh(r, "git", "show", f"{res['rama']}:a.txt").strip() == "uno"
+
+
+def test_leccion_nunca_se_commitea_fuera_de_la_rama(tmp_path, monkeypatch):
+    from loopeable import ia
+    r = repo(tmp_path, [])
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    orq.preparar()
+    main_antes = sh(r, "git", "rev-parse", "main").strip()
+
+    async def vigia(self, rol, *a, **k):            # el checkout llega mientras el vigía escribe la lección
+        sh(r, "git", "checkout", "-q", "main")
+        return ia.Resultado(datos={"leccion": "prueba antes de integrar"})
+
+    monkeypatch.setattr(Orquestador, "sesion", vigia)
+    asyncio.run(orq._leccion({"id": "T01", "titulo": "x", "cuerpo": "y"}, [], "FALLÓ"))
+    assert sh(r, "git", "rev-parse", "main").strip() == main_antes
+    assert not (r / "LOOPEABLE-APRENDIZAJES.md").exists()                # ni se escribió en el árbol de main
+    assert "prueba antes de integrar" in (orq.dir / "aprendizajes.md").read_text()   # queda en .loopeable/
+    orq.soltar_candado()

@@ -104,6 +104,7 @@ class Orquestador:
         self.callar_vacia = False                   # --cada: sin aviso final si la vuelta no tuvo nada que hacer
         self.anterior: dict | None = None           # --cada: resultado de la vuelta anterior (callar la repetida)
         self.corte: str | None = None               # límite de uso o error de la API: frena la corrida entera
+        self.en_rama = False                        # preparar() ya dejó la raíz en self.rama: freno() lo vigila
         self.sin_saldo: str | None = None           # una sesión no alcanzó su tope útil: no se lanzan más tareas
                                                     # (las ya en curso siguen con su propio mínimo)
         self.reservado = 0.0                        # suma de los topes de las sesiones en curso
@@ -194,12 +195,21 @@ class Orquestador:
                     f"{self.minimo_sesion():.2f})")
         if time.time() - self.inicio >= self.L["horas"] * 3600:
             return f"límite de tiempo ({self.L['horas']} h)"
+        # Si alguien cambió de rama la raíz (git checkout main) ninguna tarea podrá integrarse y las lecciones se
+        # commitearían en esa otra rama: se corta la corrida entera en vez de pagar sesiones que no van a ningún lado.
+        if self.en_rama and (actual := git_ops.rama_actual(self.raiz)) != self.rama:
+            self.corte = self._fuera_de_rama(actual)
+            return self.corte
         # Si main/master se movió, ninguna tarea podrá integrarse: se corta aquí en vez de pagar las que faltan.
         try:
             git_ops.exigir_intactas(self.raiz, self.protegidas)
         except git_ops.ErrorProtegidas as e:
             return str(e)
         return None
+
+    def _fuera_de_rama(self, actual: str) -> str:
+        return (f"la raíz está en {actual or 'HEAD suelto'} y no en {self.rama}: alguien cambió de rama a media "
+                f"corrida; vuelve con `git checkout {self.rama}` y reanuda con `loopeable correr`")
 
     def _textos_lecciones(self) -> tuple[str, str]:
         """(acumuladas en .loopeable/, las del repo): las de la rama base pueden faltar si nunca se hizo merge."""
@@ -349,6 +359,7 @@ class Orquestador:
         except git_ops.ErrorGit as e:
             raise SystemExit(f"No pude pasar a la rama {self.rama} con tus cambios sin commit (chocan con ella): haz "
                              f"commit o guárdalos (`git stash`) y vuelve a correr.\n{e}") from None
+        self.en_rama = True
         rutas = [git_ops.ruta_porcelain(l) for l in sucios]
         if rutas == [CONFIG] and self.rama not in git_ops.PROTEGIDAS and \
                 git_ops.git(self.raiz, "branch", "--show-current") == self.rama:
@@ -874,6 +885,11 @@ class Orquestador:
             # en el repo), luego el archivo del repo.
             self.dir.mkdir(parents=True, exist_ok=True)
             (self.dir / ACUMULADAS).write_text(CABECERA_APRENDIZAJES + "".join(l + "\n" for l in todas) + linea)
+            # Nunca en otra rama: si alguien hizo checkout (main) a media corrida, el commit caería ahí. La lección
+            # ya quedó en .loopeable/ y entra al repo con la próxima que se escriba en la rama de integración.
+            if (actual := git_ops.rama_actual(self.raiz)) != self.rama:
+                self.est.evento(t["id"], "leccion-fuera-de-rama", self._fuera_de_rama(actual))
+                return
             p = self.raiz / APRENDIZAJES
             p.write_text((del_repo or CABECERA_APRENDIZAJES) + linea)
             git_ops.git(self.raiz, "add", APRENDIZAJES)
@@ -941,6 +957,11 @@ class Orquestador:
                                  self.rama)
             except git_ops.ErrorProtegidas as e:
                 raise Freno(str(e)) from e         # lo aprobado sigue en su rama y se integra al reanudar
+            except git_ops.ErrorRamaRaiz as e:
+                # Alguien cambió de rama la raíz entre el último freno() y el merge: no es culpa de la tarea (no
+                # cuenta como FALLÓ ni pide lección). Se frena la corrida; lo aprobado se integra al reanudar.
+                self.corte = self._fuera_de_rama(git_ops.rama_actual(self.raiz))
+                raise Freno(self.corte) from e
             except git_ops.ErrorGit as e:
                 if not git_ops.sucio(self.raiz):
                     raise

@@ -224,14 +224,24 @@ def exigir_intactas(raiz: Path, antes: dict[str, str]):
                            f"{ahora[:8] or 'borrada'}): no integro ni entrego nada; revisa quién la movió")
 
 
+class ErrorRamaRaiz(ErrorGit):
+    """La raíz ya no está en la rama de integración (alguien hizo checkout a media corrida): el orquestador lo
+    convierte en Freno de la corrida entera."""
+
+
+def rama_actual(raiz: Path) -> str:
+    """Rama en la que está la raíz ("" si HEAD está suelto)."""
+    return git(raiz, "branch", "--show-current", check=False)
+
+
 def integrar(raiz: Path, rama_tarea: str, mensaje: str, protegidas: dict[str, str] | None = None,
              rama: str = ""):
     """La rama de la tarea ya contiene a la de integración, así que esto no puede chocar. Antes comprueba que main
     no se movió y que la raíz sigue en la rama de integración."""
     if protegidas is not None:
         exigir_intactas(raiz, protegidas)
-    if rama and (actual := git(raiz, "branch", "--show-current")) != rama:
-        raise ErrorGit(f"la raíz está en {actual or 'HEAD suelto'} y no en {rama}: no integro")
+    if rama and (actual := rama_actual(raiz)) != rama:
+        raise ErrorRamaRaiz(f"la raíz está en {actual or 'HEAD suelto'} y no en {rama}: no integro")
     git(raiz, "-c", "user.name=loopeable", "-c", "user.email=loopeable@localhost",
         "merge", "--no-ff", "-q", "-m", mensaje, rama_tarea)
 
