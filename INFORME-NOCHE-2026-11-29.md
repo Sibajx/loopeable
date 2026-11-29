@@ -133,6 +133,8 @@ cambié o decidí, para revisarla en la mañana.
 
 - Q02b (misma revisión): `_tmp` hacía `mkdir` de `<worktree>/.loopeable-tmp` y lanzaba si ahí había un ARCHIVO con ese nombre (tumbaba la sesión), y EXCLUIR solo tenía `.loopeable-tmp/` (que en git solo cubre carpetas), así que ese archivo podía entrar a un commit con `git add -A`. Ahora EXCLUIR también tiene `.loopeable-tmp` sin barra, y `_tmp` (ya no estático) atrapa el `OSError`: la sesión sigue sin TMPDIR propio y queda un evento `tmp` en la tarea. DECISIÓN TOMADA: no borrar ni renombrar el archivo que ocupa el nombre (podría ser del usuario); solo se registra y la sesión usa el TMPDIR heredado. Prueba nueva (archivo `.loopeable-tmp` en el cwd de la sesión): falla sin el arreglo. Suite: 346 pasan y 1 se salta.
 
+- Q03a (revisión de código #2 + seguridad): las rutas prohibidas por defecto no cubrían las credenciales de las herramientas. Ahora `DEFECTO["rutas"]["prohibidas"]` (y la plantilla de `iniciar`) también tiene `**/.credentials.json`, `**/.netrc`, `**/.git-credentials`, `**/.npmrc`, `**/.pypirc`, `**/.aws/**`, `**/.config/gh/**`, `**/.ssh/**`, `**/.docker/config.json` y `**/.kube/config`, dentro y fuera del proyecto. `glob_prohibido` compara los patrones con carpeta (`.kube/config`, `.ssh/**`) contra la cola del glob con sus carpetas, no contra el nombre suelto: si no, `grep -rn "conf*"` o `ls *` se negaban. Un glob sin letras (`.aws/*`) ahora cuenta por su carpeta. Un proyecto con un `.npmrc` sin token tiene que sacarlo de su `[rutas] prohibidas`. Prueba nueva: falla sin el arreglo. Suite: 347 pasan y 1 se salta.
+
 ## Lo que queda abierto
 
 Estado al cierre: suite completa en verde (336 pasan, 1 se salta). Nada se mezcló a `main` ni se subió.

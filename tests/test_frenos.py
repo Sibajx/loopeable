@@ -395,3 +395,19 @@ def test_readme_seguridad_dice_el_alcance_real():
         assert "`.github/workflows/`" in seccion and "dependabot.yml" in seccion, readme
         for d in salidas + ["LOOPEABLE_DOMINIOS_EXTRA"]:
             assert d in seccion, (readme, d)
+
+
+def test_credenciales_de_herramientas_prohibidas_por_defecto():
+    # .credentials.json de Claude, gh, AWS, netrc, git, npm, PyPI, ssh, docker y kubectl: ni dentro ni fuera.
+    for ruta in ["/proy/.netrc", "/proy/.git-credentials", "/proy/.npmrc", "/proy/.pypirc",
+                 "/proy/.claude/.credentials.json", "/proy/.aws/credentials", "/proy/.config/gh/hosts.yml",
+                 "/proy/.ssh/config", "/proy/.docker/config.json", "/proy/.kube/config"]:
+        assert "prohibida" in (negar("Read", {"file_path": ruta}) or ""), ruta
+    for cmd in ["cat .netrc", "cat .aws/credentials", "head .ssh/config", "cat .config/gh/hosts.yml"]:
+        assert "prohibida" in (negar("Bash", {"command": cmd}) or ""), cmd
+    assert not negar("Read", {"file_path": "/proy/.config/app.yml"})
+    assert not negar("Read", {"file_path": "/proy/docs/kube/config.md"})
+    # Un comodín alcanza la carpeta de credenciales (`.ssh/*`), pero no por compartir un nombre suelto (`conf*`).
+    assert negar("Bash", {"command": "cat .ssh/*"}) and negar("Glob", {"pattern": ".aws/*"})
+    for cmd in ["ls conf*", "ls .config/*", "wc -l src/*"]:
+        assert not negar("Bash", {"command": cmd}), cmd

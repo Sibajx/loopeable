@@ -146,12 +146,20 @@ def _expandir(palabra: str, raiz: Path) -> list[str]:
 
 
 def glob_prohibido(glob: str, prohibidas: list[str]) -> str | None:
-    """Si un comodín (`.e*`, `*.pem`) alcanza a un archivo prohibido. Uno sin letras (`*`, `*.*`) no cuenta."""
+    """Si un comodín (`.e*`, `*.pem`, `.ssh/*`) alcanza a un archivo prohibido. Un nombre sin letras (`*`, `*.*`)
+    solo cuenta por la carpeta que lo precede."""
     nombre = Path(glob).name
-    if not re.sub(r"[*?\[\].]", "", nombre):
-        return None
+    sin_letras = not re.sub(r"[*?\[\].]", "", nombre)
     for patron in prohibidas:
-        if fnmatch.fnmatch(_ejemplo(patron), nombre):
+        resto = patron[3:] if patron.startswith("**/") else patron
+        if "/" in resto.rstrip("/"):
+            # `**/.kube/config`, `**/.ssh/**`: el ejemplo lleva sus carpetas (`.kube/config`, `.ssh/x`) y se compara
+            # con la cola del glob, no con el nombre suelto (si no, `conf*` o `x*` alcanzarían a cualquiera).
+            ejemplo = Path(re.sub(r"\*+|\?", "x", resto)).parts
+            cola = Path(glob).parts[-len(ejemplo):]
+            if len(cola) == len(ejemplo) and all(fnmatch.fnmatchcase(e, g) for e, g in zip(ejemplo, cola)):
+                return patron
+        elif not sin_letras and fnmatch.fnmatch(_ejemplo(patron), nombre):
             return patron
     return None
 

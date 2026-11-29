@@ -54,7 +54,10 @@ DEFECTO: dict = {
         # ni leer ni escribir (secretos)
         "prohibidas": [".env", ".env.*", "**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*",
                        "**/id_ed25519*", "**/id_ecdsa*", "**/id_dsa*",
-                       "**/*.p12", "**/credentials*.json", "**/secrets*"],
+                       "**/*.p12", "**/credentials*.json", "**/secrets*",
+                       # credenciales de herramientas (Claude, gh, AWS, git, npm, PyPI, ssh, docker, kubectl)
+                       "**/.credentials.json", "**/.netrc", "**/.git-credentials", "**/.npmrc", "**/.pypirc",
+                       "**/.aws/**", "**/.config/gh/**", "**/.ssh/**", "**/.docker/config.json", "**/.kube/config"],
         # se pueden leer pero no escribir
         # (también desde Bash: ahí no se distingue leer de escribir). .claude/, .mcp.json y CLAUDE.md los carga el
         # SDK en la siguiente sesión: un agente que los cambie se daría permisos o instrucciones a sí mismo.
@@ -352,7 +355,10 @@ bloquear_en = ["🔴"]
 # permitidas = []                      # vacío = todo, salvo las prohibidas
 # prohibidas = [".env", ".env.*", "**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*",
 #               "**/id_ed25519*", "**/id_ecdsa*", "**/id_dsa*",
-#               "**/*.p12", "**/credentials*.json", "**/secrets*"]   # ni leer ni escribir
+#               "**/*.p12", "**/credentials*.json", "**/secrets*",
+#               "**/.credentials.json", "**/.netrc", "**/.git-credentials", "**/.npmrc", "**/.pypirc",
+#               "**/.aws/**", "**/.config/gh/**", "**/.ssh/**", "**/.docker/config.json",
+#               "**/.kube/config"]                                   # ni leer ni escribir
 # solo_lectura = [".git", ".git/**", "**/.git/**", ".github/workflows/**", "loopeable.toml",
 #                 ".claude/**", ".mcp.json", "CLAUDE.md"]            # leer sí, escribir no
 
