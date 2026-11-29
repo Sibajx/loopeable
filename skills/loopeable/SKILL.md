@@ -24,8 +24,10 @@ agrupada (con opciones y un valor recomendado en cada una):
 1. **Carpeta o repo.** Por defecto, el directorio actual. Debe ser un repo de git (si no, ofrece `git init`).
 2. **Objetivo**: una o dos frases de qué debe lograrse.
 3. **Trabajo**: de dónde salen las tareas — lo que el usuario escribe ahora (lo guardas como
-   `.loopeable/bandeja/<fecha>-<tema>.md`), un archivo del repo (p. ej. `PENDIENTES.md`) o ambos. Lo que vaya
-   llegando después se agrega a la bandeja y se vuelve a correr.
+   `.loopeable/bandeja/<fecha>-<tema>.md`), un archivo del repo (p. ej. `PENDIENTES.md`), issues de GitHub con la
+   etiqueta `loopeable` (`"github"`, vía `gh`), una base de Notion (`"notion"` + `[notion] token_env` y `base`) o
+   varios. Lo que vaya llegando después se agrega a la bandeja y se vuelve a correr. Si encaja una receta lista,
+   ofrécela (`loopeable receta`).
 4. **Qué es "hecho"**: corre `loopeable -C <carpeta> pruebas` y muestra los comandos detectados; el usuario confirma
    o corrige. Criterios extra que apliquen a todas las tareas.
 5. **Hasta dónde**: tope de USD, horas, intentos por tarea, total de tareas, profundidad de subtareas (loops que crean
@@ -37,17 +39,21 @@ agrupada (con opciones y un valor recomendado en cada una):
    security-suite? (pide la ruta a su clon). ¿PR en borrador al final?
 8. **Dónde corre**: aquí en segundo plano, en Docker (recomendado si el proyecto tiene secretos cerca: los agentes
    tienen Bash) o en un server 24/7 (ver `despliegue/SERVER.md` del repo de loopeable).
-9. **Avisos**: tema de ntfy y/o bot de Telegram para el celular.
+9. **Avisos**: tema de ntfy y/o bot de Telegram para el celular. Si quiere aprobar y contestar desde ahí, `[control]`
+   (comentario en el PR con `pr_autores`, o el chat de Telegram; un bot por proyecto).
 10. **Cuenta: ¿qué plan tiene y con qué se paga?** Primero el plan (`[cuenta] plan`), porque cambia lo que conviene:
 
     | Plan | ¿Puede usar su plan? | Créditos mensuales de API incluidos | Sugerencia con `modo = "plan"` |
     |---|---|---|---|
     | Free | No: Free no incluye Claude Code | No | Solo `modo = "api"` con key de platform.claude.com |
     | Pro | Sí, con límites chicos | No | `paralelo = 1`, Sonnet para planificar y revisar, corridas cortas |
-    | Max | Sí (5× o 20× Pro) | Sí (Max 5x/20x) | `paralelo = 2`, Opus solo para planear |
-    | Ultra | Sí, el más holgado | Sí | `paralelo = 4`, Opus para planear y revisar |
-    | Team | Sí, según el asiento (estándar o premium) | Sí, compartidos en el equipo | `paralelo = 2`, Sonnet; confirmar con el admin |
-    | Enterprise | Sí, si su asiento incluye Claude Code | No | `paralelo = 2`; puede facturarse a precios de API: preguntar al admin |
+    | Max | Sí (5× Pro) | Sí, 100 USD/mes | `paralelo = 2`, Opus solo para planear |
+    | Ultra | Sí, el más holgado (10× Pro por semana, sin límite de 5 h) | Sí, 200 USD/mes | `paralelo = 4`, Opus para planear y revisar |
+    | Team | Sí, en asiento estándar o premium (premium: 5× el estándar) | Sí, hasta 500 USD/mes compartidos en el equipo | `paralelo = 2`, Sonnet; confirmar con el admin |
+    | Enterprise | Sí | No | `paralelo = 2`; el uso se cobra a precios de API: preguntar al admin |
+
+    Tabla revisada contra claude.com/pricing el 2026-11-29 (Max ya no tiene variante 20×: el escalón de arriba
+    es Ultra). Si algo no cuadra con lo que ve el usuario, manda la página.
 
     Si no sabe su plan: claude.ai → Configuración → Facturación. Luego el modo de pago (recomendado: plan, salvo Free):
     - **Plan** (`modo = "plan"`, por defecto): usa la sesión de Claude Code de esta máquina. No hay cobros
@@ -62,11 +68,11 @@ agrupada (con opciones y un valor recomendado en cada una):
     Nunca escribas la key en loopeable.toml ni la pongas en su `~/.zshrc`/`~/.bashrc`: si `ANTHROPIC_API_KEY`
     queda global, su Claude Code interactivo también la usaría. Si elige API y el archivo no existe, dale los
     comandos para crearlo (`install -m 600 /dev/null <ruta>` y que él pegue la key; tú no la pidas en el chat).
-11. **Perfil**: propón uno según el repo — `security-suite`, `python`, `firmware-esp32` o `generico` — o una ruta a un
-    `.md` propio con secciones `## Contexto` y `## Revisión`.
+11. **Perfil**: propón uno según el repo — `security-suite`, `python`, `node` (también TypeScript), `rust`, `go`,
+    `firmware-esp32` o `generico` — o una ruta a un `.md` propio con secciones `## Contexto` y `## Revisión`.
 
 Escribe `loopeable.toml` (formato: `loopeable iniciar` crea una plantilla comentada) y la bandeja. Muestra el archivo,
-y con OK del usuario haz commit de `loopeable.toml` (loopeable exige el árbol limpio para poder deshacer).
+y con OK del usuario haz commit de `loopeable.toml` (si no, los agentes no lo ven; sin commit, loopeable lo commitea en la rama de integración, nunca en main).
 
 ## 2. Plan
 
@@ -89,6 +95,7 @@ Una corrida dura horas: **no** la corras en primer plano en esta sesión.
 - ❌ FALLÓ / 🧱 ESTANCADA: lee `.loopeable/sesiones/*-T03-*.md`, explica por qué en dos líneas y ofrece
   `loopeable reintentar T03` (quizá tras ajustar la tarea o el perfil).
 - Parar: `loopeable parar` (termina las sesiones en curso y se detiene limpio).
+- Repetir: `loopeable correr --cada 2h` (planea y corre cada 2 h hasta `parar`; `usd` es del proyecto entero).
 - Al terminar: la rama de integración (`loopeable/<fecha>`) tiene un commit por tarea; `main` no se tocó. Muestra
   `git log --oneline main..<rama>` y `LOOPEABLE-APRENDIZAJES.md`. El merge a main lo decide el usuario.
 

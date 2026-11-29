@@ -207,3 +207,58 @@ def test_package_json_valido_sigue_dando_lint_y_test(tmp_path, monkeypatch):
     (tmp_path / "package.json").write_text('{"scripts": {"test": "x", "lint": "y"}}')
     c = detectar_pruebas(tmp_path)
     assert c[:2] == ["npm run lint", "npm run test"]
+
+
+def test_pruebas_sin_stdin_con_ci_y_sin_nietos_al_pasarse_del_tiempo(tmp_path):
+    """Un runner con modo watch ve CI=1 y stdin cerrado; al vencer el plazo muere todo el grupo, no solo bash."""
+    import os
+    import time
+    ok, log = verificar.verificar(tmp_path, ['[ "$CI" = 1 ] && [ "$(readlink /proc/$$/fd/0)" = /dev/null ]'], 30)
+    assert ok, log
+    # Nieto que sigue con la salida abierta (como un servidor de fixture) y otro que la suelta (en segundo plano)
+    cmd = "sleep 60 >/dev/null 2>&1 & echo $! > suelto; sleep 60 & echo $! > nieto; wait"
+    t = time.monotonic()
+    ok, log = verificar.verificar(tmp_path, [cmd], 1)
+    assert not ok and "se pasó de 1 s" in log and time.monotonic() - t < 10
+    for nombre in ("suelto", "nieto"):
+        _esperar_muerto(int((tmp_path / nombre).read_text()), nombre)
+    # Un comando que termina bien tampoco deja procesos en segundo plano
+    ok, log = verificar.verificar(tmp_path, ["sleep 60 >/dev/null 2>&1 & echo $! > suelto"], 30)
+    assert ok, log
+    _esperar_muerto(int((tmp_path / "suelto").read_text()), "suelto")
+
+
+def _esperar_muerto(pid: int, nombre: str) -> None:
+    """Hasta 5 s a que el proceso muera (zombi esperando a init o ya recogido)."""
+    import time
+    for _ in range(50):
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                if f.read().split(")")[-1].split()[0] == "Z":
+                    return
+        except FileNotFoundError:
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"{nombre} ({pid}) siguió vivo")
+
+
+def test_nieto_fuera_del_grupo_con_la_salida_no_cuelga_verificar(tmp_path):
+    """Un nieto con setsid (daemon, fixture con start_new_session) se queda con stdout: verificar vuelve igual,
+    al vencer el plazo y también cuando las pruebas pasan (no lo convierte en timeout)."""
+    import os
+    import signal
+    import time
+    cmd = "setsid sleep 30 & echo $! > escapado; echo hola"
+    try:
+        t = time.monotonic()
+        ok, log = verificar.verificar(tmp_path, [cmd + "; sleep 30"], 1)
+        assert not ok and "se pasó de 1 s" in log and time.monotonic() - t < 9
+        os.kill(int((tmp_path / "escapado").read_text()), signal.SIGKILL)
+        t = time.monotonic()
+        codigo, salida = verificar._correr(cmd, tmp_path, dict(os.environ), 20)
+        assert codigo == 0 and "hola" in salida and time.monotonic() - t < 9
+    finally:
+        try:
+            os.kill(int((tmp_path / "escapado").read_text()), signal.SIGKILL)
+        except (OSError, ValueError):
+            pass

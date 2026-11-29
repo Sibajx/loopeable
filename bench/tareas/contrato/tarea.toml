@@ -1,0 +1,8 @@
+objetivo = "Cálculo de precios con descuento"
+titulo = "Crea precio.py con total(precios, descuento=0) que pase tests/test_contrato.py"
+descripcion = "total suma la lista de precios y aplica el descuento (fracción entre 0 y 1). No modifiques tests/test_contrato.py."
+criterios = ["total([]) es 0", "un descuento fuera de [0, 1] lanza ValueError", "no modifica tests/test_contrato.py"]
+aceptacion = "{python} -m pytest -q -p no:cacheprovider tests/test_contrato.py test_oculto_precio.py"
+
+[loopeable.hecho]
+pruebas = ["{python} -m pytest -q -p no:cacheprovider"]

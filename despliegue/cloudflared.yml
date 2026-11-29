@@ -1,0 +1,19 @@
+# Túnel con nombre de cloudflared para el tablero en vivo (ver «Tablero desde el celular» en SERVER.md).
+#   sudo install -m 644 despliegue/cloudflared.yml /etc/cloudflared/config.yml   (y cambia los <...>)
+# Antes de levantar el túnel, crea la aplicación de Cloudflare Access para el mismo hostname: sin Access, cualquiera
+# con la URL ve nombres de archivos y notas de tu código.
+tunnel: <UUID-del-tunel>
+credentials-file: /etc/cloudflared/<UUID-del-tunel>.json
+
+ingress:
+  - hostname: tablero.tu-dominio.com
+    service: http://127.0.0.1:8787          # el tablero solo escucha en 127.0.0.1; el túnel corre en el mismo server
+    originRequest:
+      httpHostHeader: localhost             # el tablero responde 403 a cualquier Host que no sea localhost/127.0.0.1
+      access:                               # segunda llave: cloudflared exige el JWT de Access antes de reenviar,
+        required: true                      # así un hueco en la política de Access no deja pasar a nadie sin login
+        teamName: <tu-equipo>               # <tu-equipo>.cloudflareaccess.com
+        audTag:
+          - <AUD-de-la-aplicacion-de-Access>
+  # Un segundo proyecto: otra regla con su hostname (y su aplicación de Access) y su puerto (--puerto 8788).
+  - service: http_status:404                # todo lo demás, 404: nunca un comodín hacia el server

@@ -14,10 +14,23 @@ RUN apt-get update \
       build-essential nodejs npm \
  && rm -rf /var/lib/apt/lists/*
 
+# gh para [entrega] pr, del repo apt oficial de GitHub firmado con su llave (apt verifica los paquetes con ella).
+# No trae credenciales: GH_TOKEN llega a loopeable por el descriptor de entrada.sh, nunca a los agentes.
+RUN install -d -m 0755 /etc/apt/keyrings \
+ && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+      -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+ && chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+ && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg]" \
+      "https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends gh \
+ && rm -rf /var/lib/apt/lists/*
+
 COPY --from=ghcr.io/astral-sh/uv:0.9.5 /uv /uvx /usr/local/bin/
 
 RUN useradd --create-home --uid 1000 --shell /bin/bash loop \
- && git config --system --add safe.directory '*'
+ && git config --system --add safe.directory '*' \
+ && install -d -m 0700 /etc/loopeable     # ahí monta compose.yml el archivo de avisos: solo root lo abre
 
 # Instala desde uv.lock con `uv sync --frozen`: usa exactamente las versiones probadas y falla si el lock no cuadra,
 # nunca re-resuelve (un `pip install` tomaría lo último que permita pyproject). Va a un venv propio en /opt/venv con el
@@ -26,6 +39,8 @@ RUN useradd --create-home --uid 1000 --shell /bin/bash loop \
 # `loopeable` (entrada.sh) resuelve al del venv; firewall.sh llama a /opt/venv/bin/python3 explícito.
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1
 ENV PATH=/opt/venv/bin:$PATH
+# Sin telemetría ni reportes de errores del CLI: el firewall ya no abre sentry.io ni statsig.anthropic.com.
+ENV DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 
 COPY . /opt/loopeable
 RUN cd /opt/loopeable \

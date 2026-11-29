@@ -5,8 +5,12 @@ import hashlib
 import os
 import re
 import shlex
+import signal
 import subprocess
+import threading
 from pathlib import Path
+
+from . import git_ops
 
 
 def prueba_en_worktree(prueba: str, raiz: Path) -> str:
@@ -28,7 +32,8 @@ def archivos_git(raiz: Path) -> set[str] | None:
     corrida. (Lo único que aún puede diferir es lo agregado con `git add` y no commiteado, que es raro.)
     Un repo sin nada versionado (recién creado) también da None: ahí la carpeta dice más que un conjunto vacío."""
     try:
-        r = subprocess.run(["git", "ls-files", "-z"], cwd=raiz, capture_output=True, timeout=30)
+        # Sin fsmonitor ni hooks: un core.fsmonitor plantado en .git/config es un comando que ls-files correría.
+        r = subprocess.run(["git", *git_ops.SIN_HOOKS, "ls-files", "-z"], cwd=raiz, capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     if r.returncode != 0:
@@ -119,7 +124,39 @@ def detectar_pruebas(raiz: Path) -> list[str]:
 
 # Que verificar no ensucie el worktree: sin __pycache__/*.pyc ni .pytest_cache (si no, `git add -A` los commitea).
 CREDENCIAL = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|SSH_AUTH_SOCK", re.I)
-ENTORNO_LIMPIO = {"PYTHONDONTWRITEBYTECODE": "1", "PYTEST_ADDOPTS": "-p no:cacheprovider"}
+# CI=1 y sin stdin: los runners con modo watch (vitest, jest, react-scripts) corren una vez y terminan.
+ENTORNO_LIMPIO = {"PYTHONDONTWRITEBYTECODE": "1", "PYTEST_ADDOPTS": "-p no:cacheprovider", "CI": "1"}
+
+
+def _correr(cmd: str, wt: Path, env: dict, timeout: int) -> tuple[int | None, str]:
+    """Corre cmd en su propio grupo de procesos y al terminar mata lo que quede (nietos, servidores, watchers).
+    Devuelve (código, salida); código None si se pasó del tiempo.
+
+    Se espera a bash, no al EOF del pipe: un nieto que salió del grupo (setsid, doble fork de un daemon) y se
+    quedó con la salida no convierte un éxito en timeout ni deja colgado a loopeable. Un hilo lee el pipe y se
+    le dan unos segundos tras matar el grupo; si ese nieto sigue con la salida, el hilo se abandona."""
+    p = subprocess.Popen(["bash", "-c", cmd], cwd=wt, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, start_new_session=True)
+    trozos: list[bytes] = []
+
+    def leer() -> None:
+        while trozo := os.read(p.stdout.fileno(), 65536):
+            trozos.append(trozo)
+
+    lector = threading.Thread(target=leer, daemon=True)
+    lector.start()
+    try:
+        codigo = p.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        codigo = None
+    try:
+        # El grupo lleva el pid de bash; Linux no reusa un pid mientras exista un grupo con ese id
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    p.wait()
+    lector.join(5)
+    return codigo, b"".join(list(trozos)).decode("utf-8", "replace")
 
 
 def verificar(wt: Path, comandos: list[str], timeout: int) -> tuple[bool, str]:
@@ -129,13 +166,11 @@ def verificar(wt: Path, comandos: list[str], timeout: int) -> tuple[bool, str]:
     if os.environ.get("PYTEST_ADDOPTS"):
         env["PYTEST_ADDOPTS"] = os.environ["PYTEST_ADDOPTS"] + " " + ENTORNO_LIMPIO["PYTEST_ADDOPTS"]
     for cmd in comandos:
-        try:
-            r = subprocess.run(["bash", "-c", cmd], cwd=wt, capture_output=True, text=True, timeout=timeout,
-                               env=env)
-            if r.returncode != 0:
-                errores.append(f"$ {cmd}  → salió {r.returncode}\n{(r.stdout + r.stderr)[-2500:]}")
-        except subprocess.TimeoutExpired:
+        codigo, salida = _correr(cmd, wt, env, timeout)
+        if codigo is None:
             errores.append(f"$ {cmd}  → se pasó de {timeout} s")
+        elif codigo != 0:
+            errores.append(f"$ {cmd}  → salió {codigo}\n{salida[-2500:]}")
     return not errores, "\n\n".join(errores)
 
 

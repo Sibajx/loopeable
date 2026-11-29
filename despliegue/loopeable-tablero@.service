@@ -1,0 +1,23 @@
+# Tablero en vivo de un proyecto, como servicio de usuario (no root), solo en 127.0.0.1:
+#   uv tool install /srv/loopeable/loopeable                    # el comando `loopeable` en ~/.local/bin
+#   mkdir -p ~/.config/systemd/user && cp despliegue/loopeable-tablero@.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now loopeable-tablero@security-suite
+#   sudo loginctl enable-linger $USER                           # que siga corriendo sin sesión abierta
+# Corre como el dueño de /srv/loopeable (el mismo uid con que el contenedor escribe .loopeable/estado.db).
+# Otro proyecto a la vez necesita otro puerto: `systemctl --user edit loopeable-tablero@otro` con
+#   [Service]
+#   Environment=PUERTO=8788
+# El túnel (despliegue/cloudflared.yml) es el único que lo saca del server, y siempre detrás de Cloudflare Access.
+[Unit]
+Description=Tablero de loopeable para %i (127.0.0.1)
+
+[Service]
+Environment=PUERTO=8787
+ExecStart=%h/.local/bin/loopeable -C /srv/loopeable/proyectos/%i tablero --sin-abrir --puerto ${PUERTO}
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

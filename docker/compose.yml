@@ -9,19 +9,35 @@ services:
     image: loopeable:local
     user: "0"                       # entrada.sh arranca el firewall y luego baja a un usuario sin privilegios
     cap_add: [NET_ADMIN, NET_RAW]   # solo para el firewall
+    init: true                      # tini como PID 1: reenvía SIGTERM a loopeable y recoge procesos huérfanos
     volumes:
+      # loopeable.toml no se monta aparte de solo lectura: si no existe, Docker crearía una carpeta con ese nombre en
+      # tu repo (y `iniciar` no podría escribirlo), y un merge aprobado que lo cambia fallaría al reemplazarlo. Lo
+      # cuidan los frenos (solo lectura), la puerta de archivos de control al integrar y `--cada`, que para si cambió.
       - ${PROYECTO:?define PROYECTO con la ruta del repo}:/trabajo
+      # El archivo de avisos, de solo lectura y en una carpeta que solo root abre: entrada.sh lee de ahí los NOMBRES
+      # que define y los saca todos del entorno antes de arrancar loopeable (los valores llegan por env_file). Si la
+      # ruta no existe, Docker no crea nada en tu disco (create_host_path: false): el arranque falla y lo ves.
+      - type: bind
+        source: ${LOOPEABLE_AVISOS_ENV:-/dev/null}
+        target: /etc/loopeable/avisos.env
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       LOOPEABLE_FIREWALL: "1"
       LOOPEABLE_DOMINIOS_EXTRA: ${LOOPEABLE_DOMINIOS_EXTRA:-}
+      LOOPEABLE_FIREWALL_REFRESCO: ${LOOPEABLE_FIREWALL_REFRESCO:-45}   # minutos entre re-resoluciones de DNS; 0 apaga
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
     # Secretos de avisos (p. ej. el token de Telegram) en un archivo aparte, no en `environment`: entrada.sh los
     # saca del entorno y se los pasa a loopeable por un descriptor, para que los agentes no los vean.
-    # Solo pasan por el descriptor los nombres de LOOPEABLE_SECRETOS_AVISOS (por defecto el token de Telegram y
-    # NTFY_URL, ver entrada.sh): la variable que pongas en [avisos] ntfy_env tiene que estar en esa lista
-    # (recomendado: NTFY_URL). Si usas otro nombre, define en el archivo LOOPEABLE_SECRETOS_AVISOS con todos los
-    # nombres separados por espacios (el del token de Telegram y el tuyo de ntfy).
+    # Pasan por el descriptor todos los nombres definidos en este archivo, los de [avisos] ntfy_env y
+    # telegram_token_env y [notion] token_env del toml, y los de LOOPEABLE_SECRETOS_AVISOS (ver entrada.sh); la
+    # credencial y la configuración del CLI y del sistema (ANTHROPIC_*, CLAUDE_*, DISABLE_*, TZ, LANG, LC_*, proxies)
+    # no: se quedan en el entorno porque el CLI las necesita, y entrada.sh lo dice al arrancar.
+    # GH_TOKEN (para [entrega] pr) también va en este archivo y siempre pasa por el descriptor. En el contenedor no
+    # hay llaves SSH: un origin SSH de GitHub se sube por HTTPS con el token (solo en ese push).
     env_file:
       - path: ${LOOPEABLE_AVISOS_ENV:-/dev/null}
         required: false

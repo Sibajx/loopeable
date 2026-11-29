@@ -1,0 +1,5 @@
+# Grupo para `loopeable correr --grupo ejemplos/grupo.toml`: corre los proyectos uno tras otro, cada uno con su
+# loopeable.toml, candado, estado y [limites]. Las rutas son relativas a este archivo (o absolutas, o con ~).
+proyectos = ["~/Proyectos/a", "~/Proyectos/b"]
+# Opcional: tope de gasto de toda la invocación, sumando los proyectos (--usd-total N lo reemplaza).
+usd_total = 10
