@@ -140,7 +140,10 @@ def main(argv=None):
     orq = Orquestador(raiz, cfg)
     if a.cmd == "planear":
         orq.preparar()
-        asyncio.run(orq.planear())
+        try:
+            asyncio.run(orq.planear())
+        finally:
+            orq.soltar_candado()
         print((raiz / ".loopeable" / "TABLERO.md").read_text())
         return
     if a.cmd == "correr":

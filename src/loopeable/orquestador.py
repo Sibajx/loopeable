@@ -10,6 +10,7 @@ Todos los límites los revisa este código, no el modelo.
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import hashlib
 import os
 import re
@@ -44,6 +45,7 @@ class Orquestador:
         self.rama = self.est.meta("rama") or cfg["entrega"]["rama"].format(fecha=time.strftime("%Y-%m-%d_%H%M"))
         self.n_sesion = 0
         self.protegidas: dict[str, str] = {}
+        self._candado = None                        # fd de .loopeable/corrida.lock mientras dure la corrida
         self.env = config_entorno(cfg)
         avisos.guardar_secretos(cfg)                # el token de Telegram sale del entorno antes de lanzar agentes
         for aviso in avisos_plan(cfg):
@@ -140,9 +142,30 @@ class Orquestador:
 
     # ───────────────────── preparar ─────────────────────
 
+    def tomar_candado(self):
+        """Un solo `correr`/`planear` por proyecto: otro proceso devolvería a PENDIENTE las tareas EN_CURSO,
+        borraría PARAR y pisaría los worktrees vivos. flock lo suelta el sistema si el proceso muere."""
+        if self._candado is not None:
+            return
+        self.dir.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.dir / "corrida.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            raise SystemExit("Ya hay un `loopeable correr` o `planear` en marcha en este proyecto. Espera a que "
+                             "termine o páralo con `loopeable parar`.") from None
+        self._candado = fd
+
+    def soltar_candado(self):
+        if self._candado is not None:
+            os.close(self._candado)                 # cerrar el fd suelta el flock
+            self._candado = None
+
     def preparar(self):
         if not git_ops.es_repo(self.raiz):
             raise SystemExit(f"{self.raiz} no es un repo de git: loopeable necesita git para aislar y deshacer.")
+        self.tomar_candado()                           # antes de tocar estado, PARAR o worktrees
         git_ops.excluir_carpeta_estado(self.raiz)
         if git_ops.sucio(self.raiz):
             raise SystemExit("Hay cambios sin commit. Haz commit (incluido loopeable.toml) antes de correr loopeable.")
@@ -435,6 +458,12 @@ class Orquestador:
     # ───────────────────── el loop que orquesta ─────────────────────
 
     async def correr(self) -> dict:
+        try:
+            return await self._correr()
+        finally:
+            self.soltar_candado()
+
+    async def _correr(self) -> dict:
         self.preparar()
         self.log(f"🌿 Rama de integración: {self.rama}")
         self.log("💳 Cuenta: " + ("API key de " + self.cfg["cuenta"]["api_env"] + " (créditos de API)"

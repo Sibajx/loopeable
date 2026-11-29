@@ -40,6 +40,8 @@ ORQUESTADOR (código, no modelo: límites, frenos, git, estado)
   implementadores la leen en la siguiente corrida.
 - **Reanudable.** Estado en SQLite (`.loopeable/estado.db`). Si se corta la luz, vuelves a correrlo y sigue.
   Ctrl-C corta sin pedir lecciones ni gastar más: las tareas en curso vuelven a la cola al reanudar.
+  Un solo `correr` o `planear` por proyecto a la vez (candado en `.loopeable/corrida.lock`); el segundo sale
+  sin tocar nada.
 
 ## Instalación
 
@@ -102,6 +104,7 @@ Perfiles incluidos: `generico`, `python`, `security-suite`, `firmware-esp32`. Un
 |---|---|
 | Tope de USD / horas | Ninguna sesión nueva arranca; las tareas en curso vuelven a pendiente; resumen y aviso. |
 | `loopeable parar` | Igual, a mano. |
+| Otro `correr`/`planear` en el mismo proyecto | Sale de inmediato sin tocar tareas, `PARAR` ni worktrees. |
 | Mismo error 2 veces | El vigía propone otro enfoque. 3 veces → 🧱 ESTANCADA. |
 | Ruta prohibida / solo lectura | La herramienta se niega con el motivo; el agente sigue o pide DECISIÓN. |
 | Cualquier `git`, `sudo`, despliegues, publicar paquetes, leer `.env` o variables con credenciales, leer fuera del proyecto, `curl \| sh` | Negados siempre a los agentes. loopeable además comprueba que `main` no se movió antes de integrar y de abrir el PR. |

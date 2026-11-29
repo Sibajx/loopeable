@@ -555,3 +555,22 @@ def test_ctrl_c_no_pide_leccion_ni_la_commitea(tmp_path, monkeypatch):
     assert not (r / "LOOPEABLE-APRENDIZAJES.md").exists()
     assert sh(r, "git", "worktree", "list").count("\n") == 1                         # worktrees quitados
     assert set(estados(orq.est).values()) == {"EN_CURSO"}                          # preparar() las recupera
+
+
+def test_candado_impide_dos_corridas_a_la_vez(tmp_path):
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    est = Estado(r / ".loopeable")
+    tid = est.nueva("escribe b.txt dos", "d")
+    primera = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    primera.preparar()
+    est.cambiar(tid, estado="EN_CURSO", intentos=1)                    # la primera corrida trabaja en T
+    (r / ".loopeable" / "PARAR").touch()                                 # y el dueño ya pidió parar
+    segunda = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    with pytest.raises(SystemExit, match="Ya hay"):
+        segunda.preparar()
+    assert est.tarea(tid)["estado"] == "EN_CURSO" and (r / ".loopeable" / "PARAR").exists()
+    with pytest.raises(SystemExit, match="Ya hay"):
+        asyncio.run(segunda.correr())
+    primera.soltar_candado()
+    segunda.preparar()                                                   # libre: ahora sí recupera la tarea
+    assert est.tarea(tid)["estado"] == "PENDIENTE"
