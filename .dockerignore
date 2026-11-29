@@ -1,0 +1,30 @@
+# Lo que no entra al contexto de build de docker/Dockerfile (como .gitignore, más el estado local de loopeable).
+# La build necesita pyproject.toml, uv.lock, README.md, src/ y docker/: no los excluyas.
+.git
+.github
+.venv
+.loopeable
+loopeable.toml
+__pycache__
+**/__pycache__
+.pytest_cache
+*.egg-info
+dist
+# secretos
+.env*
+*.pem
+*.key
+*.p12
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+# Docker, a diferencia de git, solo aplica `*.pem` en la raíz: repetimos con **/ para cualquier carpeta.
+**/.env*
+**/*.pem
+**/*.key
+**/*.p12
+**/id_rsa*
+**/id_dsa*
+**/id_ecdsa*
+**/id_ed25519*

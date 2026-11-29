@@ -12,7 +12,7 @@ DOMINIOS=(
 read -r -a EXTRA <<< "${LOOPEABLE_DOMINIOS_EXTRA:-}"
 DOMINIOS+=("${EXTRA[@]}")
 # Los avisos solo abren su dominio si están configurados: un tema público abierto es una salida para cualquiera.
-mapfile -t AVISOS < <(python3 -I -m loopeable.avisos "${LOOPEABLE_TOML:-/trabajo/loopeable.toml}" 2>/dev/null || true)
+mapfile -t AVISOS < <(/opt/venv/bin/python3 -I -m loopeable.avisos "${LOOPEABLE_TOML:-/trabajo/loopeable.toml}" 2>/dev/null || true)
 DOMINIOS+=("${AVISOS[@]}")
 
 # El resolvedor de Docker (127.0.0.11 en redes de compose) o, si no, el primero de resolv.conf.
