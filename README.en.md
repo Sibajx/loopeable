@@ -56,7 +56,11 @@ run **`/loopeable`** inside your project: it interviews you (folder, goal, work 
 paths not to touch, gates, notifications), writes `loopeable.toml`, shows the plan and launches it.
 
 CLI: `iniciar` (template; `[modelos]` and `[rutas]` commented out at their defaults) · `planear` · `aprobar todas` · `correr` · `estado` · `ver T03` · `responder T03 "..."` ·
-`reintentar` · `parar` · `pruebas`. New information? Drop another `.md` in `.loopeable/bandeja/`: a running `correr` plans it between sessions
+`reintentar` · `parar` · `pruebas` · `receta`. Ready-made recipes: `loopeable receta` lists them
+(`arreglar-ci` until the suite passes, `cobertura`, `dependencias` one at a time, `documentar-modulos`,
+`traducir-readme`, `security-suite` to work through its findings) and `loopeable receta <name>` drops
+`.loopeable/bandeja/receta-<name>.md` (never overwriting one) and prints a suggested `loopeable.toml` snippet to merge
+by hand. New information? Drop another `.md` in `.loopeable/bandeja/`: a running `correr` plans it between sessions
 without restarting (same task and budget caps); otherwise the next run picks it up.
 A repo source such as `PENDIENTES.md` is re-planned from its diff only (last planned copy in `.loopeable/fuentes/`).
 Add `"github"` to `fuentes` to plan from open issues labeled `loopeable` (`gh issue list`, up to 30, bodies cut at

@@ -11,6 +11,7 @@
   loopeable reintentar [T03,...]  vuelve a la cola las FALLÓ / ESTANCADA / NO_PUDE
   loopeable parar                 termina limpio después de la sesión en curso
   loopeable pruebas               muestra el comando de pruebas que usará una corrida
+  loopeable receta [nombre]       lista las recetas listas o deja una en la bandeja (y sugiere el toml)
 """
 from __future__ import annotations
 
@@ -80,6 +81,25 @@ def _rechazos(malos: list[str], estados: set[str]):
         sys.exit(f"Sin tocar: {'; '.join(malos)} (solo aplica a {' / '.join(sorted(estados))}).")
 
 
+def _receta(raiz: Path, nombre: str | None):
+    from . import recetas
+    if not nombre:
+        print("Recetas (`loopeable receta <nombre>` la deja en .loopeable/bandeja/):")
+        for n in recetas.nombres():
+            print(f"  {n:20} {recetas.receta(n)['descripcion']}")
+        return
+    try:
+        ruta, r = recetas.dejar(raiz, nombre)
+    except KeyError:
+        sys.exit(f"No existe la receta {nombre!r}. Hay: {', '.join(recetas.nombres())}.")
+    except FileExistsError:
+        sys.exit(f"Ya está {raiz / '.loopeable' / 'bandeja' / f'receta-{nombre}.md'}: edítala o bórrala primero.")
+    print(f"Receta en {ruta}. Revísala y corre `loopeable planear`.")
+    if r["nota"]:
+        print(f"Antes de planear: {r['nota']}")
+    print(f"\nSugerido para loopeable.toml (mézclalo a mano; no se toca tu archivo):\n\n{r['toml']}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="loopeable", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -95,6 +115,7 @@ def main(argv=None):
     p = sub.add_parser("reintentar"); p.add_argument("ids", nargs="?", default="todas")
     sub.add_parser("parar")
     sub.add_parser("pruebas")
+    p = sub.add_parser("receta"); p.add_argument("nombre", nargs="?")
     p = sub.add_parser("tablero"); p.add_argument("--puerto", type=int, default=8787)
     p.add_argument("--sin-abrir", action="store_true")
     a = ap.parse_args(argv)          # --help sí funciona en Windows; lo demás corta con el aviso
@@ -111,6 +132,10 @@ def main(argv=None):
         ruta.write_text(config.PLANTILLA)
         (raiz / ".loopeable" / "bandeja").mkdir(parents=True, exist_ok=True)
         print(f"Creado {ruta}. Edítalo, pon ideas en .loopeable/bandeja/*.md y corre `loopeable correr`.")
+        return
+
+    if a.cmd == "receta":
+        _receta(raiz, a.nombre)
         return
 
     if a.cmd == "tablero":

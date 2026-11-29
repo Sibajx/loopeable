@@ -87,7 +87,16 @@ loopeable ver T03                 # detalle, métricas y eventos
 loopeable responder T03 "Mercado Pago"   # contesta una ❓ decisión
 loopeable reintentar T05          # solo FALLÓ / ESTANCADA / NO_PUDE
 loopeable parar                   # alto limpio
+loopeable receta                  # recetas listas; `loopeable receta cobertura` la deja en la bandeja
 ```
+**Recetas listas** (`src/loopeable/recetas/*.md`): `loopeable receta` las lista y `loopeable receta <nombre>` deja
+`.loopeable/bandeja/receta-<nombre>.md` (no pisa una que ya esté) e imprime un trozo de `loopeable.toml` sugerido,
+que mezclas a mano: tu archivo no se toca. `arreglar-ci` (una tarea por causa de falla hasta que la suite pase, sin
+`skip` ni tocar el CI; `intentos = 5`), `cobertura` (pruebas módulo por módulo, sin cambiar el código),
+`dependencias` (una por una y en serie, `paralelo = 1`), `documentar-modulos` (solo comentarios y docstrings),
+`traducir-readme` (a `README.en.md` por defecto) y `security-suite` (un hallazgo pendiente del `DIAGNOSTICO.md` por
+tarea, con su repro como prueba; pega la ruta o las filas al final del archivo). Revisa el archivo y corre
+`loopeable planear`; los frenos de siempre aplican. Una receta propia es un `.md` cualquiera en la bandeja.
 **Métricas por tarea** (en `.loopeable/estado.db`, tabla `sesiones` + eventos): costo total y por rol, vueltas
 (sesiones del implementador; no se reinician con frenos ni `reintentar`, a diferencia de los intentos), rechazos por
 motivo (pruebas, revisor, seguridad, sin cambios, sesión falló) con el texto de cada uno, modelos que usó cada rol
@@ -248,7 +257,7 @@ decisión, revisor que rechaza, tope de presupuesto y frenos. No gasta nada.
 ## Lo que sigue
 
 v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 lista (issues de GitHub y base de Notion como fuentes, aprobar y contestar desde el
-celular) · v0.4 recetas (arreglar CI, subir cobertura, actualizar dependencias…) y banco de pruebas para comparar
+celular) · v0.4: recetas listas (`loopeable receta`); falta el modo "cada X tiempo" · banco de pruebas para comparar
 modelos.
 
 > ⚠️ loopeable automatiza, no garantiza. Revisa la rama antes de hacer merge, sobre todo si el proyecto tiene pocas

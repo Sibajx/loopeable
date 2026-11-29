@@ -250,6 +250,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [ ] v0.4 — Recetas listas: arreglar CI hasta que pase, subir cobertura, actualizar dependencias una por una,
       documentar módulos, traducir README, vaciar la bandeja de security-suite. Modo "cada X tiempo" (como /loop)
       y modo noche con tarea programada.
+      > [x] E07 (29-nov): recetas listas (`loopeable receta [nombre]`, archivos en `src/loopeable/recetas/`).
+      >     Falta el modo "cada X tiempo" y el modo noche.
 - [ ] v1.0 — Banco de pruebas con tareas de resultado conocido (como el fixture de 28 fallas de security-suite)
       para medir que nunca dé por HECHA una tarea que no pasó y para comparar modelos. Más perfiles. Estimado de
       costo del plan antes de aprobar. Puntos de control (tag por tarea). Varios repos en una corrida. Motor
