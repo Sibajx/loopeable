@@ -69,6 +69,10 @@ def test_gh_token_solo_para_la_entrega(monkeypatch, enviados):
     monkeypatch.setenv("GITHUB_TOKEN", "del-entorno")
     avisos.guardar_secretos({"avisos": {}})
     assert "GITHUB_TOKEN" not in avisos.os.environ and "GH_TOKEN" not in avisos.os.environ
-    from loopeable.config import entorno_cuenta                  # el env= que el orquestador da a cada sesión
-    assert not {"GH_TOKEN", "GITHUB_TOKEN"} & set(entorno_cuenta(_mezclar(DEFECTO, {})))
     assert avisos.entorno_gh()["GH_TOKEN"] == "del-descriptor"
+    # El CLI del SDK corre con os.environ + options.env: ninguno de los dos lleva el token.
+    pytest.importorskip("claude_agent_sdk")
+    from loopeable import ia
+    opciones = ia.opciones_sdk(ia.Sesion(rol="implementador", prompt="", cwd=avisos.os.getcwd(), env={"A": "1"}))
+    assert not {"GH_TOKEN", "GITHUB_TOKEN"} & {*avisos.os.environ, *opciones.env}
+    assert not {"del-descriptor", "del-entorno"} & {*avisos.os.environ.values(), *opciones.env.values()}
