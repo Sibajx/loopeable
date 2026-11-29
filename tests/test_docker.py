@@ -204,3 +204,56 @@ def test_gh_token_va_por_el_descriptor_y_no_al_entorno(tmp_path):
     assert "ghp_falso" not in (tmp_path / "env").read_text()
     assert "signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg" in DOCKERFILE.read_text()
     assert re.search(r"apt-get install[^\n]*\bgh\b", DOCKERFILE.read_text())
+
+
+def _correr_entrada(tmp_path, **extra):
+    tmp_path.mkdir()
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    falsos = {"stat": "echo 1000", "loopeable": 'env > "$LOG/env"; cat <&"$LOOPEABLE_FD_SECRETOS" > "$LOG/fd"'}
+    for nombre, cuerpo in falsos.items():
+        (bin_ / nombre).write_text(f"#!/bin/bash\n{cuerpo}\n")
+        (bin_ / nombre).chmod(0o755)
+    env = {"PATH": f"{bin_}:{os.environ['PATH']}", "LOG": str(tmp_path), "ANTHROPIC_API_KEY": "clave-cli",
+           "LOOPEABLE_TOML": "/nada", "LOOPEABLE_ARCHIVO_AVISOS": "/nada", **extra}
+    return subprocess.run(["bash", str(RAIZ / "docker" / "entrada.sh"), "correr"], env=env, capture_output=True,
+                          text=True)
+
+
+def test_entrada_saca_los_nombres_del_toml_y_del_archivo_de_avisos(tmp_path):
+    """Los nombres de ntfy_env, telegram_token_env y [notion] token_env del toml y todos los del archivo de avisos
+    salen del entorno (van por el descriptor) aunque no estén en LOOPEABLE_SECRETOS_AVISOS; la credencial del CLI
+    se queda. Un valor con salto de línea o un nombre inválido no arranca."""
+    import sys
+    toml = tmp_path / "loopeable.toml"
+    toml.write_text('[avisos]\nntfy_env = "MI_NTFY"\ntelegram_token_env = "MI_TG"\ntelegram_chat = "1"\n'
+                    '[notion]\ntoken_env = "MI_NOTION"\n')
+    archivo = tmp_path / "avisos.env"
+    archivo.write_text("# comentario\nOTRO_SECRETO=valor-otro\n  export CON_EXPORT=valor-export\n"
+                       "ANTHROPIC_API_KEY=clave-cli\n")
+    secretos = {"MI_NTFY": "https://ntfy.example/tema", "MI_TG": "123:tg", "MI_NOTION": "secret_notion",
+                "OTRO_SECRETO": "valor-otro", "CON_EXPORT": "valor-export"}
+    base = {"LOOPEABLE_PYTHON": sys.executable, "LOOPEABLE_TOML": str(toml), "LOOPEABLE_ARCHIVO_AVISOS": str(archivo)}
+    r = _correr_entrada(tmp_path / "bien", **base, **secretos)
+    assert r.returncode == 0, r.stderr
+    entorno = (tmp_path / "bien" / "env").read_text()
+    fd = (tmp_path / "bien" / "fd").read_text().splitlines()
+    for nombre, valor in secretos.items():
+        assert valor not in entorno, nombre
+        assert f"{nombre}={valor}" in fd, nombre
+    assert "ANTHROPIC_API_KEY=clave-cli" in entorno.splitlines()
+
+    mal = _correr_entrada(tmp_path / "salto", **base, **{**secretos, "MI_TG": "123:tg\nGH_TOKEN=inyectado"})
+    assert mal.returncode != 0 and "MI_TG tiene un salto de línea" in mal.stderr
+    assert not (tmp_path / "salto" / "env").exists()
+
+    toml.write_text('[avisos]\nntfy_env = "MI-NTFY"\n')
+    raro = _correr_entrada(tmp_path / "raro", **base)
+    assert raro.returncode != 0 and "no es un nombre de variable válido" in raro.stderr
+    assert not (tmp_path / "raro" / "env").exists()
+
+
+def test_archivo_de_avisos_montado_donde_solo_root_entra():
+    compose = (RAIZ / "docker" / "compose.yml").read_text()
+    assert "target: /etc/loopeable/avisos.env" in compose and "create_host_path: false" in compose
+    assert "install -d -m 0700 /etc/loopeable" in DOCKERFILE.read_text()

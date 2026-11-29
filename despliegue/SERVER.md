@@ -75,8 +75,9 @@ Sin timer, `correr --cada 2h` repite dentro del mismo contenedor hasta `parar`; 
   echo 'LOOPEABLE_AVISOS_ENV=/srv/loopeable/avisos.env' | sudo tee -a /srv/loopeable/secretos.env >/dev/null
   ```
 
-  Si en `ntfy_env` usas otro nombre que no sea `NTFY_URL`, agrega en ese archivo `LOOPEABLE_SECRETOS_AVISOS` con
-  todos los nombres separados por espacios (ver `docker/compose.yml`).
+  Puedes usar el nombre que quieras en `ntfy_env`: `entrada.sh` saca del entorno de los agentes todo nombre definido
+  en ese archivo y los que el toml pone en `ntfy_env`, `telegram_token_env` y `[notion] token_env`, y se los pasa a
+  loopeable por un descriptor. Si alguno siguiera en el entorno, o un valor trae un salto de línea, no arranca.
 - **Tablero:** `.loopeable/TABLERO.md` se actualiza en cada cambio (por SSH: `loopeable estado`). Para verlo por web
   en vivo, sigue «Tablero desde el celular» (abajo): `loopeable tablero` detrás de Cloudflare Tunnel + Access.
   Nunca lo publiques sin Access: incluye nombres de archivos y notas de tu código.

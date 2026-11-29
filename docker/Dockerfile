@@ -29,7 +29,8 @@ RUN install -d -m 0755 /etc/apt/keyrings \
 COPY --from=ghcr.io/astral-sh/uv:0.9.5 /uv /uvx /usr/local/bin/
 
 RUN useradd --create-home --uid 1000 --shell /bin/bash loop \
- && git config --system --add safe.directory '*'
+ && git config --system --add safe.directory '*' \
+ && install -d -m 0700 /etc/loopeable     # ahí monta compose.yml el archivo de avisos: solo root lo abre
 
 # Instala desde uv.lock con `uv sync --frozen`: usa exactamente las versiones probadas y falla si el lock no cuadra,
 # nunca re-resuelve (un `pip install` tomaría lo último que permita pyproject). Va a un venv propio en /opt/venv con el

@@ -36,11 +36,18 @@ def guardar_secretos(cfg: dict):
                         _SECRETOS[k.strip()] = v.strip()
         except OSError:
             pass
-    a = cfg.get("avisos", {})
-    n = cfg.get("notion") if isinstance(cfg.get("notion"), dict) else {}
-    for nombre in (a.get("telegram_token_env") or "", a.get("ntfy_env") or "", n.get("token_env") or "", *GH):
-        if nombre and nombre in os.environ:
+    for nombre in (*nombres_secretos(cfg), *GH):
+        if nombre in os.environ:
             _SECRETOS[nombre] = os.environ.pop(nombre)
+
+
+def nombres_secretos(cfg: dict) -> list[str]:
+    """Nombres de las variables secretas que nombra el toml: [avisos] telegram_token_env y ntfy_env, [notion]
+    token_env. docker/entrada.sh las saca del entorno antes de arrancar loopeable."""
+    a = cfg.get("avisos") if isinstance(cfg.get("avisos"), dict) else {}
+    n = cfg.get("notion") if isinstance(cfg.get("notion"), dict) else {}
+    r = [a.get("telegram_token_env"), a.get("ntfy_env"), n.get("token_env")]
+    return [x for x in r if isinstance(x, str) and x]
 
 
 def secreto(nombre: str) -> str:
@@ -151,9 +158,11 @@ if __name__ == "__main__":
     # python3 -I -m loopeable.avisos <loopeable.toml>: dominios para el firewall.
     # python3 -I -m loopeable.avisos --github <loopeable.toml>: sale con 0 si el toml usa GitHub (firewall.sh abre
     # entonces los rangos publicados de GitHub); con 1 si no o si no se pudo leer.
+    # python3 -I -m loopeable.avisos --secretos <loopeable.toml>: nombres de las variables secretas (entrada.sh).
     args = sys.argv[1:]
     github = args[:1] == ["--github"]
-    if github:
+    secretos = args[:1] == ["--secretos"]
+    if github or secretos:
         args = args[1:]
     try:
         with open(args[0], "rb") as f:
@@ -162,4 +171,7 @@ if __name__ == "__main__":
         sys.exit(1 if github else 0)
     if github:
         sys.exit(0 if necesita_github(cfg) else 1)
+    if secretos:
+        print("\n".join(nombres_secretos(cfg)))
+        sys.exit(0)
     print("\n".join(hosts_toml(cfg)))

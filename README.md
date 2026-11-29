@@ -196,7 +196,7 @@ arrancar, porque cada tarea corre en un worktree del repo entero y el agente y l
 | `[cuenta]` | `modo`: `plan` (tu suscripción; los "$" son equivalente de API) o `api` (la key de `api_env`, p. ej. los créditos de API de Max/Ultra/Team); `plan`: free/pro/max/ultra/team/enterprise, para sugerir límites y avisar (Free no incluye Claude Code: solo `api`) | `plan` |
 | `[notion]` | `token_env` (NOMBRE de la variable con el token de la integración; el token nunca va en el toml) y `base` (id o URL de la base de datos); solo se usan con `"notion"` en `fuentes` | vacíos |
 | `[control]` | `pr` y `pr_autores` (logins de GitHub; obligatorio con `pr = true`), `telegram` (necesita `telegram_token_env` y `telegram_chat` de `[avisos]`), `espera_horas` (cuánto espera `correr` tu orden si solo quedan PROPUESTA o DECISIÓN; 0 = corta como antes) | apagado · 2 |
-| `[avisos]` | `ntfy_env` (recomendado: NOMBRE de la variable con la URL de ntfy, que es un secreto; en Docker va en `LOOPEABLE_SECRETOS_AVISOS`), `ntfy` (URL escrita en el toml, no recomendado), `telegram_token_env`, `telegram_chat`. Si falta la variable o el chat al arrancar, o un envío falla (HTTP 401, sin conexión), lo dice en la terminal y queda un evento `aviso-fallo` en el tablero, sin la URL ni el token | apagados |
+| `[avisos]` | `ntfy_env` (recomendado: NOMBRE de la variable con la URL de ntfy, que es un secreto; en Docker va en el archivo de `LOOPEABLE_AVISOS_ENV` y `entrada.sh` la saca del entorno de los agentes), `ntfy` (URL escrita en el toml, no recomendado), `telegram_token_env`, `telegram_chat`. Si falta la variable o el chat al arrancar, o un envío falla (HTTP 401, sin conexión), lo dice en la terminal y queda un evento `aviso-fallo` en el tablero, sin la URL ni el token | apagados |
 
 `loopeable` comprueba los tipos al cargar y sale con un mensaje si no cuadran: `fuentes` y `criterios` son listas
 de textos (no `fuentes = "PENDIENTES.md"`), cada sección es una tabla, los montos y `horas` son números finitos > 0 (no `nan` ni `inf`),
@@ -305,7 +305,9 @@ PROYECTO=$PWD docker compose -f ~/loopeable/docker/compose.yml run --rm loopeabl
 La imagen trae `gh` para `[entrega] pr`. El token va en el archivo de secretos (`LOOPEABLE_AVISOS_ENV`, una línea
 `GH_TOKEN=…`, con permiso de push y PR solo en ese repo). Si el origin es SSH de GitHub (`git@github.com:…`), ese
 push va por HTTPS con el token (`pushInsteadOf` solo en ese comando; la config del repo no cambia). `entrada.sh` saca el token del
-entorno y se lo pasa a loopeable por un descriptor, así los agentes nunca lo ven; solo loopeable lo usa para el push y
+entorno (y todo nombre definido en ese archivo, más los que el toml pone en `ntfy_env`, `telegram_token_env` y
+`[notion] token_env`; un valor con salto de línea no arranca) y se lo pasa a loopeable por un descriptor, así los
+agentes nunca lo ven; solo loopeable lo usa para el push y
 el PR. Si prefieres no meter un token al contenedor, deja `pr = false` y sube la rama desde el host.
 Para dejarlo 24/7 en un server con systemd y avisos al celular: [`despliegue/SERVER.md`](despliegue/SERVER.md). Ahí
 mismo, paso a paso, el tablero en vivo desde el celular detrás de Cloudflare Tunnel + Access (solo tu correo entra;
