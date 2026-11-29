@@ -45,4 +45,19 @@ journalctl -u loopeable@security-suite -f
 - **Tablero:** `.loopeable/TABLERO.md` se actualiza en cada cambio. Para verlo por web, sírvelo detrás de Cloudflare
   Access (por ejemplo con un túnel `cloudflared` a un servidor estático de solo lectura sobre `.loopeable/`).
   Nunca lo publiques sin Access: incluye nombres de archivos y notas de tu código.
+- **Tablero en vivo (`loopeable tablero`):** escucha solo en 127.0.0.1 y, contra DNS rebinding, responde 403 a
+  cualquier petición cuyo `Host` no sea `127.0.0.1` ni `localhost`. Si lo pones detrás de un túnel `cloudflared`
+  (siempre con Access), el túnel tiene que reescribir el `Host`; si no, verás 403:
+
+  ```yaml
+  # ~/.cloudflared/config.yml
+  ingress:
+    - hostname: tablero.tu-dominio.com
+      service: http://127.0.0.1:8787
+      originRequest:
+        httpHostHeader: localhost
+    - service: http_status:404
+  ```
+
+  o, con un túnel rápido: `cloudflared tunnel --url http://127.0.0.1:8787 --http-host-header localhost`.
 - **Contestar una decisión:** `loopeable responder T03 "Mercado Pago"` (por SSH) y vuelve a arrancar el servicio.
