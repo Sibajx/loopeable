@@ -389,7 +389,7 @@ def test_readme_seguridad_dice_el_alcance_real():
     lista = firewall.split("DOMINIOS=(", 1)[1].split(")", 1)[0].split()
     salidas = [d for d in ["sentry.io", "statsig.anthropic.com", "claude.ai", "raw.githubusercontent.com",
                            "objects.githubusercontent.com"] if d in lista]
-    assert "sentry.io" in salidas
+    assert "sentry.io" not in salidas and "statsig.anthropic.com" not in salidas   # telemetría apagada (Q07)
     for readme, inicio, fin in [("README.md", "## Seguridad", "**Corre los agentes"),
                                 ("README.en.md", "## Security", "Tests:")]:
         seccion = (raiz / readme).read_text(encoding="utf-8").split(inicio, 1)[1].split(fin, 1)[0]

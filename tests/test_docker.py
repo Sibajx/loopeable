@@ -68,7 +68,8 @@ def test_dockerfile_explica_como_fijar_el_digest_sin_inventarlo():
 def test_scripts_usan_el_python_del_venv():
     texto = DOCKERFILE.read_text()
     assert "PATH=/opt/venv/bin:$PATH" in texto
-    assert "/opt/venv/bin/python3 -I -m loopeable.avisos" in (RAIZ / "docker" / "firewall.sh").read_text()
+    firewall = (RAIZ / "docker" / "firewall.sh").read_text()
+    assert "PY=${LOOPEABLE_PYTHON:-/opt/venv/bin/python3}" in firewall and '"$PY" -I -m loopeable.avisos' in firewall
 
 
 def test_alto_de_systemd_no_deja_el_contenedor_huerfano():
@@ -91,7 +92,7 @@ FALSOS = {   # binarios falsos: curl solo llega a api.anthropic.com si su IP que
     "dig": 'echo "$3" >> "$LOG/dig"; case " $DIG_FALLA " in *" $3 "*) exit 9;; esac\n'
            'case "$3" in api.anthropic.com) echo 160.79.104.10;;\n'
            '  rotativo.test) echo "10.0.0.$(grep -cx rotativo.test "$LOG/dig")";; *) echo 1.2.3.4;; esac',
-    "curl": 'case "$*" in *api.anthropic.com*) grep -qx 160.79.104.10 "$LOG/ipset" 2>/dev/null;; *) exit 7;; esac',
+    "curl": 'echo "$*" >> "$LOG/curl"; case "$*" in *api.anthropic.com*) grep -qx 160.79.104.10 "$LOG/ipset" 2>/dev/null;; *) exit 7;; esac',
     "jq": 'exit 0',
     # Las esperas largas (la re-resolución) pasan $VUELTAS veces y luego fallan, para que el bucle termine.
     "sleep": '[ "$1" -lt 60 ] && exit 0; echo "$1" >> "$LOG/sleep"\n'
@@ -161,6 +162,29 @@ def test_firewall_refresco_con_cero_inicial_es_decimal(tmp_path):
         assert r.returncode == 0, r.stderr
         assert f"cada {minutos} min" in r.stdout
         assert (tmp_path / valor / "sleep").read_text().split() == [str(minutos * 60)] * 2
+
+
+def test_firewall_sin_telemetria_y_github_solo_si_se_usa(tmp_path):
+    """sentry.io y statsig no se abren (la imagen apaga la telemetría) y los rangos de api.github.com/meta solo si el
+    toml usa GitHub: "github" en `fuentes` o `[entrega] pr`."""
+    import sys
+    firewall = (RAIZ / "docker" / "firewall.sh").read_text()
+    lista = firewall[firewall.index("DOMINIOS=("):firewall.index(")", firewall.index("DOMINIOS=("))]
+    assert "sentry.io" not in lista and "statsig" not in lista
+    for var in ("DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"):
+        assert re.search(rf"^ENV .*\b{var}\b", DOCKERFILE.read_text(), re.M), var
+    tomls = {"nada": 'fuentes = ["bandeja"]\n', "issues": 'fuentes = ["bandeja", "github"]\n',
+             "pr": '[entrega]\npr = true\n', "pr_no": '[entrega]\npr = false\n'}
+    meta = {}
+    for nombre, texto in tomls.items():
+        (tmp_path / f"{nombre}.toml").write_text(texto)
+        r = _correr_firewall(tmp_path / nombre, LOOPEABLE_TOML=str(tmp_path / f"{nombre}.toml"),
+                             LOOPEABLE_PYTHON=sys.executable, LOOPEABLE_FIREWALL_REFRESCO="0")
+        assert r.returncode == 0, r.stderr
+        log = (tmp_path / nombre / "dig").read_text().split()
+        assert "sentry.io" not in log and "statsig.anthropic.com" not in log
+        meta[nombre] = "api.github.com/meta" in (tmp_path / nombre / "curl").read_text()
+    assert meta == {"nada": False, "issues": True, "pr": True, "pr_no": False}
 
 
 def test_gh_token_va_por_el_descriptor_y_no_al_entorno(tmp_path):

@@ -3,19 +3,29 @@
 # que use [avisos] del loopeable.toml, y api.notion.com si `fuentes` tiene "notion"). DNS solo al resolvedor de Docker. Todo lo demás se rechaza.
 # IPv6 se rechaza entero (las listas son solo IPv4). Al final comprueba que example.com no responde y que
 # api.anthropic.com sí; si no, sale con error y entrada.sh no arranca loopeable.
+# Los rangos publicados de GitHub (api.github.com/meta) solo se abren si el toml usa GitHub ("github" en `fuentes` o
+# `[entrega] pr`). Sin telemetría: la imagen pone DISABLE_TELEMETRY, DISABLE_ERROR_REPORTING y
+# CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, así que sentry.io y statsig.anthropic.com quedan cerrados (sentry.io acepta
+# eventos de cualquier DSN: era una salida para cualquiera).
+# Limita a dónde se sale, no qué se manda: el DNS al resolvedor queda abierto y api.anthropic.com es multi-inquilino
+# (ver despliegue/SERVER.md, «Lo que el firewall no impide»).
 # Inspirado en el devcontainer de referencia de Claude Code.
 set -euo pipefail
 
 DOMINIOS=(
-  api.anthropic.com statsig.anthropic.com sentry.io claude.ai platform.claude.com
+  api.anthropic.com claude.ai platform.claude.com
   github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com
   pypi.org files.pythonhosted.org registry.npmjs.org
 )
 read -r -a EXTRA <<< "${LOOPEABLE_DOMINIOS_EXTRA:-}"
 DOMINIOS+=("${EXTRA[@]}")
 # Los avisos solo abren su dominio si están configurados: un tema público abierto es una salida para cualquiera.
-mapfile -t AVISOS < <(/opt/venv/bin/python3 -I -m loopeable.avisos "${LOOPEABLE_TOML:-/trabajo/loopeable.toml}" 2>/dev/null || true)
+PY=${LOOPEABLE_PYTHON:-/opt/venv/bin/python3}   # solo las pruebas lo cambian
+TOML=${LOOPEABLE_TOML:-/trabajo/loopeable.toml}
+mapfile -t AVISOS < <("$PY" -I -m loopeable.avisos "$TOML" 2>/dev/null || true)
 DOMINIOS+=("${AVISOS[@]}")
+GITHUB=0
+if "$PY" -I -m loopeable.avisos --github "$TOML" 2>/dev/null; then GITHUB=1; fi
 
 # El resolvedor de Docker (127.0.0.11 en redes de compose) o, si no, el primero de resolv.conf.
 RESOLVEDOR=$(awk '/^nameserver/ {print $2; exit}' /etc/resolv.conf)
@@ -46,8 +56,9 @@ resolver() {
       ipset add permitidos "$ip" -exist
     done
   done
-  # Rangos publicados de GitHub (cambian seguido; los IP de dig no siempre bastan)
-  if meta=$(curl -fsS --max-time 10 https://api.github.com/meta); then
+  # Rangos publicados de GitHub (cambian seguido; los IP de dig no siempre bastan), solo si el toml usa GitHub:
+  # son miles de direcciones (también gist y las API de cualquier cuenta).
+  if [ "$GITHUB" = 1 ] && meta=$(curl -fsS --max-time 10 https://api.github.com/meta); then
     for r in $(echo "$meta" | jq -r '(.web + .api + .git)[]' | grep -v ':'); do ipset add permitidos "$r" -exist; done
   fi
 }

@@ -156,3 +156,20 @@ Otro proyecto a la vez: su propia instancia del servicio con otro puerto (`syste
 (o agrega el hostname a la misma aplicación). Si los dos usan `[control] telegram = true`, cada uno necesita su propio
 bot (token y `telegram_token_env` distintos): con uno compartido, cada instancia se come las órdenes de la otra y
 `aprobar T01` podría aprobar la T01 equivocada.
+
+## Lo que el firewall no impide
+
+El firewall del contenedor (`docker/firewall.sh`) limita a dónde se sale, pero no impide que un agente con una
+inyección de prompt saque datos del proyecto montado:
+- **DNS:** las consultas al resolvedor de Docker quedan abiertas para cualquier nombre (si no, nada resolvería). Un
+  túnel DNS (`<datos>.dominio-del-atacante`) saca datos de a poco aunque el puerto 443 esté cerrado.
+- **api.anthropic.com es multi-inquilino:** está permitido porque los agentes lo necesitan, y la misma dirección
+  acepta la API key de cualquiera. Un agente puede mandar el código a la cuenta de otro.
+- **La credencial del CLI está en el entorno:** `CLAUDE_CODE_OAUTH_TOKEN` o `ANTHROPIC_API_KEY` llegan al proceso
+  de loopeable y a los agentes, porque el CLI la necesita. Usa una de `claude setup-token`, que puedes revocar, y
+  revócala si sospechas de una corrida.
+
+Lo que sí hace: cierra todo lo que no esté en la lista (y IPv6 entero), apaga la telemetría del CLI
+(`sentry.io` y `statsig.anthropic.com` cerrados), abre los rangos de GitHub solo si el toml usa GitHub y abre los
+dominios de avisos solo si están configurados. Los secretos de avisos, de GitHub y de Notion no llegan a los
+agentes (ver `docker/entrada.sh`).

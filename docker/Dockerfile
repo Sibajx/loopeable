@@ -38,6 +38,8 @@ RUN useradd --create-home --uid 1000 --shell /bin/bash loop \
 # `loopeable` (entrada.sh) resuelve al del venv; firewall.sh llama a /opt/venv/bin/python3 explícito.
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1
 ENV PATH=/opt/venv/bin:$PATH
+# Sin telemetría ni reportes de errores del CLI: el firewall ya no abre sentry.io ni statsig.anthropic.com.
+ENV DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 
 COPY . /opt/loopeable
 RUN cd /opt/loopeable \

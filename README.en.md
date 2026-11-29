@@ -186,11 +186,14 @@ domains (`docker/firewall.sh`). It still has three gaps:
 - the mounted project can be modified (review the branch before merging);
 - the Claude credential is in the container's environment because the CLI needs it (use one from
   `claude setup-token`, which you can revoke);
-- the firewall limits where traffic goes, not what is sent. Besides Anthropic, GitHub, PyPI and npm it allows the
-  CLI's telemetry domains (`sentry.io`, `statsig.anthropic.com`), `claude.ai`, `raw.githubusercontent.com` and
-  `objects.githubusercontent.com`, whatever is in `LOOPEABLE_DOMINIOS_EXTRA` and the configured notification
-  domains. `sentry.io` accepts events for any DSN, which anyone can create for free: a prompt-injected agent could
-  send the mounted code or its environment's credential there. Docker limits the damage; it doesn't prevent a leak.
+- the firewall limits where traffic goes, not what is sent, and does not prevent exfiltration: DNS to Docker's
+  resolver stays open (a DNS tunnel leaks data slowly), `api.anthropic.com` is multi-tenant (someone else's API key
+  receives whatever is sent) and the CLI credential is still in the process environment. It allows Anthropic
+  (`claude.ai`, `platform.claude.com`), GitHub with `raw.githubusercontent.com` and `objects.githubusercontent.com` (the published ranges only with `"github"` in `fuentes` or
+  `[entrega] pr`), PyPI, npm, whatever is in `LOOPEABLE_DOMINIOS_EXTRA` and the configured notification domains. The
+  CLI's telemetry is off in the image (`DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`,
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`) and `sentry.io` and `statsig.anthropic.com` stay closed. Docker limits
+  the damage; it doesn't prevent a leak (details in `despliegue/SERVER.md`).
 
 The hook stays active inside Docker; the two layers add up.
 

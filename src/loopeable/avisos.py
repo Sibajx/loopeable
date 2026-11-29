@@ -139,9 +139,27 @@ def hosts_toml(cfg: dict) -> list[str]:
     return r
 
 
-if __name__ == "__main__":       # python3 -I -m loopeable.avisos <loopeable.toml>: dominios para el firewall
+def necesita_github(cfg: dict) -> bool:
+    """¿Usa GitHub loopeable mismo? Con "github" en `fuentes` o `[entrega] pr` (y `[control] pr`, que la necesita)."""
+    fuentes = cfg.get("fuentes") if isinstance(cfg.get("fuentes"), list) else []
+    entrega = cfg.get("entrega") if isinstance(cfg.get("entrega"), dict) else {}
+    control = cfg.get("control") if isinstance(cfg.get("control"), dict) else {}
+    return "github" in fuentes or entrega.get("pr") is True or control.get("pr") is True
+
+
+if __name__ == "__main__":
+    # python3 -I -m loopeable.avisos <loopeable.toml>: dominios para el firewall.
+    # python3 -I -m loopeable.avisos --github <loopeable.toml>: sale con 0 si el toml usa GitHub (firewall.sh abre
+    # entonces los rangos publicados de GitHub); con 1 si no o si no se pudo leer.
+    args = sys.argv[1:]
+    github = args[:1] == ["--github"]
+    if github:
+        args = args[1:]
     try:
-        with open(sys.argv[1], "rb") as f:
-            print("\n".join(hosts_toml(tomllib.load(f))))
+        with open(args[0], "rb") as f:
+            cfg = tomllib.load(f)
     except (OSError, IndexError, tomllib.TOMLDecodeError):
-        pass
+        sys.exit(1 if github else 0)
+    if github:
+        sys.exit(0 if necesita_github(cfg) else 1)
+    print("\n".join(hosts_toml(cfg)))

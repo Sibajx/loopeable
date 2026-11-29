@@ -151,6 +151,8 @@ cambié o decidí, para revisarla en la mañana.
 
 - Q06c (seguridad ALTO 2, cada.py y cli.py): `correr --cada` releía `loopeable.toml` en cada vuelta, así que un cambio que se colara al árbol (un merge, un comando armado) mandaba en la vuelta siguiente: límites, rutas, pruebas, fuentes. Ahora la vuelta vive en `cada.vuelta_de` (la CLI la usa; antes era un closure sin prueba posible): antes de cada vuelta compara el toml con el de la primera y, si cambió, no corre, avisa (urgente) y devuelve un motivo que `cada.fin` toma como corte. DECISIÓN TOMADA: avisar y parar en vez de cargar el toml desde la versión commiteada de la rama de partida. Leerlo de git cambiaría de dónde sale la config para todo `correr` (y la rama de partida puede no existir o no tener toml), y parar es explícito: tú revisas el cambio y vuelves a lanzar `--cada`. El costo es que un cambio legítimo del toml también corta el bucle. Docker: DECISIÓN TOMADA, no monto `loopeable.toml` aparte como `:ro` en `docker/compose.yml`. Si no existe, Docker crea una carpeta con ese nombre en el repo del host (rompe `iniciar` y la corrida), y un merge aprobado que lo cambia fallaría al reemplazar un archivo montado; queda un comentario que explica por qué y qué lo cuida (solo lectura, puerta de archivos de control, `--cada`). Prueba nueva con la IA falsa y reloj simulado (el toml cambia durante la primera espera: la segunda vuelta no arma orquestador, avisa y el bucle no sigue): falla sin el arreglo. README y README.en: el párrafo de `--cada`. Suite: 356 pasan y 1 se salta.
 
+- Q07a (seguridad ALTO 3, docker/): el firewall abría `sentry.io` (acepta eventos de cualquier DSN, que cualquiera crea gratis: una salida para el código o la credencial) y `statsig.anthropic.com`, y abría siempre los rangos de `api.github.com/meta` (miles de direcciones, gist y la API de cualquier cuenta incluidos). Ahora `docker/firewall.sh` no los tiene en la lista, el `Dockerfile` pone `DISABLE_TELEMETRY=1`, `DISABLE_ERROR_REPORTING=1` y `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` en el entorno de la imagen, y los rangos de GitHub solo se piden si `python3 -I -m loopeable.avisos --github <toml>` sale con 0 (`avisos.necesita_github`: `"github"` en `fuentes`, `[entrega] pr` o `[control] pr`). DECISIÓN TOMADA: las variables van en el `Dockerfile` y no en `compose.yml`, para que valgan también si alguien corre la imagen sin compose; `github.com`, `api.github.com`, `codeload`, `raw.` y `objects.githubusercontent.com` siguen en la lista fija (resueltos por DNS: unas pocas IP), porque los agentes los usan para dependencias `git+https` y quitarlos rompería proyectos que hoy funcionan; solo los rangos masivos dependen del toml. `firewall.sh` toma el python de `LOOPEABLE_PYTHON` (por defecto `/opt/venv/bin/python3`) solo para que las pruebas usen el del venv. Docs: README y README.en («Seguridad»: el tercer hueco dice que el firewall no impide exfiltrar y por qué) y `despliegue/SERVER.md` (sección nueva «Lo que el firewall no impide»: DNS abierto, `api.anthropic.com` multi-inquilino, credencial del CLI en el entorno). Prueba nueva `test_firewall_sin_telemetria_y_github_solo_si_se_usa` (corre firewall.sh con binarios falsos y cuatro toml): falla sin el arreglo; `test_readme_seguridad_dice_el_alcance_real` ahora exige que sentry.io y statsig no estén. Suite: 357 pasan y 1 se salta.
+
 ## Lo que queda abierto
 
 Estado al cierre: suite completa en verde (336 pasan, 1 se salta). Nada se mezcló a `main` ni se subió.
@@ -189,3 +191,18 @@ credenciales ni cuentas para probarlo de verdad):
 - E12: varios proyectos corren en serie, no en paralelo.
 - Cierre: la plantilla de `iniciar` ahora trae `timeout_pruebas`, `turnos_por_sesion` y las llaves de Telegram sin
   comentar, con sus valores por defecto (no cambia lo que carga).
+
+**DECISIÓN PENDIENTE (Q07, exfiltración desde Docker):** el firewall limita a dónde se sale pero no impide sacar
+datos: el DNS al resolvedor queda abierto (túnel DNS), `api.anthropic.com` acepta la API key de cualquiera y la
+credencial del CLI está en el entorno de los agentes. Cerrarlo agrega piezas a la imagen, así que no lo implementé:
+- Opción A, DNS: un `dnsmasq` en el contenedor que solo resuelve los dominios de la lista (lo demás NXDOMAIN) y el
+  firewall deja el puerto 53 solo hacia él. Cierra el túnel DNS; costo: un paquete y un proceso más como root, y un
+  dominio que falte en la lista deja de resolver (hoy al menos resuelve aunque no conecte).
+- Opción B, API: un proxy local (en el proceso de loopeable o uno chico aparte) que recibe las llamadas del CLI en
+  `127.0.0.1`, agrega la credencial y solo reenvía a `api.anthropic.com`; el CLI apunta ahí con `ANTHROPIC_BASE_URL`
+  (o toma una credencial de corta vida con `apiKeyHelper`) y el firewall cierra `api.anthropic.com` para el usuario
+  `loop` (`-m owner`). Así la credencial sale del entorno de los agentes y una API key ajena no pasa (el proxy
+  reescribe la cabecera). Costo: una pieza más en el camino de cada llamada y su mantenimiento.
+- Opción C: dejarlo documentado como está (README «Seguridad» y `despliegue/SERVER.md`).
+Recomendación: A primero (barato y cierra el canal más fácil); B si vas a correr de noche proyectos con secretos
+valiosos montados.

@@ -282,17 +282,20 @@ lista de dominios (`docker/firewall.sh`). Aun así tiene tres huecos:
 - el proyecto montado se puede modificar (revisa la rama antes de mezclar);
 - la credencial de Claude está en el entorno del contenedor porque el CLI la necesita (usa una de
   `claude setup-token`, que puedes revocar);
-- el firewall limita a dónde se sale, no qué se manda. Además de Anthropic, GitHub, PyPI y npm deja pasar los
-  dominios de telemetría del CLI (`sentry.io`, `statsig.anthropic.com`), `claude.ai`, `raw.githubusercontent.com` y
-  `objects.githubusercontent.com`, los de `LOOPEABLE_DOMINIOS_EXTRA` y los de los avisos configurados. `sentry.io`
-  acepta eventos de cualquier DSN, que cualquiera crea gratis: un agente con una inyección de prompt podría mandar
-  ahí el código montado o la credencial de su entorno. Docker reduce el daño, no evita una fuga.
+- el firewall limita a dónde se sale, no qué se manda, y no impide exfiltrar: el DNS al resolvedor de Docker queda
+  abierto (un túnel DNS saca datos de a poco), `api.anthropic.com` es multi-inquilino (una API key ajena recibe lo
+  que se le mande) y la credencial del CLI sigue en el entorno del proceso. Deja pasar Anthropic (`claude.ai`,
+  `platform.claude.com`), GitHub con `raw.githubusercontent.com` y `objects.githubusercontent.com` (los rangos publicados solo con `"github"` en `fuentes` o `[entrega] pr`), PyPI,
+  npm, los de `LOOPEABLE_DOMINIOS_EXTRA` y los de los avisos configurados. La telemetría del CLI va apagada en la
+  imagen (`DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`) y `sentry.io`
+  y `statsig.anthropic.com` quedan cerrados. Docker reduce el daño, no evita una fuga (detalle en
+  [`despliegue/SERVER.md`](despliegue/SERVER.md#lo-que-el-firewall-no-impide)).
 
 El hook sigue activo dentro de Docker; las dos capas se suman.
 
 **Corre los agentes dentro de Docker** si el proyecto tiene algo valioso cerca: los agentes tienen Bash.
 `docker/` trae una imagen que solo ve el proyecto montado, corre sin privilegios y, con el firewall, solo sale a
-Anthropic, GitHub, PyPI, npm y la telemetría del CLI (ver arriba) por IPv4 (IPv6 queda cerrado). Si al arrancar
+Anthropic, GitHub, PyPI y npm (ver arriba) por IPv4 (IPv6 queda cerrado). Si al arrancar
 api.anthropic.com no responde, el contenedor sale con error en vez de correr sin salida a la API. Cada 45 minutos
 (`LOOPEABLE_FIREWALL_REFRESCO`, 0 lo apaga) vuelve a resolver los mismos dominios y solo agrega las IP nuevas, para
 que una corrida larga no pierda un dominio que rota de IP; dominios propios en `LOOPEABLE_DOMINIOS_EXTRA`:
