@@ -120,10 +120,11 @@ un Ctrl-C o SIGTERM, y tiempo en sesiones de IA). Salen en
 corrida completa (relee `loopeable.toml`, planea lo nuevo de las fuentes y corre) y la siguiente arranca ese tiempo
 después de que empezó la anterior (enseguida, si tardó más). `horas` vale por vuelta; `usd` es del proyecto entero
 (se suma en `estado.db`), así que repetir no gasta más que ese tope: si una vuelta termina sin presupuesto o sin
-saldo para el mínimo de una tarea, no repite. `loopeable parar` corta también mientras espera (mira `.loopeable/PARAR` cada 5 s) y Ctrl-C igual. Una vuelta
-sin nada que hacer no manda el aviso «loopeable terminó». Entre vueltas el candado se suelta: un `planear` a mano
-cabe ahí. **Modo noche** en un server: `despliegue/loopeable-noche@.timer` lanza `loopeable@<proyecto>` cada noche
-a las 23:00 y `horas` la corta (ver `despliegue/SERVER.md`).
+saldo para el mínimo de una tarea, no repite. `loopeable parar` corta también mientras espera (mira
+`.loopeable/PARAR` cada 5 s) y Ctrl-C igual. Una vuelta sin sesiones no manda el aviso «loopeable terminó» si no
+había nada que hacer o si todo quedó igual que en la anterior (p. ej. tareas que esperan tu DECISIÓN). Entre vueltas
+el candado se suelta: un `planear` a mano cabe ahí. **Modo noche** en un server: `despliegue/loopeable-noche@.timer`
+lanza `loopeable@<proyecto>` cada noche a las 23:00 y `horas` la corta (ver `despliegue/SERVER.md`).
 
 **Varios proyectos en una invocación** (`loopeable -C a -C b correr` o `loopeable correr --grupo grupo.toml`, con
 `proyectos = [...]`, rutas relativas al toml, y `usd_total` opcional; ver `ejemplos/grupo.toml`): corren en serie,

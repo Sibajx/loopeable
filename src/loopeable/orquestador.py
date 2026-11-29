@@ -102,6 +102,7 @@ class Orquestador:
         self.rama = self.est.meta("rama") or cfg["entrega"]["rama"].format(fecha=time.strftime("%Y-%m-%d_%H%M"))
         self.n_sesion = 0
         self.callar_vacia = False                   # --cada: sin aviso final si la vuelta no tuvo nada que hacer
+        self.anterior: dict | None = None           # --cada: resultado de la vuelta anterior (callar la repetida)
         self.corte: str | None = None               # límite de uso o error de la API: frena la corrida entera
         self.sin_saldo: str | None = None           # una sesión no alcanzó su tope útil: no se lanzan más tareas
                                                     # (las ya en curso siguen con su propio mínimo)
@@ -1120,8 +1121,12 @@ class Orquestador:
             cuenta[t["estado"]] = cuenta.get(t["estado"], 0) + 1
         res = {"motivo": motivo, "rama": self.rama, "gasto_usd": round(self.est.gasto_total(), 3), "tareas": cuenta,
                "bloqueadas": [t["id"] for t in self.est.bloqueadas_sin_salida()]}
+        # --cada: una vuelta sin sesiones calla si no hubo nada que hacer o si quedó igual que la anterior (p. ej.
+        # tareas que esperan una DECISIÓN): ese aviso y el PR ya salieron; repetirlos cada intervalo llena el celular.
+        ant = self.anterior or {}
+        igual = bool(ant) and (motivo, cuenta) == (ant.get("motivo"), ant.get("tareas"))
         if motivo != "esperando aprobación del plan" and not (
-                self.callar_vacia and self.n_sesion == 0 and motivo == "sin tareas pendientes"):
+                self.callar_vacia and self.n_sesion == 0 and (motivo == "sin tareas pendientes" or igual)):
             texto = (f"{motivo}\n" + " · ".join(f"{k}: {v}" for k, v in cuenta.items()) +
                      f"\nGasto: {res['gasto_usd']} USD · rama {self.rama}")
             self.avisar("loopeable terminó", texto)

@@ -47,12 +47,15 @@ class Reloj:
 
 
 def _vuelta(r, avisos=None):
+    anterior = [None]                                     # como la vuelta de cli.main
+
     async def vuelta():
         o = Orquestador(r, config.cargar(r), log=lambda *_: None)
-        o.callar_vacia = True
+        o.callar_vacia, o.anterior = True, anterior[0]
         if avisos is not None:
             o.avisar = lambda titulo, texto, urgente=False: avisos.append(titulo)
-        return await o.correr()
+        res = anterior[0] = await o.correr()
+        return res
     return vuelta
 
 
@@ -99,6 +102,18 @@ def test_vuelta_vacia_no_avisa_y_parar_durante_la_vuelta_corta_el_bucle(tmp_path
         return res
     res = asyncio.run(cada.repetir(vuelta_que_para, 600, parar, dormir=reloj.dormir, reloj=reloj, log=lambda *_: None))
     assert len(res) == 1
+
+
+def test_vuelta_sin_sesiones_igual_a_la_anterior_no_avisa(tmp_path):
+    # revisión E08: con tareas que esperan una DECISIÓN el motivo no es «sin tareas pendientes», y cada intervalo
+    # volvía a mandar «loopeable terminó» aunque nada había cambiado
+    r = repo(tmp_path, [{"titulo": "pregunta"}, {"titulo": "escribe b.txt dos", "depende_de": ["pregunta"]}])
+    reloj, avisos = Reloj(), []
+    res = asyncio.run(cada.repetir(_vuelta(r, avisos), 600, r / ".loopeable" / "PARAR", vueltas=3,
+                                   dormir=reloj.dormir, reloj=reloj, log=lambda *_: None))
+    assert len(res) == 3 and all(x["motivo"].startswith("sin tareas que se puedan correr") for x in res)
+    assert res[1]["tareas"] == res[2]["tareas"] == res[0]["tareas"]
+    assert avisos.count("loopeable terminó") == 1         # solo la primera, que sí trabajó
 
 
 def test_sin_presupuesto_no_repite(tmp_path):
