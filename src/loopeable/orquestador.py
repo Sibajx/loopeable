@@ -243,12 +243,12 @@ class Orquestador:
             f"## Prompt\n{prompt}\n\n## Respuesta\n{r.texto}\n\n## Datos\n{r.datos}\n")
         self.est.evento(tid, rol, f"{r.costo:.3f} USD" + (f" · {etiqueta}" if etiqueta else "") +
                         (f" · error: {r.error}" if r.error else ""))
-        # La cuenta o la API cortaron la sesión (límite de uso, 429, 529…): cada sesión nueva fallaría igual en
-        # segundos. Freno para toda la corrida: la tarea vuelve a PENDIENTE sin gastar intentos y no se lanzan más.
+        # La cuenta o la API cortaron la sesión (límite de uso, 401/403, 429, 529…): cada sesión nueva fallaría igual
+        # en segundos. Freno para toda la corrida: la tarea vuelve a PENDIENTE sin gastar intentos y no se lanzan más.
         if r.limite:
             libera = f"; se libera hacia las {time.strftime('%H:%M', time.localtime(r.reanuda))}" if r.reanuda else ""
-            self.corte = (f"límite de uso o error de la API en la sesión de {rol} ({r.error.splitlines()[0][:200]})"
-                          f"{libera}; reanuda con `loopeable correr`")
+            self.corte = (f"límite de uso, credencial o error de la API en la sesión de {rol} "
+                          f"({r.error.splitlines()[0][:200]}){libera}; reanuda con `loopeable correr`")
             raise Freno(self.corte)
         # El SDK cortó la sesión por max_budget_usd. Si el tope venía del saldo de la corrida (no de usd_por_sesion),
         # es el presupuesto global el que se acabó: Freno, no un intento fallido.

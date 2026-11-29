@@ -33,8 +33,8 @@ ORCHESTRATOR (code, not the model: limits, brakes, git, state)
 - **Resumable.** SQLite state in `.loopeable/estado.db`. Ctrl-C (or SIGTERM: `systemctl stop`, `docker stop`) stops without asking
   for lessons or spending more; tasks in progress go back to the queue on resume. Only one `correr` or `planear` per project at a time
   (lock in `.loopeable/corrida.lock`); a second one exits without touching anything. Hitting the plan's usage
-  limit, a 429, a 529/5xx or running out of API credits stops the whole run (tasks go back to pending without
-  spending attempts) and logs the real reason with its HTTP status.
+  limit, a 429, a 529/5xx, running out of API credits or an invalid or expired credential (401/403) stops the whole
+  run (tasks go back to pending without spending attempts) and logs the real reason with its HTTP status.
 - **Budget-aware.** No session starts with a cap below the largest of `[limites] usd_minimo_sesion` (0.5),
   `fraccion_util_sesion` (0.5) × `usd_por_sesion`, or what a session of that role already cost on that task; each
   session reserves its cap while it runs, so parallel loops can't overshoot what's left, and when even that doesn't

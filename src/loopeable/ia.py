@@ -34,19 +34,21 @@ def es_tope(*textos: str) -> bool:
     return "maximum budget" in t or "budget limit reached" in t or "error_max_budget" in t
 
 
-_CUENTA = ("usage limit", "credit balance")
-_LIMITE = ("usage limit", "rate limit", "rate_limit", "overloaded", "too many requests", "credit balance")
+_CUENTA = ("usage limit", "credit balance", "authentication_error", "invalid api key", "invalid x-api-key",
+           "oauth token has expired")
+_LIMITE = ("rate limit", "rate_limit", "overloaded", "too many requests") + _CUENTA
 
 
 def es_limite(*textos: str, status: int | None = None) -> bool:
     """¿La sesión la cortó la cuenta o la API y no el agente? Límite de uso del plan, 429, 529 (sobrecarga), otro
-    5xx o sin créditos de API. Reintentar enseguida falla igual: es Freno, no un intento fallido.
+    5xx, sin créditos de API o credencial inválida o vencida (401/403). Reintentar enseguida falla igual, en todas las
+    sesiones: es Freno, no un intento fallido.
     Con status manda el código: otro 4xx (400 «prompt is too long», 413…) es de la tarea, salvo que el texto diga
     que es de la cuenta (sin créditos llega como 400)."""
     t = " ".join(textos).lower()
     if status is not None:
-        return status == 429 or status >= 500 or any(p in t for p in _CUENTA)
-    return any(p in t for p in _LIMITE) or bool(re.search(r"api error:?\s*(429|5\d\d)\b", t))
+        return status in (401, 403, 429) or status >= 500 or any(p in t for p in _CUENTA)
+    return any(p in t for p in _LIMITE) or bool(re.search(r"api error:?\s*(401|403|429|5\d\d)\b", t))
 
 
 @dataclass

@@ -1380,3 +1380,15 @@ def test_subir_tags_debe_ser_booleano(tmp_path):
     r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], toml=["[entrega]", 'subir_tags = "si"'])
     with pytest.raises(ValueError, match="subir_tags"):
         config.cargar(r)
+
+
+def test_credencial_vencida_401_es_freno_de_la_corrida_no_intento(tmp_path):
+    # token OAuth del plan vencido a media noche: antes cada tarea gastaba sus intentos en segundos y la cola entera
+    # quedaba FALLÓ. Es de la cuenta, igual para todas las sesiones: frena como el 429.
+    r = repo(tmp_path, [{"titulo": "token-vencido"}, {"titulo": "escribe a.txt uno"}], paralelo=1)
+    res, est = correr(r)
+    assert estados(est) == {"token-vencido": "PENDIENTE", "escribe a.txt uno": "PENDIENTE"}
+    assert est.tarea("T01")["intentos"] == 0 and "401" in res["motivo"]
+    from loopeable.ia import es_limite
+    assert es_limite("", status=403) and es_limite("API Error: 401 authentication_error")
+    assert not es_limite("API Error: 413 request too large", status=413)

@@ -17,6 +17,7 @@
                                   con ProcessError y el motivo solo en stderr (como en la corrida real del 27-nov)
     "sin-saldo"                   la sesión siempre topa su presupuesto (error "Reached maximum budget")
     "limite-uso"                  la cuenta agotó su límite de uso: error del API con HTTP 429 y costo 0
+    "token-vencido"               el token OAuth del plan venció: error del API con HTTP 401 y costo 0
     "choca <archivo> <texto>"     como "escribe", pero el integrador no resuelve sus choques → NO_PUDE
 - integrador: resuelve conflictos quedándose con las dos versiones, sin marcadores (salvo las "choca").
 - revisor: aprueba todo salvo "rechaza-una-vez" la primera vez.
@@ -98,6 +99,9 @@ def responder(rol, prompt, cwd, esquema, sesion=None):
         if titulo == "limite-uso":
             return {"error": "Claude AI usage limit reached|1764460800 (HTTP 429)", "api_status": 429,
                     "reanuda": 1764460800, "costo": 0.0}
+        if titulo == "token-vencido":
+            return {"error": "API Error: 401 {\"type\":\"authentication_error\",\"message\":\"OAuth token has "
+                             "expired\"} (HTTP 401)", "api_status": 401, "costo": 0.0}
         if titulo == "nada":
             return {"datos": {"estado": "LISTO"}, "costo": 0.01}
         return {"datos": {"estado": "NO_PUDE", "nota": "no sé"}, "costo": 0.01}
