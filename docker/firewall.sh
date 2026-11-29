@@ -21,26 +21,36 @@ DOMINIOS+=("${AVISOS[@]}")
 RESOLVEDOR=$(awk '/^nameserver/ {print $2; exit}' /etc/resolv.conf)
 RESOLVEDOR=${RESOLVEDOR:-127.0.0.11}
 
+# Minutos entre re-resoluciones (ver el final); se valida antes de tocar nada.
+REFRESCO=${LOOPEABLE_FIREWALL_REFRESCO:-45}
+if ! [[ "$REFRESCO" =~ ^[0-9]+$ ]]; then
+  echo "firewall: LOOPEABLE_FIREWALL_REFRESCO tiene que ser minutos enteros (0 apaga)" >&2; exit 1
+fi
+
 iptables -F OUTPUT
 ipset destroy permitidos 2>/dev/null || true
 ipset create permitidos hash:net
 
-for d in "${DOMINIOS[@]}"; do
-  [ -z "$d" ] && continue
-  # Un fallo pasajero de DNS deja la lista vacía sin error (el for no ve el estado de dig): hasta 3 intentos.
-  for intento in 1 2 3; do
-    ips=$(dig +short A "$d" 2>/dev/null | grep -E '^[0-9.]+$' || true)
-    [ -n "$ips" ] && break
-    sleep 2
+# Agrega al ipset las IP actuales de DOMINIOS (y los rangos de GitHub). Nunca quita: una IP vieja sigue valiendo.
+resolver() {
+  for d in "${DOMINIOS[@]}"; do
+    [ -z "$d" ] && continue
+    # Un fallo pasajero de DNS deja la lista vacía sin error (el for no ve el estado de dig): hasta 3 intentos.
+    for intento in 1 2 3; do
+      ips=$(dig +short A "$d" 2>/dev/null | grep -E '^[0-9.]+$' || true)
+      [ -n "$ips" ] && break
+      sleep 2
+    done
+    for ip in $ips; do
+      ipset add permitidos "$ip" -exist
+    done
   done
-  for ip in $ips; do
-    ipset add permitidos "$ip" -exist
-  done
-done
-# Rangos publicados de GitHub (cambian seguido; los IP de dig no siempre bastan)
-if meta=$(curl -fsS --max-time 10 https://api.github.com/meta); then
-  for r in $(echo "$meta" | jq -r '(.web + .api + .git)[]' | grep -v ':'); do ipset add permitidos "$r" -exist; done
-fi
+  # Rangos publicados de GitHub (cambian seguido; los IP de dig no siempre bastan)
+  if meta=$(curl -fsS --max-time 10 https://api.github.com/meta); then
+    for r in $(echo "$meta" | jq -r '(.web + .api + .git)[]' | grep -v ':'); do ipset add permitidos "$r" -exist; done
+  fi
+}
+resolver
 
 iptables -A OUTPUT -o lo -j ACCEPT
 iptables -A OUTPUT -p udp -d 127.0.0.11 --dport 53 -j ACCEPT
@@ -71,3 +81,17 @@ if ! curl -sS --max-time 10 -o /dev/null https://api.anthropic.com; then
   echo "firewall: api.anthropic.com no responde (¿falló el DNS al arrancar?)" >&2; exit 1
 fi
 echo "firewall: salida limitada a ${#DOMINIOS[@]} dominios"
+
+# Re-resolución periódica (LOOPEABLE_FIREWALL_REFRESCO minutos, 45 por defecto, 0 la apaga): corridas largas no
+# pierden dominios con IP rotativa. Queda como root en segundo plano (los agentes no pueden matarlo) y usa la lista
+# ya armada: no relee loopeable.toml, que los agentes pueden editar. Solo agrega IP; nunca vuelve a vaciar reglas.
+if [ "$REFRESCO" -gt 0 ]; then
+  (
+    set +e
+    while sleep $((REFRESCO * 60)); do
+      resolver || echo "firewall: falló la re-resolución; sigue con las IP que ya tenía" >&2
+    done
+  ) </dev/null >/dev/null &
+  disown
+  echo "firewall: re-resuelve los dominios cada $REFRESCO min"
+fi

@@ -15,6 +15,7 @@ services:
     environment:
       LOOPEABLE_FIREWALL: "1"
       LOOPEABLE_DOMINIOS_EXTRA: ${LOOPEABLE_DOMINIOS_EXTRA:-}
+      LOOPEABLE_FIREWALL_REFRESCO: ${LOOPEABLE_FIREWALL_REFRESCO:-45}   # minutos entre re-resoluciones de DNS; 0 apaga
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
     # Secretos de avisos (p. ej. el token de Telegram) en un archivo aparte, no en `environment`: entrada.sh los

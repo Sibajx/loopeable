@@ -85,18 +85,21 @@ def test_alto_de_systemd_no_deja_el_contenedor_huerfano():
 
 
 FALSOS = {   # binarios falsos: curl solo llega a api.anthropic.com si su IP quedó en el ipset
-    "iptables": 'exit 0',
+    "iptables": 'echo "$*" >> "$LOG/iptables"',
     "ip6tables": 'echo "$*" >> "$LOG/ip6"',
     "ipset": '[ "$1" = add ] && echo "$3" >> "$LOG/ipset"; exit 0',
     "dig": 'echo "$3" >> "$LOG/dig"; case " $DIG_FALLA " in *" $3 "*) exit 9;; esac\n'
-           '[ "$3" = api.anthropic.com ] && echo 160.79.104.10 || echo 1.2.3.4',
+           'case "$3" in api.anthropic.com) echo 160.79.104.10;;\n'
+           '  rotativo.test) echo "10.0.0.$(grep -cx rotativo.test "$LOG/dig")";; *) echo 1.2.3.4;; esac',
     "curl": 'case "$*" in *api.anthropic.com*) grep -qx 160.79.104.10 "$LOG/ipset" 2>/dev/null;; *) exit 7;; esac',
     "jq": 'exit 0',
-    "sleep": 'exit 0',
+    # Las esperas largas (la re-resolución) pasan $VUELTAS veces y luego fallan, para que el bucle termine.
+    "sleep": '[ "$1" -lt 60 ] && exit 0; echo "$1" >> "$LOG/sleep"\n'
+             '[ "$(wc -l < "$LOG/sleep")" -le "${VUELTAS:-0}" ]',
 }
 
 
-def _correr_firewall(tmp_path, dig_falla="", script=RAIZ / "docker" / "firewall.sh"):
+def _correr_firewall(tmp_path, dig_falla="", script=RAIZ / "docker" / "firewall.sh", **extra):
     tmp_path.mkdir()
     bin_ = tmp_path / "bin"
     bin_.mkdir()
@@ -104,7 +107,7 @@ def _correr_firewall(tmp_path, dig_falla="", script=RAIZ / "docker" / "firewall.
         (bin_ / nombre).write_text(f"#!/bin/bash\n{cuerpo}\n")
         (bin_ / nombre).chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "LOG": str(tmp_path), "DIG_FALLA": dig_falla,
-           "LOOPEABLE_TOML": "/nada", "LOOPEABLE_DOMINIOS_EXTRA": ""}
+           "LOOPEABLE_TOML": "/nada", "LOOPEABLE_DOMINIOS_EXTRA": "", **extra}
     return subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True)
 
 
@@ -117,6 +120,25 @@ def test_firewall_comprueba_la_api_y_cierra_ipv6(tmp_path):
     mal = _correr_firewall(tmp_path / "mal", dig_falla="api.anthropic.com")    # DNS caído: el ipset sin Anthropic
     assert mal.returncode != 0 and "api.anthropic.com no responde" in mal.stderr
     assert (tmp_path / "mal" / "dig").read_text().split().count("api.anthropic.com") == 3   # reintenta
+
+
+def test_firewall_re_resuelve_y_solo_agrega(tmp_path):
+    """El bucle en segundo plano vuelve a resolver los mismos dominios y suma las IP nuevas sin vaciar reglas."""
+    r = _correr_firewall(tmp_path / "f", LOOPEABLE_DOMINIOS_EXTRA="rotativo.test", LOOPEABLE_FIREWALL_REFRESCO="30",
+                         VUELTAS="2")     # la salida espera al bucle: termina cuando falla la tercera espera
+    assert r.returncode == 0, r.stderr
+    assert "cada 30 min" in r.stdout
+    log = tmp_path / "f"
+    assert (log / "sleep").read_text().split() == ["1800"] * 3
+    assert (log / "dig").read_text().split().count("rotativo.test") == 3
+    ipset = (log / "ipset").read_text().split()
+    assert {"10.0.0.1", "10.0.0.2", "10.0.0.3"} <= set(ipset)
+    assert sum(l.startswith("-F") for l in (log / "iptables").read_text().splitlines()) == 1
+
+    apagado = _correr_firewall(tmp_path / "apagado", LOOPEABLE_FIREWALL_REFRESCO="0")
+    assert apagado.returncode == 0 and not (tmp_path / "apagado" / "sleep").exists()
+    malo = _correr_firewall(tmp_path / "malo", LOOPEABLE_FIREWALL_REFRESCO="1h")
+    assert malo.returncode != 0 and not (tmp_path / "malo" / "iptables").exists()
 
 
 def test_gh_token_va_por_el_descriptor_y_no_al_entorno(tmp_path):

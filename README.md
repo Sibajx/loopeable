@@ -135,7 +135,9 @@ Perfiles incluidos: `generico`, `python`, `security-suite`, `firmware-esp32`. Un
 **Corre los agentes dentro de Docker** si el proyecto tiene algo valioso cerca: los agentes tienen Bash.
 `docker/` trae una imagen que solo ve el proyecto montado, corre sin privilegios y, con el firewall, solo sale a
 Anthropic, GitHub, PyPI y npm por IPv4 (IPv6 queda cerrado). Si al arrancar api.anthropic.com no responde, el
-contenedor sale con error en vez de correr sin salida a la API:
+contenedor sale con error en vez de correr sin salida a la API. Cada 45 minutos (`LOOPEABLE_FIREWALL_REFRESCO`,
+0 lo apaga) vuelve a resolver los mismos dominios y solo agrega las IP nuevas, para que una corrida larga no pierda
+un dominio que rota de IP; dominios propios en `LOOPEABLE_DOMINIOS_EXTRA`:
 ```bash
 PROYECTO=$PWD docker compose -f ~/loopeable/docker/compose.yml run --rm loopeable correr
 ```

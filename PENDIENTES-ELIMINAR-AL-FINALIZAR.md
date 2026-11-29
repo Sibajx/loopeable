@@ -217,8 +217,9 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [x] `entrega.pr` dentro de Docker no funciona: la imagen no trae `gh` ni credenciales de push. Pasar `GH_TOKEN`
       e instalar `gh`, o entregar el PR desde el host. (2026-11-29, D05: `gh` del repo apt oficial; `GH_TOKEN` por el
       descriptor de entrada.sh, solo para push y PR; origin por HTTPS. Falta probarlo con la imagen construida)
-- [ ] El firewall resuelve las IP una sola vez al arrancar; corridas de muchas horas pueden perder dominios con IP
+- [x] El firewall resuelve las IP una sola vez al arrancar; corridas de muchas horas pueden perder dominios con IP
       rotativa. Re-resolver cada hora o usar un proxy con lista de dominios.
+      > D06: bucle root en segundo plano cada 45 min (`LOOPEABLE_FIREWALL_REFRESCO`, 0 apaga); solo agrega IP.
 - [ ] `frenos.py` filtra comandos con regex: atrapa los errores honestos de un agente, no a uno que intente
       esconderse (p. ej. un script que arma `git push` en otro lenguaje). Docker es la caja real; documentarlo.
 - [ ] Las lecciones se commitean en la rama de integración; si nunca se hace merge, no llegan a la siguiente rama.
