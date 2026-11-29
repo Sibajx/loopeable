@@ -83,11 +83,17 @@ loopeable aprobar todas
 loopeable correr                  # horas: en segundo plano, tmux, Docker o server
 loopeable estado                  # tablero en texto
 loopeable tablero                 # página con el avance en vivo: http://127.0.0.1:8787 (--puerto N si está ocupado, 0 = uno libre)
-loopeable ver T03                 # detalle y eventos
+loopeable ver T03                 # detalle, métricas y eventos
 loopeable responder T03 "Mercado Pago"   # contesta una ❓ decisión
 loopeable reintentar T05          # solo FALLÓ / ESTANCADA / NO_PUDE
 loopeable parar                   # alto limpio
 ```
+**Métricas por tarea** (en `.loopeable/estado.db`, tabla `sesiones` + eventos): costo total y por rol, vueltas
+(sesiones del implementador; no se reinician con frenos ni `reintentar`, a diferencia de los intentos), rechazos por
+motivo (pruebas, revisor, seguridad, sin cambios, sesión falló) con el texto de cada uno, modelos que usó cada rol
+(los que reporta el CLI, con subagentes) y duración (tiempo EN_CURSO y tiempo en sesiones de IA). Salen en
+`loopeable ver T03`, en `loopeable estado --json` (campo `metricas` de cada tarea) y en el tablero web.
+
 `aprobar`, `reintentar` y `responder` solo tocan tareas en el estado que les toca (PROPUESTA; FALLÓ, ESTANCADA o NO_PUDE; DECISIÓN): un ID que no existe o una tarea HECHA o EN_CURSO se rechaza con su estado y el comando sale con error.
 ¿Llegó más información? Otro `.md` a `.loopeable/bandeja/`: si `correr` está en marcha, entre sesiones lo
 planea sin reiniciar (con el mismo tope de tareas y de saldo; con `aprobar_plan` las tareas nuevas esperan tu
@@ -213,7 +219,7 @@ decisión, revisor que rechaza, tope de presupuesto y frenos. No gasta nada.
 
 ## Lo que sigue
 
-v0.2 tablero web (la replaneación a media corrida ya está) · v0.3 issues de GitHub y Notion como fuentes, aprobar desde el
+v0.2 tablero web (la replaneación a media corrida y las métricas por tarea ya están) · v0.3 issues de GitHub y Notion como fuentes, aprobar desde el
 celular · v0.4 recetas (arreglar CI, subir cobertura, actualizar dependencias…) y banco de pruebas para comparar
 modelos.
 

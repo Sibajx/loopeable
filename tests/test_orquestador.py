@@ -1062,3 +1062,40 @@ def test_replaneo_a_media_corrida_respeta_la_aprobacion_del_plan(tmp_path):
     _, est = correr(r)
     assert estados(est) == {"deja-idea escribe z.txt zeta": "HECHA", "escribe z.txt zeta": "PROPUESTA",
                             "escribe extra.txt sobra": "PROPUESTA"}
+
+
+def test_metricas_por_tarea_en_estado_json_ver_y_tablero(tmp_path, capsys):
+    from loopeable.tablero import datos
+    r = repo(tmp_path, [{"titulo": "rechaza-una-vez"}, {"titulo": "rompe"}])
+    correr(r)
+    capsys.readouterr()
+    main(["-C", str(r), "estado", "--json"])
+    m = {t["titulo"]: t["metricas"] for t in json.loads(capsys.readouterr().out)["tareas"]}
+    rv = m["rechaza-una-vez"]
+    assert rv["vueltas"] == 2 and rv["rechazos"] == {"revisor": 1}
+    assert "agrega una prueba" in rv["motivos_rechazo"][0]
+    assert rv["modelos"]["implementador"] == ["claude-sonnet-5-5"]
+    assert rv["modelos"]["revisor"] == ["claude-sonnet-5-5"]          # diff chico: revisa el modelo barato
+    assert rv["costo_usd"] == pytest.approx(sum(rv["costo_por_rol"].values()))
+    assert rv["sesiones"] >= 3 and rv["duracion_s"] >= 0
+    assert m["rompe"]["rechazos"] == {"pruebas": 3} and m["rompe"]["vueltas"] == 3
+    tid = next(t["id"] for t in datos(r)["tareas"] if t["titulo"] == "rompe")
+    assert next(t for t in datos(r)["tareas"] if t["id"] == tid)["metricas"]["rechazos"] == {"pruebas": 3}
+    main(["-C", str(r), "ver", tid])
+    out = capsys.readouterr().out
+    assert "3 vueltas" in out and "Rechazos: pruebas 3" in out
+
+
+def test_calcular_metricas_suma_tramos_en_curso_y_modelos_reales():
+    from loopeable.estado import calcular_metricas, texto_duracion
+    tarea = {"costo": 0.5, "intentos": 1, "estado": "EN_CURSO"}
+    eventos = [{"ts": 100, "tipo": "estado", "texto": "EN_CURSO"}, {"ts": 160, "tipo": "estado", "texto": "PENDIENTE"},
+               {"ts": 1000, "tipo": "estado", "texto": "EN_CURSO"},          # la espera en la cola no cuenta
+               {"ts": 1010, "tipo": "rechazo", "texto": "seguridad: secreto en el diff"}]
+    sesiones = [{"rol": "implementador", "modelo": "claude-sonnet-5-5, claude-haiku-5-5", "costo": 0.3, "segundos": 20},
+                {"rol": "revisor", "modelo": "", "costo": 0.2, "segundos": 9.5}]
+    m = calcular_metricas(tarea, sesiones, list(reversed(eventos)), ahora=1030)
+    assert m["duracion_s"] == 90 and m["segundos_ia"] == 29.5
+    assert m["modelos"] == {"implementador": ["claude-sonnet-5-5", "claude-haiku-5-5"], "revisor": ["por defecto"]}
+    assert m["rechazos"] == {"seguridad": 1} and m["vueltas"] == 1
+    assert texto_duracion(90) == "1 min 30 s" and texto_duracion(3700) == "1 h 01 min"

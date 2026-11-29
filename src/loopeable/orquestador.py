@@ -188,12 +188,15 @@ class Orquestador:
                 permitidos=permitidos or []),
             usd_max=usd_max, turnos_max=self.L["turnos_por_sesion"],
             env=self.env)
+        t0 = time.monotonic()
         try:
             r = await ia.correr(s)
             if tid.startswith("T"):                 # antes de liberar la reserva: el gasto nunca queda sin contar
                 self.est.sumar_costo(tid, r.costo)
             else:
                 self.est.sumar_costo_extra(r.costo)
+            self.est.registrar_sesion(tid, rol, ", ".join(r.modelos) or s.modelo, r.costo, r.turnos,
+                                      time.monotonic() - t0, bool(r.error))
         finally:
             async with cond:
                 self.reservado -= usd_max

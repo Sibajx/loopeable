@@ -49,12 +49,16 @@ th{color:var(--sub);font-weight:500;font-size:12px}td.n{text-align:right;font-va
   <div class="card"><div class="sub" id="lgasto">Gasto</div><div class="big" id="gasto">–</div><div class="barra"><div id="bg" style="background:var(--warn);width:0"></div></div></div>
   <div class="card"><div class="sub">Loops corriendo ahora</div><div class="big" id="corriendo">–</div></div>
   <div class="card" id="cdec"><div class="sub">Esperan tu decisión</div><div class="big" id="dec">–</div></div>
-  <div class="card ancho"><table><thead><tr><th>ID</th><th>Tarea</th><th>Estado</th><th>Prio</th><th class="n">Intentos</th><th class="n">USD</th><th>Nota</th></tr></thead><tbody id="filas"></tbody></table></div>
+  <div class="card ancho"><table><thead><tr><th>ID</th><th>Tarea</th><th>Estado</th><th>Prio</th><th class="n" title="sesiones del implementador (intento actual entre paréntesis)">Vueltas</th><th class="n">USD</th><th class="n" title="tiempo en curso">Duración</th><th>Nota</th></tr></thead><tbody id="filas"></tbody></table></div>
   <div class="card ancho"><div class="sub" style="margin-bottom:6px">Últimos eventos</div><div class="ev" id="ev"></div></div>
 </main>
 <script>
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const hora=t=>new Date(t*1000).toLocaleTimeString();
+const dur=s=>s<60?Math.round(s)+" s":s<3600?Math.floor(s/60)+" min":Math.floor(s/3600)+" h "+Math.floor(s%3600/60)+" min";
+const met=m=>{if(!m)return "";const r=Object.entries(m.rechazos).map(([k,n])=>k+" "+n).join(" · ");
+  const mo=Object.entries(m.modelos).map(([k,v])=>k+" "+v.join(", ")).join(" · ");
+  return (r?`<div>rechazos: ${esc(r)}</div>`:"")+(mo?`<div>modelos: ${esc(mo)}</div>`:"")};
 async function tick(){
   try{
     const d=await (await fetch("estado.json",{cache:"no-store"})).json();
@@ -70,8 +74,10 @@ async function tick(){
     const dec=ts.filter(t=>t.estado==="DECISIÓN").length;
     document.getElementById("dec").textContent=dec;document.getElementById("cdec").classList.toggle("alerta",dec>0);
     document.getElementById("filas").innerHTML=ts.map(t=>`<tr><td>${esc(t.id)}</td><td>${esc(t.titulo)}${t.padre?` <span class="sub">↳ ${esc(t.padre)}</span>`:""}</td>
-      <td><span class="chip ${esc(t.estado)}">${esc(t.estado)}</span></td><td>${t.prioridad}</td><td class="n">${t.intentos}</td>
-      <td class="n">${t.costo.toFixed(2)}</td><td class="nota">${esc(t.nota).slice(0,220)}</td></tr>`).join("")||'<tr><td colspan="7" class="sub">Sin tareas todavía.</td></tr>';
+      <td><span class="chip ${esc(t.estado)}">${esc(t.estado)}</span></td><td>${t.prioridad}</td>
+      <td class="n">${t.metricas.vueltas} (${t.intentos})</td><td class="n">${t.costo.toFixed(2)}</td>
+      <td class="n">${t.metricas.duracion_s?dur(t.metricas.duracion_s):"–"}</td>
+      <td class="nota">${esc(t.nota).slice(0,220)}${met(t.metricas)}</td></tr>`).join("")||'<tr><td colspan="8" class="sub">Sin tareas todavía.</td></tr>';
     document.getElementById("ev").innerHTML=d.eventos.map(e=>`<div class="${e.tipo==="rechazo"?"rechazo":""}">${hora(e.ts)} · ${esc(e.tarea)} · ${esc(e.tipo)} ${esc(e.texto.slice(0,e.tipo==="rechazo"?700:160))}</div>`).join("");
   }catch(e){document.getElementById("act").textContent="sin conexión con loopeable tablero"}
 }
@@ -124,8 +130,10 @@ def datos(raiz: Path) -> dict:
                 "ahora": time.time()}
     est = Estado(raiz / ".loopeable")
     ts = est.todas()
+    metricas = est.metricas(ts)
     for t in ts:
         t.pop("cuerpo", None)
+        t["metricas"] = metricas[t["id"]]
     return {"rama": est.meta("rama"), "modo": modo, "gasto_usd": est.gasto_total(), "tope_usd": tope, "tareas": ts,
             "eventos": est.eventos(limite=40), "ahora": time.time()}
 

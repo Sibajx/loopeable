@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 from . import config
-from .estado import Estado
+from .estado import Estado, texto_metricas
 
 
 AVISO_WINDOWS = ("loopeable no corre en Windows nativo: necesita bash, señales POSIX y git worktrees. "
@@ -153,6 +153,9 @@ def main(argv=None):
     if a.cmd == "estado":
         ts = est.todas()
         if a.json:
+            metricas = est.metricas(ts)
+            for t in ts:
+                t["metricas"] = metricas[t["id"]]
             print(json.dumps({"tareas": ts, "gasto_usd": est.gasto_total(), "rama": est.meta("rama")},
                              ensure_ascii=False, indent=2))
             return
@@ -163,6 +166,7 @@ def main(argv=None):
         t = _tarea(est, a.id)
         prueba = f"\n\nPrueba propia (se ejecuta con bash): `{t['prueba']}`" if t["prueba"] else ""
         print(f"# {t['id']} · {t['titulo']}  [{t['estado']}]\n\n{t['cuerpo']}{prueba}\n\nNota: {t['nota']}\n")
+        print("Métricas: " + "\n  ".join(texto_metricas(est.metricas([t])[t["id"]])) + "\n")
         for e in reversed(est.eventos(a.id, 30)):
             texto = e["texto"] if e["tipo"] == "rechazo" else e["texto"][:160]   # el motivo completo
             primera, *resto = texto.splitlines() or [""]

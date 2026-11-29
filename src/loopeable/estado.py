@@ -16,10 +16,71 @@ CREATE TABLE IF NOT EXISTS tareas (
 CREATE TABLE IF NOT EXISTS eventos (ts REAL, tarea TEXT, tipo TEXT, texto TEXT);
 CREATE TABLE IF NOT EXISTS fuentes (ruta TEXT PRIMARY KEY, huella TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS meta (clave TEXT PRIMARY KEY, valor TEXT);
+CREATE TABLE IF NOT EXISTS sesiones (ts REAL, tarea TEXT, rol TEXT, modelo TEXT, costo REAL, turnos INTEGER,
+  segundos REAL, error INTEGER);
 """
 
 # PROPUESTA → (aprobar) → PENDIENTE → EN_CURSO → HECHA | FALLÓ | ESTANCADA | DECISIÓN | NO_PUDE
 TERMINALES = {"HECHA", "FALLÓ", "ESTANCADA", "NO_PUDE"}
+
+
+def tipo_rechazo(motivo: str) -> str:
+    """Categoría de un evento `rechazo` (los motivos los escribe orquestador._rechazo, siempre con el mismo inicio)."""
+    for inicio, tipo in (("implementador: la sesión falló", "sesión falló"), ("implementador: dijo LISTO", "sin cambios"),
+                         ("pruebas", "pruebas"), ("seguridad", "seguridad"), ("revisor", "revisor")):
+        if motivo.startswith(inicio):
+            return tipo
+    return "otro"
+
+
+def texto_duracion(segundos: float) -> str:
+    s = int(round(segundos))
+    if s < 60:
+        return f"{s} s"
+    if s < 3600:
+        return f"{s // 60} min {s % 60:02d} s"
+    return f"{s // 3600} h {s % 3600 // 60:02d} min"
+
+
+def texto_metricas(m: dict) -> list[str]:
+    """Las métricas de una tarea en líneas cortas, para `loopeable ver`."""
+    L = [f"{m['costo_usd']:.2f} USD · {m['vueltas']} vueltas · {m['sesiones']} sesiones · "
+         f"{texto_duracion(m['duracion_s'])} en curso ({texto_duracion(m['segundos_ia'])} en sesiones de IA)"]
+    if m["modelos"]:
+        L.append("Modelos: " + " · ".join(f"{r} {', '.join(ms)}" for r, ms in m["modelos"].items()))
+        L.append("USD por rol: " + " · ".join(f"{r} {c:.2f}" for r, c in m["costo_por_rol"].items()))
+    L.append("Rechazos: " + (" · ".join(f"{k} {n}" for k, n in m["rechazos"].items()) or "ninguno"))
+    return L
+
+
+def calcular_metricas(tarea: dict, sesiones: list[dict], eventos: list[dict], ahora: float) -> dict:
+    """Métricas de una tarea a partir de sus sesiones y eventos (en cualquier orden). Vueltas = sesiones del
+    implementador, sin reiniciarse con frenos ni `reintentar` (a diferencia de `intentos`). Duración = tiempo en
+    EN_CURSO sumando cada tramo, sin contar lo que pasó en la cola o esperando una decisión."""
+    modelos, costo_rol = {}, {}
+    for s in sesiones:
+        vistos = modelos.setdefault(s["rol"], [])
+        for m in (s["modelo"] or "por defecto").split(", "):
+            if m not in vistos:
+                vistos.append(m)
+        costo_rol[s["rol"]] = round(costo_rol.get(s["rol"], 0.0) + (s["costo"] or 0.0), 4)
+    rechazos, motivos = {}, []
+    duracion, desde = 0.0, None
+    for e in sorted(eventos, key=lambda e: e["ts"]):
+        if e["tipo"] == "rechazo":
+            k = tipo_rechazo(e["texto"])
+            rechazos[k] = rechazos.get(k, 0) + 1
+            motivos.append(" ".join(e["texto"].split())[:200])      # en una línea; el completo, en eventos
+        elif e["tipo"] == "estado":
+            if desde is not None:
+                duracion += e["ts"] - desde
+            desde = e["ts"] if e["texto"] == "EN_CURSO" else None
+    if desde is not None and tarea["estado"] == "EN_CURSO":
+        duracion += ahora - desde
+    return {"costo_usd": round(tarea["costo"], 4), "intentos": tarea["intentos"],
+            "vueltas": sum(s["rol"] == "implementador" for s in sesiones), "sesiones": len(sesiones),
+            "rechazos": rechazos, "motivos_rechazo": motivos, "modelos": modelos, "costo_por_rol": costo_rol,
+            "segundos_ia": round(sum(s["segundos"] or 0.0 for s in sesiones), 1), "duracion_s": round(duracion, 1)}
 
 
 class Estado:
@@ -100,6 +161,23 @@ class Estado:
                     vistas.add(d)
                     pila.append(d)
         return False
+
+    # ── métricas ──
+    def registrar_sesion(self, tid: str, rol: str, modelo: str, costo: float, turnos: int, segundos: float,
+                         error: bool):
+        self.db.execute("INSERT INTO sesiones VALUES (?,?,?,?,?,?,?,?)",
+                        (time.time(), tid, rol, modelo, costo, turnos, segundos, int(error)))
+
+    def metricas(self, tareas: list[dict] | None = None) -> dict[str, dict]:
+        """Métricas por ID (ver calcular_metricas) de `tareas` o de todas."""
+        ts = self.todas() if tareas is None else tareas
+        ses, evs = {}, {}
+        for r in self.db.execute("SELECT * FROM sesiones"):
+            ses.setdefault(r["tarea"], []).append(dict(r))
+        for r in self.db.execute("SELECT * FROM eventos WHERE tipo IN ('rechazo','estado')"):
+            evs.setdefault(r["tarea"], []).append(dict(r))
+        ahora = time.time()
+        return {t["id"]: calcular_metricas(t, ses.get(t["id"], []), evs.get(t["id"], []), ahora) for t in ts}
 
     # ── eventos, fuentes, meta ──
     def evento(self, tarea: str, tipo: str, texto: str = ""):

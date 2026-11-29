@@ -23,6 +23,7 @@ class Resultado:
     tope: bool = False                    # el SDK cortó la sesión por max_budget_usd
     limite: bool = False                  # la cortó la cuenta o la API (límite de uso, 429, 529…), no el agente
     reanuda: int | None = None            # cuándo se libera el límite (unix), si el CLI lo dijo
+    modelos: list = field(default_factory=list)   # los que de verdad usó la sesión (con subagentes), si el CLI lo dijo
 
 
 def es_tope(*textos: str) -> bool:
@@ -120,7 +121,7 @@ async def correr(s: Sesion) -> Resultado:
         error = d.get("error", "")
         tope = es_tope(error, d.get("stderr", ""))
         return Resultado(texto=d.get("texto", ""), datos=d.get("datos"), costo=d.get("costo", 0.0), error=error,
-                         tope=tope, reanuda=d.get("reanuda"), limite=bool(error) and not tope and es_limite(
+                         tope=tope, reanuda=d.get("reanuda"), modelos=d.get("modelos", []), limite=bool(error) and not tope and es_limite(
                              error, d.get("stderr", ""), status=d.get("api_status")))
 
     from claude_agent_sdk import RateLimitEvent, ResultMessage, query
@@ -139,6 +140,7 @@ async def correr(s: Sesion) -> Resultado:
                 r.costo = msg.total_cost_usd or 0.0
                 r.turnos = msg.num_turns
                 r.negadas = msg.permission_denials or []
+                r.modelos = list(getattr(msg, "model_usage", None) or {})
                 if msg.is_error:
                     # Un fallo del API llega con subtype "success" y errors vacío: el motivo va en result.
                     r.error = "; ".join(msg.errors or []) or (msg.result or "").strip()[:500] or msg.subtype

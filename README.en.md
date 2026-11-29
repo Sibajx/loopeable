@@ -41,6 +41,10 @@ ORCHESTRATOR (code, not the model: limits, brakes, git, state)
   files get a cheap review (implementer's model, no subagents); root Markdown and `docs/**` don't count
   (`diff_chico_ignorar`); a binary file outside those always gets the full review. Every rejected attempt is logged with its reason
   (`loopeable ver T03`, web board).
+- **Per-task metrics.** Cost (total and per role), rounds (implementer sessions; unlike attempts, they don't reset
+  on brakes or `reintentar`), rejections by reason with each reason's text, models each role actually used, and
+  duration (time IN PROGRESS and time in AI sessions). Stored in `estado.db`; shown in `loopeable ver T03`,
+  `loopeable estado --json` (`metricas` field of each task) and the web board.
 
 ## Install & use
 
