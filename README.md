@@ -224,7 +224,7 @@ Perfiles incluidos: `generico`, `python`, `node` (Node.js y TypeScript), `rust`,
 | La prueba propia de una tarea toca una ruta prohibida (p. ej. `[rutas]` cambió después de aprobarla) | Al planear se descarta con un evento `prueba-bloqueada`. Al correr, la tarea no sigue sin ella: ❓ DECISIÓN con el comando en la nota, sin gastar sesiones; `loopeable responder` la deja seguir sin esa prueba. |
 | Grep en una carpeta (o sin `path`), `grep -r` o `rg` que leería un archivo prohibido de debajo (p. ej. un `secrets.yaml` versionado), también con comodines (`grep -rn x *`, `cat config/*`, que se expanden como en bash) | Se niega con el archivo y se le pide excluirlo con `glob` (`!…` excluye)/`type` (Grep) o `--exclude`/`-g '!…'` (Bash). Grep y `rg` respetan .gitignore; `grep -r` no. |
 | Bash nombra una ruta del repo principal desde un worktree (ruta absoluta o `../`, también pegada a `>`/`&>` o, si es absoluta, dentro de comillas, `python3 -c` o un heredoc) | Se niega y se le pide usar rutas relativas: así no ensucia el checkout que loopeable integra ni su `.claude/`. |
-| Cualquier `git`, `sudo`, despliegues, publicar paquetes, leer `.env` o variables con credenciales, leer fuera del proyecto, `curl \| sh` | Negados siempre a los agentes. La única excepción: un comando idéntico a uno de las pruebas que se le dieron (o todos unidos con ` ; `), como el chequeo de sintaxis con `git ls-files`, porque loopeable ya los corre él mismo. loopeable además comprueba que `main` no se movió antes de integrar y de abrir el PR. |
+| Cualquier `git`, `sudo`, despliegues, publicar paquetes, leer `.env` o variables con credenciales, leer o escribir fuera del proyecto (desde Bash, salvo las carpetas del sistema de «Seguridad»), `curl \| sh` | Negados siempre a los agentes. La única excepción: un comando idéntico a uno de las pruebas que se le dieron (o todos unidos con ` ; `), como el chequeo de sintaxis con `git ls-files`, porque loopeable ya los corre él mismo. loopeable además comprueba que `main` no se movió antes de integrar y de abrir el PR. |
 | Bash vuelca el entorno (`printenv`, `env \| grep`, `export -p`, `os.environ["…_KEY"]`) o nombra un archivo prohibido sin `.` ni `/` (`cat id_ed25519`, `--env-file=.env`, `> secrets`) | Se niega igual que Read. Una palabra suelta solo cuenta si ese archivo existe en el proyecto o es destino de una redirección, para no negar patrones de búsqueda; los comodines que van como valor de una opción (`--exclude='*.pem'`) y el valor de `--exclude`/`--exclude-dir` (`--exclude=secrets.yaml`) no cuentan, porque filtran. |
 | Algo que solo tú decides | ❓ DECISIÓN: la tarea espera, las demás siguen, te llega un aviso. |
 | Dependencia que no existe o que cerraría un ciclo | El plan la descarta con un evento `dependencia-descartada`. Si al final quedan tareas que esperan, aunque sea de forma indirecta, a una que falló o pide DECISIÓN, el resumen las lista en `bloqueadas` y el motivo lo dice. |
@@ -242,6 +242,12 @@ fuera del proyecto, un `npm publish` o un `wrangler deploy`. Eso es lo que un ag
 el motivo. `loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json` y `.git/` son de solo lectura siempre;
 `.github/workflows/` solo por defecto (un `[rutas] solo_lectura` propio lo reemplaza) y el resto de `.github/`
 (`dependabot.yml`, `CODEOWNERS`…) se puede editar.
+Desde Bash, una ruta fuera del proyecto (absoluta, con `~`, `$HOME`, `$XDG_CONFIG_HOME` o `..`) se niega aunque el
+archivo no exista; solo pasan las del sistema: `/usr`, `/bin`, `/sbin`, `/lib*`, `/opt`, `/etc` (sin `shadow`,
+`sudoers`, las llaves de ssh ni `ssl/private`), `/proc/self` (sin `environ`, `mem`, `root` ni `cwd`) y lo de `/proc`
+que no es de un proceso, `/sys`, `/dev`, `/tmp`, `/var/tmp`, el `TMPDIR`, `/nix/store`, `/snap` y los intérpretes de
+`~/.local/bin`, `~/.local/share/uv`, `~/.cache/uv`, `~/.cache/pip`, `~/.cargo/bin`, `~/.rustup`, `~/.nvm`,
+`~/.bun/bin` y `~/.pyenv`. Una ruta que no existe y cuelga directo de `/` (`grep "/api/v1"`) se toma como texto.
 
 **Qué no protege:** a un agente que intente esconderse (por una inyección de prompt en algo que leyó, por ejemplo).
 El hook mira el texto de cada llamada con expresiones regulares, no lo que pasa después:

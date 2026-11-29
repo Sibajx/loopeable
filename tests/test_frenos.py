@@ -241,7 +241,9 @@ def test_glob_con_doble_asterisco_no_atrapa_de_mas():
     for cmd in ["cat ../otro/secrets/db.yml", "cat /home/u/otro/config/secrets/prod.yml",
                 "cat ~/.config/secrets/api.yml"]:
         assert "ruta prohibida" in (negar("Bash", {"command": cmd}, raiz=raiz) or ""), cmd
-    assert not negar("Bash", {"command": "cat ../otro/README.md"}, raiz=Path("/home/u/secrets-vault/proy"))
+    # (leer fuera del proyecto se niega igual, pero por estar fuera, no por una carpeta secrets de arriba)
+    motivo = negar("Bash", {"command": "cat ../otro/README.md"}, raiz=Path("/home/u/secrets-vault/proy")) or ""
+    assert "ruta prohibida" not in motivo
 
 
 def test_busqueda_recursiva_no_lee_archivos_prohibidos(tmp_path):
@@ -411,3 +413,29 @@ def test_credenciales_de_herramientas_prohibidas_por_defecto():
     assert negar("Bash", {"command": "cat .ssh/*"}) and negar("Glob", {"pattern": ".aws/*"})
     for cmd in ["ls conf*", "ls .config/*", "wc -l src/*"]:
         assert not negar("Bash", {"command": cmd}), cmd
+
+
+def test_bash_no_nombra_rutas_fuera_del_proyecto(tmp_path, monkeypatch):
+    # Bash no lee (ni escribe) fuera del proyecto, salvo lo del sistema: credenciales, tu $HOME y otros proyectos no.
+    raiz = tmp_path / "proy"
+    raiz.mkdir()
+    monkeypatch.setenv("TMPDIR", str(Path.home()))        # un TMPDIR en tu $HOME no abre tu $HOME
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    sin_prohibidas = {**RUTAS, "prohibidas": []}          # el freno es por estar fuera, no por el nombre
+    n = lambda c: frenos.decidir("Bash", {"command": c}, raiz, sin_prohibidas)     # noqa: E731
+    for cmd in ["cat ~/.claude/.credentials.json", "cat ~/.config/gh/hosts.yml", "cat ~/.aws/credentials",
+                "cat ~/.netrc", "cat ~/.git-credentials", "cat ~/.npmrc", "cat ~/.ssh/config",
+                "cat $HOME/.ssh/config", "cat ${HOME}/.bashrc", "cat $XDG_CONFIG_HOME/gh/hosts.yml",
+                f"cat {Path.home()}/.zsh_history", "cp x ~/nuevo", "ls ~",
+                "cat /etc/shadow", "cat /proc/1/cmdline", "cat /proc/self/root/home/x", "echo x >~/f",
+                "uv run --env-file ~/.config/x.env pytest"]:
+        assert "fuera del proyecto" in (n(cmd) or ""), cmd
+    for cmd in ["cat ../otro/notas.txt", "cd .."]:          # otro proyecto junto al tuyo, en tu $HOME
+        motivo = frenos.decidir("Bash", {"command": cmd}, Path.home() / "x-loopeable/proy", sin_prohibidas)
+        assert "fuera del proyecto" in (motivo or ""), cmd
+    for cmd in ["pytest -q 2>/dev/null", "uv run --extra dev pytest -q", "npm test", "npm run build",
+                "/usr/bin/python3 -m pytest", "ls /tmp", "cat /etc/os-release", "cat /proc/self/status",
+                "cat /proc/cpuinfo", "~/.local/bin/uv run pytest", "grep -rn '/api/v1' src", "echo $PATH",
+                "PATH=/usr/bin:$PATH make", f"cat {raiz}/README.md", "cat ./src/../README.md", "echo hi > /dev/null",
+                "python -c 'print(1)' < /dev/stdin"]:
+        assert not n(cmd), cmd

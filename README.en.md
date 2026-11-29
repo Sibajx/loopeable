@@ -147,6 +147,13 @@ the config", editing `loopeable.toml`, `CLAUDE.md`, `.claude/` or `.github/workf
 `loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json` and `.git/` are always read-only; `.github/workflows/` only by
 default (your own `[rutas] solo_lectura` replaces it), and the rest of `.github/` (`dependabot.yml`, `CODEOWNERS`…)
 can be edited.
+From Bash, a path outside the project (absolute, with `~`, `$HOME`, `$XDG_CONFIG_HOME` or `..`) is denied even if
+the file doesn't exist; only system paths pass: `/usr`, `/bin`, `/sbin`, `/lib*`, `/opt`, `/etc` (minus `shadow`,
+`sudoers`, ssh host keys and `ssl/private`), `/proc/self` (minus `environ`, `mem`, `root` and `cwd`) and the parts of
+`/proc` that aren't a process, `/sys`, `/dev`, `/tmp`, `/var/tmp`, the `TMPDIR`, `/nix/store`, `/snap` and the
+interpreters in `~/.local/bin`, `~/.local/share/uv`, `~/.cache/uv`, `~/.cache/pip`, `~/.cargo/bin`, `~/.rustup`,
+`~/.nvm`, `~/.bun/bin` and `~/.pyenv`. A path that doesn't exist and hangs straight off `/` (`grep "/api/v1"`) is
+taken as text.
 
 **What it doesn't:** an agent trying to hide (say, after a prompt injection in something it read). The hook matches
 each call's text with regular expressions, not what happens afterwards:

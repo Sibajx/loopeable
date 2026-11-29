@@ -415,7 +415,78 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
                                 f"usa rutas relativas a {raiz}")
     if principal is not None and (t := _nombra_principal(cmd, raiz, principal)):
         return f"el comando toca la carpeta principal del repo, no tu worktree ({t}): usa rutas relativas a {raiz}"
+    if motivo := _fuera_del_proyecto(palabras, raiz):
+        return motivo
     return busqueda_recursiva_prohibida(cmd, raiz, prohibidas)
+
+
+# Fuera del proyecto, Bash solo nombra lo del sistema que hace falta para correr pruebas y herramientas: binarios y
+# librerías, /etc sin sus secretos, /proc y /dev, los temporales y los intérpretes que instalan uv, pip, cargo, nvm,
+# bun y pyenv. Lo demás de fuera (tu $HOME, otros proyectos) se niega, exista o no el archivo.
+SISTEMA = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/opt", "/etc", "/sys", "/tmp",
+           "/var/tmp", "/nix/store", "/snap", "~/.local/bin", "~/.local/share/uv", "~/.cache/uv", "~/.cache/pip",
+           "~/.cargo/bin", "~/.rustup", "~/.nvm", "~/.bun/bin", "~/.pyenv"]
+# Dentro de /etc, lo que guarda secretos (casi todo pide root, pero no siempre).
+ETC_SECRETOS = ["/etc/shadow*", "/etc/gshadow*", "/etc/sudoers*", "/etc/ssh/ssh_host_*", "/etc/ssl/private/**",
+                "/etc/security/opasswd", "/etc/NetworkManager/system-connections/**", "/etc/wireguard/**"]
+# /proc/self (el proceso que corre el comando), pero no su entorno, su memoria ni sus atajos a / o al cwd.
+_PROC = re.compile(r"/proc(/(self|thread-self)(?!/(environ|mem|root|cwd|map_files)(/|$))(/.*)?|/[a-z][\w.-]*)?")
+
+
+def _sistema() -> list[Path]:
+    """Las carpetas de SISTEMA ya resueltas, más el TMPDIR de loopeable si no es tu $HOME ni algo encima de él."""
+    casa = Path.home().resolve()
+    lista = [Path(x).expanduser().resolve() for x in SISTEMA]
+    tmp = os.environ.get("TMPDIR")
+    if tmp and Path(tmp).is_absolute():
+        t = Path(tmp).resolve()
+        if t != Path("/") and not casa.is_relative_to(t):
+            lista.append(t)
+    return lista
+
+
+def _xdg(m: re.Match) -> str:
+    """`$XDG_CONFIG_HOME` y sus hermanas → su valor, o el de siempre (`~/.config`): ahí vive ~/.config/gh."""
+    defecto = {"CONFIG": "~/.config", "DATA": "~/.local/share", "CACHE": "~/.cache", "STATE": "~/.local/state"}
+    return os.environ.get(f"XDG_{m.group(1)}_HOME") or defecto[m.group(1)]
+
+
+def _fuera_del_proyecto(palabras: list[str], raiz: Path) -> str | None:
+    """Motivo si una palabra nombra una ruta fuera del proyecto (absoluta, con `~`, `$HOME` o `..`) que no es del
+    sistema: desde Bash no se distingue leer de escribir, y ahí afuera están ~/.netrc, ~/.config/gh y los .env de
+    otros proyectos. Una ruta que no existe y cuelga directo de `/` (`grep "/api/v1"`) es texto, no una ruta."""
+    sistema = None
+    for w in palabras:
+        for t in (t for t in re.split(r"[=<>&]", w) if t):
+            t = re.sub(r"\$\{?XDG_(CONFIG|DATA|CACHE|STATE)_HOME\}?(?!\w)", _xdg, _variables(t, raiz))
+            if not (t.startswith(("/", "~")) or ".." in t.split("/")):
+                continue
+            try:
+                p = Path(t).expanduser()
+            except RuntimeError:            # `~nadie`: bash lo deja literal, relativo al proyecto
+                continue
+            p = p if p.is_absolute() else raiz / p
+            normal = Path(os.path.normpath(p))
+            if normal.is_relative_to("/dev") or (normal.is_relative_to("/proc") and _PROC.fullmatch(str(normal))):
+                continue                    # sin resolver: /proc/self y /dev/stdin llevan al proceso del hook
+            try:
+                real = p.resolve()
+            except (OSError, RuntimeError, ValueError):
+                real = normal
+            if real.is_relative_to(raiz.resolve()):
+                continue
+            if sistema is None:
+                sistema = _sistema()
+            if any(real.is_relative_to(d) for d in sistema) and \
+                    not any(_glob_re(x).match(real.as_posix()) for x in ETC_SECRETOS):
+                continue
+            existente = real
+            while not existente.exists() and existente != existente.parent:
+                existente = existente.parent
+            if real.exists() or existente != Path("/"):
+                return (f"el comando toca una ruta fuera del proyecto ({w}): desde Bash solo se nombran el "
+                        f"proyecto y lo del sistema (/usr, /etc, /tmp, los intérpretes…); usa rutas relativas")
+    return None
 
 
 def _nombra_principal(cmd: str, raiz: Path, principal: Path) -> str | None:
