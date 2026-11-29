@@ -18,6 +18,10 @@ services:
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
     # Secretos de avisos (p. ej. el token de Telegram) en un archivo aparte, no en `environment`: entrada.sh los
     # saca del entorno y se los pasa a loopeable por un descriptor, para que los agentes no los vean.
+    # Solo pasan por el descriptor los nombres de LOOPEABLE_SECRETOS_AVISOS (por defecto el token de Telegram y
+    # NTFY_URL, ver entrada.sh): la variable que pongas en [avisos] ntfy_env tiene que estar en esa lista
+    # (recomendado: NTFY_URL). Si usas otro nombre, define en el archivo LOOPEABLE_SECRETOS_AVISOS con todos los
+    # nombres separados por espacios (el del token de Telegram y el tuyo de ntfy).
     env_file:
       - path: ${LOOPEABLE_AVISOS_ENV:-/dev/null}
         required: false

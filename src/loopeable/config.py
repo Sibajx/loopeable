@@ -75,7 +75,9 @@ DEFECTO: dict = {
         "api_env": "~/.config/loopeable/api.env",   # archivo (chmod 600) con ANTHROPIC_API_KEY=...
     },
     "avisos": {
-        "ntfy": "",             # p. ej. https://ntfy.sh/mi-tema-secreto
+        # NOMBRE de la variable con la URL de ntfy (recomendado: la URL es un secreto y así no queda en el toml)
+        "ntfy_env": "",
+        "ntfy": "",             # URL escrita aquí (no recomendado), p. ej. https://ntfy.sh/mi-tema-secreto
         "telegram_token_env": "",  # NOMBRE de la variable con el token (el valor nunca va aquí)
         "telegram_chat": "",
     },
@@ -152,6 +154,9 @@ def avisos_plan(cfg: dict) -> list[str]:
     if c["modo"] == "plan" and plan in ("team", "enterprise"):
         r.append("En Team/Enterprise tu organización puede limitar o medir el uso del Agent SDK; si algo falla por "
                  "permisos, pregúntale a quien administra la cuenta.")
+    if cfg.get("avisos", {}).get("ntfy"):
+        r.append("[avisos] ntfy tiene la URL escrita en loopeable.toml y quien la vea puede leer tus avisos: "
+                 "conviene moverla a una variable de entorno y poner su nombre en [avisos] ntfy_env.")
     return r
 
 
@@ -214,5 +219,6 @@ plan = ""                      # free | pro | max | ultra | team | enterprise (p
 api_env = "~/.config/loopeable/api.env"
 
 [avisos]
-ntfy = ""
+ntfy_env = ""                  # NOMBRE de la variable con la URL de ntfy (p. ej. "NTFY_URL"); la URL es un secreto
+# ntfy = ""                    # alternativa no recomendada: la URL escrita aquí queda a la vista
 '''
