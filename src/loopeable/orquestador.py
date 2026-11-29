@@ -190,6 +190,11 @@ class Orquestador:
     def preparar(self):
         if not git_ops.es_repo(self.raiz):
             raise SystemExit(f"{self.raiz} no es un repo de git: loopeable necesita git para aislar y deshacer.")
+        if sub := git_ops.subcarpeta(self.raiz):
+            raise SystemExit(f"{self.raiz} es la subcarpeta {sub}/ de un repo: cada tarea corre en un worktree del "
+                             "repo entero, así que el agente y las pruebas trabajarían en su raíz y no aquí. Corre "
+                             "loopeable desde la raíz del repo (-C a la raíz, con loopeable.toml ahí) o haz de esta "
+                             "carpeta su propio repo.")
         self.tomar_candado()                           # antes de tocar estado, PARAR o worktrees
         git_ops.excluir_carpeta_estado(self.raiz)
         versionado = git_ops.estado_versionado(self.raiz, self.rama)

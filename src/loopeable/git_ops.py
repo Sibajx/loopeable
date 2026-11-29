@@ -27,6 +27,13 @@ def es_repo(raiz: Path) -> bool:
     return subprocess.run(["git", "-C", str(raiz), "rev-parse", "--git-dir"], capture_output=True).returncode == 0
 
 
+def subcarpeta(raiz: Path) -> str:
+    """Ruta de raiz dentro de su repo ("" si es la raíz). Un worktree es del repo entero, así que el agente y las
+    pruebas correrían en su raíz y no en la subcarpeta: loopeable no lo soporta."""
+    r = subprocess.run(["git", "-C", str(raiz), "rev-parse", "--show-prefix"], capture_output=True, text=True)
+    return r.stdout.strip().rstrip("/") if r.returncode == 0 else ""
+
+
 # Lo que nunca debe entrar a un commit de loopeable aunque el proyecto no tenga .gitignore: el estado de
 # loopeable, la basura que dejan las pruebas y los builds, y secretos (los commits salen con `git add -A`).
 # Llaves SSH por nombre y no `id_*`: eso dejaría fuera, sin aviso, archivos como id_utils.py.

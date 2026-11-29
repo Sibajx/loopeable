@@ -835,3 +835,23 @@ def test_implementador_puede_correr_los_chequeos_de_sintaxis(tmp_path):
         assert asyncio.run(s.hook_pre({"tool_name": "Bash", "tool_input": {"command": c}}, None, {})) == {}, c
     git = {"tool_name": "Bash", "tool_input": {"command": "git status"}}
     assert asyncio.run(s.hook_pre(git, None, {}))["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_proyecto_en_subcarpeta_de_un_repo_no_arranca(tmp_path, capsys):
+    # -C repo/sub: el worktree sería del repo entero y pruebas, prueba propia y rutas apuntarían a su raíz
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    sub = r / "sub"
+    sub.mkdir()
+    (sub / "loopeable.toml").write_text((r / "loopeable.toml").read_text())
+    shutil.copytree(r / ".loopeable", sub / ".loopeable")
+    sh(r, "git", "add", "-A")
+    sh(r, "git", "commit", "-qm", "sub")
+    orq = Orquestador(sub, config.cargar(sub), log=lambda *_: None)
+    antes = len(falsa().SESIONES)
+    with pytest.raises(SystemExit, match="subcarpeta sub/"):
+        asyncio.run(orq.correr())
+    assert sh(r, "git", "branch", "--show-current").strip() == "main"      # no tocó ramas
+    assert not (sub / ".loopeable" / "worktrees").exists() and len(falsa().SESIONES) == antes
+    main(["-C", str(sub), "pruebas"])
+    assert "subcarpeta sub/" in capsys.readouterr().err
+    assert git_ops.subcarpeta(r) == ""

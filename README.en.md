@@ -52,6 +52,8 @@ CLI: `iniciar` (template) · `planear` · `aprobar todas` · `correr` · `estado
 Commit your project before creating `.loopeable/bandeja/` (if `.loopeable/` ends up in git, loopeable refuses to
 start, since switching branches would overwrite or delete `.loopeable/estado.db`; run
 `git rm -r --cached .loopeable && git commit` on that branch).
+The project must be the root of its repo: with `-C repo/sub` (monorepo) `planear` and `correr` refuse to start,
+since each task runs in a worktree of the whole repo; `loopeable pruebas` warns about it.
 
 Needs git, Python ≥ 3.11 and Claude credentials (`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` from
 `claude setup-token`). Run agents inside Docker (`docker/`, sandboxed, optional egress firewall) when anything
