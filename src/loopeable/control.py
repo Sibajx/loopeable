@@ -141,14 +141,20 @@ def _fecha(iso: str) -> float:
         return 0.0
 
 
+class SinPR(RuntimeError):
+    """La rama todavía no tiene PR (gh: «no pull requests found»): no habrá comentarios hasta la primera entrega."""
+
+
 def comentarios_pr(rama: str, autores: list[str], desde: float, vistos: set[str],
                    cwd) -> list[tuple[str, str, float]]:
     """(id, texto, fecha) de los comentarios nuevos del PR de `rama` escritos por un autor autorizado después de `desde`
-    (epoch). Lanza RuntimeError si gh falla (no hay PR todavía, sin red)."""
+    (epoch). Lanza SinPR si la rama no tiene PR, y RuntimeError si gh falla por otra cosa (sin red)."""
     r = subprocess.run(["gh", "pr", "view", rama, "--json", "comments"], cwd=cwd, capture_output=True, text=True,
                        env={**avisos.entorno_gh(), "GH_PROMPT_DISABLED": "1"}, timeout=60)
     if r.returncode != 0:
         lineas = (r.stderr or r.stdout).strip().splitlines()
+        if "no pull requests found" in (r.stderr or r.stdout).lower():
+            raise SinPR(lineas[-1][:200])
         raise RuntimeError(lineas[-1][:200] if lineas else f"gh salió con {r.returncode}")
     permitidos = {a.lower() for a in autores}
     nuevos = []

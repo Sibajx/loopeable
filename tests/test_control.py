@@ -299,3 +299,55 @@ def test_telegram_usuarios_debe_ser_una_lista_de_ids(tmp_path):
         config.cargar(r)
     (r / "loopeable.toml").write_text((r / "loopeable.toml").read_text().replace('["yo"]', "[123]"))
     assert config.cargar(r)["control"]["telegram_usuarios"] == [123]
+
+
+def test_sin_pr_ni_telegram_no_espera_en_vano(tmp_path, monkeypatch):
+    # Revisión #5: con solo [control] pr y la rama sin PR, `correr` consultaba gh cada CADA s durante espera_horas
+    # sin que pudiera llegar nada. Ahora avisa una vez y vuelve enseguida con el plan esperando aprobación.
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], aprobar=True,
+             toml=["[control]", "pr = true", 'pr_autores = ["dueno"]', "espera_horas = 0.002"])     # 7,2 s
+    monkeypatch.setattr(control, "CADA", 0.05)
+    binarios = tmp_path / "bin"
+    binarios.mkdir()
+    gh = binarios / "gh"
+    gh.write_text(f"""#!{sys.executable}
+import sys
+open({str(tmp_path / 'gh-args')!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
+sys.stderr.write('no pull requests found for branch "x"\\n')
+sys.exit(1)
+""")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{binarios}:{os.environ['PATH']}")
+
+    inicio = time.time()
+    res, est = correr(r)
+    assert res["motivo"] == "esperando aprobación del plan"
+    assert time.time() - inicio < 5
+    assert len((tmp_path / "gh-args").read_text().splitlines()) <= 2
+    assert sum("sin PR" in e["texto"] for e in est.eventos("control")) == 1
+
+
+def test_sin_pr_con_telegram_sigue_esperando_solo_por_telegram(tmp_path, monkeypatch):
+    # Con Telegram encendido la espera sigue, pero sin volver a preguntarle a gh por un PR que no existe.
+    toml = ["[avisos]", 'telegram_token_env = "TG_PRUEBA"', 'telegram_chat = "555"', "[control]", "pr = true",
+            'pr_autores = ["dueno"]', "telegram = true", "espera_horas = 0.0003"]                      # ~1 s
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], aprobar=True, toml=toml)
+    monkeypatch.setenv("TG_PRUEBA", "secreto-tg")
+    monkeypatch.setattr(avisos, "_SECRETOS", {})
+    monkeypatch.setattr(control, "CADA", 0.05)
+    _gh_falso(tmp_path, monkeypatch, "import sys\nopen(%r, 'a').write('x\\n')\n"
+              "sys.stderr.write('no pull requests found for branch\\n'); sys.exit(1)" % str(tmp_path / "gh-args"))
+    consultas = []
+
+    def urlopen(req, timeout=None):
+        if req.full_url.endswith("/getUpdates"):
+            consultas.append(1)
+            time.sleep(0.05)
+            return _Resp(b'{"ok": true, "result": []}')
+        return _Resp(b'{"ok": true}')
+
+    monkeypatch.setattr(control.urllib.request, "urlopen", urlopen)
+    res, est = correr(r)
+    assert res["motivo"] == "esperando aprobación del plan"
+    assert len(consultas) > 3                                                  # siguió esperando por Telegram…
+    assert len((tmp_path / "gh-args").read_text().splitlines()) <= 2          # …sin volver a gh

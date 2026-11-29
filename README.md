@@ -180,7 +180,8 @@ Telegram no coinciden), cada comentario se aplica una vez y lo escrito antes de
 encender `[control]` no cuenta. Con algo encendido, `correr` no corta al quedar solo PROPUESTA o DECISIÓN: espera tu
 orden hasta `espera_horas` (o `horas`, `parar`, presupuesto) y sigue; los avisos dicen cómo contestar. Durante la
 corrida mira cada minuto. El PR existe desde la primera entrega (`[entrega] pr`): el primer plan apruébalo por
-Telegram o con `loopeable aprobar`.
+Telegram o con `loopeable aprobar`. Si la rama aún no tiene PR, loopeable lo dice una vez y no espera por ese canal
+(con solo `pr = true`, `correr` termina enseguida en vez de esperar `espera_horas`).
 El proyecto tiene que ser la raíz de su repo: con `-C repo/sub` (monorepo) `planear` y `correr` se niegan a
 arrancar, porque cada tarea corre en un worktree del repo entero y el agente y las pruebas trabajarían en su raíz;
 `loopeable pruebas` lo avisa.

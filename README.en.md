@@ -110,7 +110,8 @@ projects sharing one would eat each other's commands, and `aprobar T01` meant fo
 in the message: `ok`, `aprobar T03,T04`, `responder T03: text`, `parar`, `estado`; anything else is ignored and nothing
 is executed. `ok` only approves tasks created before it was written (with a 2-minute margin for clock skew), each comment applies once, and with `[control]`
 on `correr` waits up to `espera_horas` for your answer instead of stopping. The PR exists after the first delivery,
-so approve the first plan via Telegram or `loopeable aprobar`.
+so approve the first plan via Telegram or `loopeable aprobar`. If the branch has no PR yet, loopeable says so once
+and does not wait on that channel (with only `pr = true`, `correr` ends right away instead of waiting `espera_horas`).
 Commit your project before creating `.loopeable/bandeja/` (if `.loopeable/` ends up in git, loopeable refuses to
 start, since switching branches would overwrite or delete `.loopeable/estado.db`; on the current branch run
 `git rm -r --cached .loopeable && git commit`; if only the integration branch has it, don't check it out, which would

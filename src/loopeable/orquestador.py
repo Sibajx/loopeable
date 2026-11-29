@@ -131,6 +131,7 @@ class Orquestador:
         self._externas: dict[Path, dict] = {}
         self._control_visto = {"pr": 0.0, "telegram": 0.0}    # última consulta de cada canal de [control]
         self._control_avisado: set[str] = set()
+        self._sin_pr = False        # la última consulta de [control] pr dijo que la rama no tiene PR
         self.env = config_entorno(cfg)
         avisos.guardar_secretos(cfg)                # tokens de avisos y de GitHub fuera del entorno de los agentes
         for aviso in avisos_plan(cfg):
@@ -1081,18 +1082,26 @@ class Orquestador:
             self.log(f"⚠️  [control] {canal}: no pude leer órdenes ({motivo}); sigo intentando")
             self.est.evento("control", "control-fallo", f"{canal}: {motivo}")
 
-    async def revisar_control(self, espera: int = 0) -> bool:
+    async def revisar_control(self, espera: int = 0, pr: bool = True) -> bool:
         """Lee y aplica las órdenes nuevas del PR y de Telegram (cada canal como mucho cada control.CADA s, salvo
         el long polling de `espera` s). gh y urllib corren en un hilo para no frenar las sesiones en curso.
-        True si alguna orden cambió una tarea o pidió parar."""
+        `pr=False` salta el PR. True si alguna orden cambió una tarea o pidió parar."""
         c, cambio, ahora = self.cfg["control"], False, time.time()
-        if c["pr"] and ahora - self._control_visto["pr"] >= control.CADA:
+        if pr and c["pr"] and ahora - self._control_visto["pr"] >= control.CADA:
             self._control_visto["pr"] = ahora
             clave = f"control_pr:{self.rama}"
             vistos = json.loads(self.est.meta(clave + ":vistos") or "[]")
             try:
                 nuevos = await asyncio.to_thread(control.comentarios_pr, self.rama, c["pr_autores"],
                                                  self._desde(clave + ":desde"), set(vistos), self.raiz)
+                self._sin_pr = False
+            except control.SinPR:
+                self._sin_pr, nuevos = True, []
+                if "PR-sin-pr" not in self._control_avisado:
+                    self._control_avisado.add("PR-sin-pr")
+                    self.log(f"📱 [control] PR: la rama {self.rama} todavía no tiene PR (existe desde la primera "
+                             "entrega); por ahí no llegan órdenes hasta entonces")
+                    self.est.evento("control", "control-fallo", f"PR: {self.rama} sin PR")
             except Exception as e:
                 self._fallo_control("PR", str(e)[:200] or type(e).__name__)
                 nuevos = []
@@ -1122,9 +1131,16 @@ class Orquestador:
         fin = time.time() + c["espera_horas"] * 3600
         if self.control_activo() and time.time() < fin:
             self.log(f"📱 Espero tu orden desde el celular (hasta {c['espera_horas']} h)")
+        pr = c["pr"]
         while self.control_activo() and time.time() < fin and not self.freno():
-            if await self.revisar_control(espera=control.ESPERA_TG if c["telegram"] else 0):
+            if await self.revisar_control(espera=control.ESPERA_TG if c["telegram"] else 0, pr=pr):
                 return True
+            if pr and self._sin_pr:     # sin PR no llegará ningún comentario en esta espera: no se consulta más
+                pr = False
+                if not c["telegram"]:
+                    self.log("📱 Sin PR ni Telegram no hay por dónde llegue tu orden: no espero "
+                             "(apruébalo con loopeable aprobar)")
+                    return False
             if not c["telegram"]:
                 await asyncio.sleep(max(0.0, min(control.CADA, fin - time.time())))
         return False
