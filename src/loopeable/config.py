@@ -15,7 +15,7 @@ DEFECTO: dict = {
     "objetivo": "",
     "perfil": "generico",
     # De dónde sale el trabajo: "bandeja" (.loopeable/bandeja/*.md), "github" (issues abiertos con la etiqueta
-    # `loopeable`, vía gh), "notion" (páginas de la base de [notion]) y/o rutas a .md del proyecto (p. ej. PENDIENTES.md)
+    # `loopeable` y autor con acceso al repo, vía gh), "notion" (páginas de la base de [notion]) y/o rutas a .md del proyecto (p. ej. PENDIENTES.md)
     "fuentes": ["bandeja"],
     "hecho": {
         "pruebas": [],          # comandos que deben salir 0; vacío = se detectan
@@ -302,7 +302,7 @@ def entorno_cuenta(cfg: dict) -> dict[str, str]:
 PLANTILLA = '''# loopeable.toml — lo que el orquestador necesita saber de este proyecto.
 objetivo = "Describe aquí qué quieres lograr"
 perfil = "generico"            # generico | python | node | rust | go | security-suite | firmware-esp32 | ruta a un .md
-fuentes = ["bandeja"]          # "bandeja" = .loopeable/bandeja/*.md ; "github" = issues con etiqueta loopeable (gh) ; "notion" = base de [notion] ; rutas como "PENDIENTES.md"
+fuentes = ["bandeja"]          # "bandeja" = .loopeable/bandeja/*.md ; "github" = issues con etiqueta loopeable de autores con acceso al repo (gh) ; "notion" = base de [notion] ; rutas como "PENDIENTES.md"
 
 [hecho]
 pruebas = []                   # p. ej. ["uv run pytest -q"]; vacío = loopeable las detecta

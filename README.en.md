@@ -83,9 +83,12 @@ New information? Drop another `.md` in `.loopeable/bandeja/`: a running `correr`
 without restarting (same task and budget caps); otherwise the next run picks it up. Mid-run only the inbox, issues
 and Notion are re-planned: repo sources change as tasks merge (a `[x]` in `PENDIENTES.md`), so they wait for the next run.
 A repo source such as `PENDIENTES.md` is re-planned from its diff only (last planned copy in `.loopeable/fuentes/`).
-Add `"github"` to `fuentes` to plan from open issues labeled `loopeable` (`gh issue list`, up to 30, bodies cut at
+Add `"github"` to `fuentes` to plan from open issues labeled `loopeable` (`gh api`, up to 30, bodies cut at
 8000 chars): same fingerprint and diff as any source, each task references `Issue de GitHub: #N <url>`. Issue text is
-untrusted: passed as data, the planner gets no WebFetch, and its test command goes through the same brakes.
+untrusted: passed as data, the planner gets no WebFetch, and its test command goes through the same brakes. Only
+issues opened by the repo owner, members or collaborators are read (`author_association`): the label alone is not
+enough, since the author can edit the issue after it is labeled and the change is re-planned unreviewed. Others are
+skipped with a warning (`github-ajenos` event); copy one into your own issue to use it.
 Add `"notion"` to `fuentes` and fill `[notion]` (`token_env` = NAME of the variable holding a read-only internal
 integration token, `base` = database id or URL, shared with the integration) to plan from that database's pages (up to
 30, not archived; title, properties and top-level blocks, cut at 8000 chars; REST API via urllib). Same fingerprint,

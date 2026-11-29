@@ -65,6 +65,9 @@ GH_ETIQUETA = "loopeable"
 GH_MAX_ISSUES = 30
 GH_MAX_TEXTO = 8000
 GH_CADA = 300           # segundos entre consultas a gh en una misma corrida
+# Solo issues abiertos por gente con acceso al repo: quien abre el issue lo puede editar después de que le pongan la
+# etiqueta, y el cambio se replanea por diff sin que nadie lo revise. Un issue de terceros se copia a uno propio.
+GH_AUTORES = {"OWNER", "MEMBER", "COLLABORATOR"}
 NOTION_CADA = 300       # lo mismo para la API de Notion (topes de páginas y texto en notion.py)
 USD_PISO = 0.01         # ninguna sesión arranca con menos de un centavo, aunque los mínimos de la config sean 0
                         # (max_budget_usd = 0 el SDK puede leerlo como sin tope)
@@ -110,6 +113,7 @@ class Orquestador:
                                                            # reintenta en la misma corrida (cada intento cuesta)
         self._gh: tuple[float, list[Path]] | None = None   # (cuándo, archivos) de la última consulta a gh
         self._gh_avisado = False
+        self._gh_ajenos: list[int] = []                    # issues ignorados por su autor (para avisar una vez)
         self._notion: tuple[float, list[Path]] | None = None   # lo mismo para la base de Notion
         self._notion_avisado = False
         # Fuentes de terceros (issues, páginas de Notion): archivo → nombre para el prompt, referencia que el código
@@ -378,12 +382,13 @@ class Orquestador:
         return r
 
     def _fuentes_github(self) -> list[Path]:
-        """Issues abiertos con la etiqueta `loopeable`, cada uno en .loopeable/github/issue-N.md: así pasan por la
-        misma huella, copia y diff que cualquier fuente del repo. Si gh falla, avisa una vez y sigue sin ellos."""
+        """Issues abiertos con la etiqueta `loopeable` y autor con acceso al repo (GH_AUTORES), cada uno en
+        .loopeable/github/issue-N.md: así pasan por la misma huella, copia y diff que cualquier fuente del repo.
+        Si gh falla, avisa una vez y sigue sin ellos. `gh issue list --json` no da `authorAssociation`: va por la API."""
         if self._gh and time.time() - self._gh[0] < GH_CADA:
             return self._gh[1]
-        cmd = ["gh", "issue", "list", "--label", GH_ETIQUETA, "--state", "open", "--limit", str(GH_MAX_ISSUES),
-               "--json", "number,title,body,url"]
+        cmd = ["gh", "api", "-X", "GET", "repos/{owner}/{repo}/issues", "-f", f"labels={GH_ETIQUETA}",
+               "-f", "state=open", "-f", "per_page=100"]
         try:
             p = subprocess.run(cmd, cwd=self.raiz, capture_output=True, text=True, timeout=60,
                                stdin=subprocess.DEVNULL, env={**avisos.entorno_gh(), "GH_PROMPT_DISABLED": "1"})
@@ -403,18 +408,26 @@ class Orquestador:
         carpeta = self.dir / "github"
         carpeta.mkdir(parents=True, exist_ok=True)
         archivos = []
-        for i in sorted((i for i in issues if isinstance(i, dict) and str(i.get("number", "")).isdigit()),
+        validos = [i for i in issues if isinstance(i, dict) and str(i.get("number", "")).isdigit()
+                   and "pull_request" not in i]                 # la API de issues también trae los PR
+        ajenos = sorted(int(i["number"]) for i in validos if i.get("author_association") not in GH_AUTORES)
+        if ajenos and ajenos != self._gh_ajenos:
+            self._gh_ajenos = ajenos
+            self.log(f"⚠️  Issues con la etiqueta `{GH_ETIQUETA}` abiertos por alguien sin acceso al repo, ignorados: "
+                     + ", ".join(f"#{n}" for n in ajenos) + " (cópialos a un issue tuyo)")
+            self.est.evento("plan", "github-ajenos", " ".join(map(str, ajenos)))
+        for i in sorted((i for i in validos if i.get("author_association") in GH_AUTORES),
                         key=lambda i: int(i["number"]))[:GH_MAX_ISSUES]:
             ruta = carpeta / f"issue-{int(i['number'])}.md"
             texto = texto_issue(i)
             if not ruta.is_file() or ruta.read_text() != texto:
                 ruta.write_text(texto)
-            n, url = int(i["number"]), str(i.get("url") or "")
+            n, url = int(i["number"]), str(i.get("html_url") or "")
             url = url if re.fullmatch(r"https://[^\s<>]+", url) else ""
             self._externas[ruta] = {"nombre": f"issue #{n} de GitHub", "origen": f"GitHub #{n}",
                                     "ref": f"Issue de GitHub: #{n}" + (f" {url}" if url else "")}
             archivos.append(ruta)
-        for viejo in carpeta.glob("issue-*.md"):        # cerrado o sin la etiqueta: deja de ser fuente
+        for viejo in carpeta.glob("issue-*.md"):        # cerrado, sin la etiqueta o ajeno: deja de ser fuente
             if viejo not in archivos:
                 viejo.unlink()
         self._gh = (time.time(), archivos)

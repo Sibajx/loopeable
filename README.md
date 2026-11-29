@@ -142,12 +142,15 @@ cambia, el planificador recibe solo el diff y las tareas que ya existen, y si so
 movieron o repitieron líneas (o se añadieron en blanco) no se abre sesión.
 Si el tope de tareas recortó el plan, no guarda la copia: el próximo cambio manda la fuente entera. Lo mismo si la
 copia no corresponde a lo que `estado.db` dice que se planeó (p. ej. borraste `estado.db` y no `.loopeable/fuentes/`).
-Con `"github"` en `fuentes`, los issues abiertos con la etiqueta `loopeable` (`gh issue list`, hasta 30, cada cuerpo
+Con `"github"` en `fuentes`, los issues abiertos con la etiqueta `loopeable` (`gh api`, hasta 30, cada cuerpo
 recortado a 8000 caracteres; se consulta al planear y como mucho cada 5 min durante la corrida) son fuentes como
 cualquier otra: copia en `.loopeable/github/issue-N.md`, huella para no replanear y diff si el issue cambia. Cada
 tarea lleva `Issue de GitHub: #N <url>` y origen `GitHub #N`. Su texto es de terceros: va como datos (sin `<<<`/`>>>`
 que cierren el bloque), el planificador no tiene WebFetch (ni sus subagentes) y la prueba propia pasa por los mismos
-frenos. Solo quien puede poner etiquetas en el repo decide qué entra. Si `gh` falla o no está, avisa y sigue sin ellos.
+frenos. Solo entran issues abiertos por el dueño, miembros o colaboradores del repo (`author_association` OWNER,
+MEMBER o COLLABORATOR): la etiqueta sola no basta, porque quien abrió el issue puede editarlo después y el cambio se
+replanea sin revisión. Los demás se ignoran con un aviso (evento `github-ajenos`); para usar uno, cópialo a un issue
+tuyo. Si `gh` falla o no está, avisa y sigue sin ellos.
 Con `"notion"` en `fuentes` y `[notion]` lleno, las páginas de esa base de datos (hasta 30, sin las archivadas; título,
 propiedades y bloques de primer nivel, recortado a 8000 caracteres) son fuentes igual que los issues: copia en
 `.loopeable/notion/pagina-<id>.md`, huella y diff, `Página de Notion: <url>` en cada tarea, mismos frenos (datos, sin
