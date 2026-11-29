@@ -9,6 +9,16 @@ import subprocess
 from pathlib import Path
 
 
+def prueba_en_worktree(prueba: str, raiz: Path) -> str:
+    """La prueba propia con la ruta absoluta del proyecto cambiada por ".": el planificador corre en la raíz y a
+    veces escribe `cd <raíz> && …`, pero la prueba se ejecuta en el worktree de la tarea; con la ruta absoluta
+    miraría la carpeta principal (sin el cambio) y la tarea se estancaría aunque esté bien hecha.
+    Solo la raíz exacta: `<raíz>-2/…` es otra carpeta y no se toca."""
+    for r in dict.fromkeys((str(raiz), str(Path(raiz).resolve()))):
+        prueba = re.sub(re.escape(r.rstrip("/")) + r"(?![\w.-])", ".", prueba)
+    return prueba
+
+
 def archivos_git(raiz: Path) -> set[str] | None:
     """Rutas (relativas a raiz, con "/") que git versiona; None si raiz no es repo git o git falla.
 

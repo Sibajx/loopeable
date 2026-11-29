@@ -21,7 +21,7 @@ from pathlib import Path
 from . import avisos, frenos, git_ops, ia, roles
 from .config import avisos_plan, entorno_cuenta as config_entorno
 from .estado import Estado
-from .verificar import detectar_pruebas, huella, verificar
+from .verificar import detectar_pruebas, huella, prueba_en_worktree, verificar
 
 APRENDIZAJES = "LOOPEABLE-APRENDIZAJES.md"
 
@@ -198,7 +198,7 @@ class Orquestador:
                 if len(self.est.todas()) >= self.L["tareas"]:
                     self.log(f"   tope de {self.L['tareas']} tareas: el resto del plan se descarta")
                     break
-                prueba = (t.get("prueba") or "").strip()
+                prueba = prueba_en_worktree((t.get("prueba") or "").strip(), self.raiz)
                 bloqueo = frenos.comando_bloqueado(prueba, self.raiz, self.cfg["rutas"]["prohibidas"]) if prueba else None
                 if bloqueo:
                     self.log(f"   ⚠️  la prueba propia de «{t['titulo']}» se descarta: {bloqueo}")
@@ -237,7 +237,7 @@ class Orquestador:
         base = git_ops.git(wt, "rev-parse", "HEAD")
         # La prueba propia viene de su columna (la llena solo el planificador) y pasa otra vez por los frenos:
         # se ejecuta con bash -c, fuera del hook.
-        prueba = t.get("prueba") or ""
+        prueba = prueba_en_worktree(t.get("prueba") or "", self.raiz)   # también las planeadas antes del arreglo
         prueba_propia = [prueba] if prueba and not frenos.comando_bloqueado(
             prueba, self.raiz, self.cfg["rutas"]["prohibidas"]) else []
 

@@ -501,3 +501,22 @@ def test_firewall_solo_abre_los_avisos_configurados(tmp_path):
     dns = [linea for linea in fw.splitlines() if "--dport 53" in linea]
     assert dns and all(" -d " in linea for linea in dns)               # DNS solo al resolvedor
     assert "TELEGRAM_TOKEN" not in (AQUI.parent / "docker" / "compose.yml").read_text()
+
+
+def test_prueba_propia_con_ruta_del_proyecto_corre_en_el_worktree(tmp_path):
+    # El planificador corre en la raíz y a veces escribe `cd <raíz> && …`: en el worktree eso mira la carpeta
+    # principal, donde el cambio aún no está, y la tarea se estanca aunque esté bien hecha.
+    r = repo(tmp_path, [{"titulo": "escribe b.txt dos", "prueba": f"cd {tmp_path / 'proyecto'} && test -f b.txt"}])
+    res, est = correr(r)
+    t = est.todas()[0]
+    assert t["estado"] == "HECHA", estados(est)
+    assert t["prueba"] == "cd . && test -f b.txt"
+
+
+def test_prueba_en_worktree_solo_cambia_la_raiz_exacta(tmp_path):
+    from loopeable.verificar import prueba_en_worktree
+    raiz = tmp_path / "p"
+    assert prueba_en_worktree(f"cd {raiz} && grep -q x {raiz}/src/a.py", raiz) == "cd . && grep -q x ./src/a.py"
+    assert prueba_en_worktree(f"test -d {raiz}-2/src", raiz) == f"test -d {raiz}-2/src"
+    assert prueba_en_worktree(f"cd '{raiz}' && true", raiz) == "cd '.' && true"
+    assert prueba_en_worktree("test -f b.txt", raiz) == "test -f b.txt"
