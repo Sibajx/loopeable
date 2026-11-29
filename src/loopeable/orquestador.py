@@ -146,7 +146,8 @@ class Orquestador:
 
     def estimado(self, tareas: int) -> dict:
         """Costo estimado de `tareas` con los costos históricos de estado.db, frente a lo que queda del tope."""
-        return estimar_costo(self.est.costos_historicos(), tareas, self.restante())
+        return estimar_costo(self.est.costos_historicos(), tareas, self.restante(),
+                             seguridad=bool(self.cfg["puertas"]["seguridad"]))
 
     def minimo_sesion(self, tid: str = "", rol: str = "") -> float:
         """Tope mínimo útil de una sesión: usd_minimo_sesion, fraccion_util_sesion × usd_por_sesion y lo más caro

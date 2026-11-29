@@ -1727,13 +1727,28 @@ def test_estimado_de_costo_antes_de_aprobar_con_defectos_e_historia(tmp_path, ca
 def test_estimado_dice_que_rol_usa_el_costo_por_defecto():
     from loopeable.estado import estimar_costo, texto_estimado
     e = estimar_costo({"implementador": [0.2]}, 1, 5.0)                   # sin sesiones de revisor con costo
-    assert e["revision"] == 0.5 and e["defecto"] == ["revisión"]
+    assert e["partes"]["revisión"] == 0.5 and e["defecto"] == ["revisión"]
     assert "costos de corridas anteriores; revisión por defecto" in texto_estimado(e, 1)
     e = estimar_costo({"revisor chico": [0.1]}, 1, 5.0)
     assert "costos de corridas anteriores; implementador por defecto" in texto_estimado(e, 1)
     assert "; costos de corridas anteriores, " in texto_estimado(
         estimar_costo({"implementador": [0.2], "revisor completo": [0.4]}, 1, 5.0), 1)
     assert "; costos por defecto, " in texto_estimado(estimar_costo({}, 1, 5.0), 1)
+
+
+def test_estimado_suma_la_puerta_de_seguridad_si_esta_encendida(tmp_path):
+    from loopeable.estado import estimar_costo, texto_estimado
+    e = estimar_costo({}, 2, 2.0, seguridad=True)                         # 0.15 + 0.50 + 0.50 por defecto
+    assert (e["por_tarea"], e["total"], e["supera"]) == (1.15, 2.3, True)
+    assert "+ seguridad 0.50; costos por defecto" in texto_estimado(e, 2)
+    e = estimar_costo({"implementador": [0.2], "revisor chico": [0.1]}, 1, 5.0, seguridad=True)
+    assert e["defecto"] == ["seguridad"] and "seguridad por defecto" in texto_estimado(e, 1)
+    assert estimar_costo({"seguridad": [0.9]}, 1, 5.0)["por_tarea"] == 0.65   # apagada: no cuenta
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    assert "seguridad" not in orq.estimado(1)["partes"]
+    orq.cfg["puertas"]["seguridad"] = "/ruta/a/security-suite"             # la puerta encendida
+    assert "seguridad" in orq.estimado(1)["partes"]
 
 
 def test_costos_historicos_separa_revisor_chico_y_completo_y_deja_fuera_cero_y_error(tmp_path):
@@ -1749,7 +1764,7 @@ def test_costos_historicos_separa_revisor_chico_y_completo_y_deja_fuera_cero_y_e
                         ("seguridad", "0.700 USD"), ("planificador", "0.270 USD"), ("creada", "Tarea x")]:
         est.evento("T01", tipo, texto)
     assert est.costos_historicos() == {"implementador": [0.12, 0.3], "revisor chico": [0.11],
-                                       "revisor completo": [0.45, 0.6]}
+                                       "revisor completo": [0.45, 0.6], "seguridad": [0.7]}
 
 
 def test_punto_de_control_por_tarea_y_tags_solo_suben_si_se_pide(tmp_path, monkeypatch):
