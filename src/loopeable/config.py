@@ -68,6 +68,7 @@ DEFECTO: dict = {
     "entrega": {
         "rama": "loopeable/{fecha}",
         "pr": False,            # abre un PR en borrador con `gh` al terminar (en Docker, con GH_TOKEN por descriptor)
+        "subir_tags": False,    # con pr: sube también los tags de puntos de control (loopeable/<rama>/<Txx>)
     },
     "cuenta": {
         # "plan": usa la sesión de Claude Code de esta máquina; consume los límites de tu suscripción y los "$"
@@ -164,8 +165,9 @@ def _validar_tipos(cfg: dict) -> None:
         raise ValueError(f"{ARCHIVO}: [puertas] aprobar_plan debe ser true o false (sin comillas).")
     if not isinstance(p["seguridad"], str) or not _lista_texto(p["bloquear_en"]):
         raise ValueError(f"{ARCHIVO}: [puertas] seguridad debe ser texto y bloquear_en una lista de textos.")
-    if not isinstance(cfg["entrega"]["pr"], bool):
-        raise ValueError(f"{ARCHIVO}: [entrega] pr debe ser true o false (sin comillas).")
+    for k in ("pr", "subir_tags"):
+        if not isinstance(cfg["entrega"][k], bool):
+            raise ValueError(f"{ARCHIVO}: [entrega] {k} debe ser true o false (sin comillas).")
     for k in ("modo", "plan", "api_env"):
         if not isinstance(cfg["cuenta"][k], str):
             raise ValueError(f"{ARCHIVO}: [cuenta] {k} debe ser texto.")
@@ -345,6 +347,7 @@ bloquear_en = ["🔴"]
 [entrega]
 rama = "loopeable/{fecha}"
 pr = false                     # push + PR en borrador con gh (en Docker: GH_TOKEN en el archivo de secretos)
+subir_tags = false             # con pr: sube también los tags locales loopeable/<rama>/<Txx> (puntos de control)
 
 [cuenta]
 modo = "plan"                  # plan = tu suscripción · api = la API key de api_env (créditos de API)

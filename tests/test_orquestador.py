@@ -1260,3 +1260,42 @@ def test_estimado_de_costo_antes_de_aprobar_con_defectos_e_historia(tmp_path, ca
     salida = capsys.readouterr().out
     assert "costos de corridas anteriores" in salida and "supera" not in salida   # IA falsa: centavos por sesión
     assert "(1 × ~0.0" in salida                                         # solo la nueva está por hacer
+
+
+def test_punto_de_control_por_tarea_y_tags_solo_suben_si_se_pide(tmp_path, monkeypatch):
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"},
+                        {"titulo": "escribe b.txt dos", "depende_de": ["escribe a.txt uno"]}], paralelo=1)
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    res = asyncio.run(orq.correr())
+    ids = {t["titulo"]: t["id"] for t in orq.est.todas()}
+    assert set(estados(orq.est).values()) == {"HECHA"}
+    rama = res["rama"]
+    t1, t2 = f"loopeable/{rama}/{ids['escribe a.txt uno']}", f"loopeable/{rama}/{ids['escribe b.txt dos']}"
+    assert sorted(sh(r, "git", "tag", "-l", f"loopeable/{rama}/*").split()) == sorted([t1, t2])
+    assert sh(r, "git", "cat-file", "-t", t1).strip() == "commit"            # ligero: apunta al commit, sin objeto tag
+    assert "b.txt" not in sh(r, "git", "ls-tree", "-r", "--name-only", t1)   # T01 es el punto antes de T02
+    assert "b.txt" in sh(r, "git", "ls-tree", "-r", "--name-only", t2)
+    assert any(e["tipo"] == "punto" and e["texto"] == t1 for e in orq.est.eventos(ids["escribe a.txt uno"]))
+
+    # Entrega con un origin local y un gh falso: por defecto sube la rama y ningún tag.
+    origen = tmp_path / "origen.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", str(origen))
+    sh(r, "git", "remote", "add", "origin", str(origen))
+    sh(r, "git", "config", "push.followTags", "true")      # ni así: los ligeros no se siguen y va --no-follow-tags
+    binarios = tmp_path / "bin"
+    binarios.mkdir()
+    (binarios / "gh").write_text("#!/bin/sh\necho https://github.com/x/y/pull/1\n")
+    (binarios / "gh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{binarios}{os.pathsep}{os.environ['PATH']}")
+    assert "pull/1" in orq.entregar_pr()
+    assert sh(origen, "git", "rev-parse", rama).strip() == sh(r, "git", "rev-parse", rama).strip()
+    assert sh(origen, "git", "tag", "-l") == ""
+    orq.cfg["entrega"]["subir_tags"] = True
+    orq.entregar_pr()
+    assert sorted(sh(origen, "git", "tag", "-l").split()) == sorted([t1, t2])
+
+
+def test_subir_tags_debe_ser_booleano(tmp_path):
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], toml=["[entrega]", 'subir_tags = "si"'])
+    with pytest.raises(ValueError, match="subir_tags"):
+        config.cargar(r)

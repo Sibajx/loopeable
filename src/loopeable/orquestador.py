@@ -844,6 +844,11 @@ class Orquestador:
                 self.corte = (f"no pude integrar {t['id']}: choca con tus cambios sin commit en la raíz; haz commit "
                               f"o guárdalos (`git stash`) y reanuda con `loopeable correr` ({str(e)[:300]})")
                 raise Freno(self.corte) from e
+            try:
+                punto = git_ops.marcar_punto(self.raiz, self.rama, t["id"])
+                self.est.evento(t["id"], "punto", punto)
+            except git_ops.ErrorGit as e:          # sin punto de control se puede seguir: solo se avisa
+                self.log(f"   ⚠️  no pude crear el punto de control de {t['id']}: {str(e)[:200]}")
             return True
 
     # ───────────────────── control desde el celular ─────────────────────
@@ -1076,7 +1081,10 @@ class Orquestador:
         cred = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"] \
             if "GH_TOKEN" in env else []
         try:
-            git_ops.git(self.raiz, *cred, "push", "-u", "origin", self.rama, env=env)
+            # Los tags de puntos de control son locales: solo suben con `[entrega] subir_tags`.
+            patron = f"refs/tags/{git_ops.nombre_punto(self.rama, '*')}"
+            tags = [f"{patron}:{patron}"] if self.cfg["entrega"]["subir_tags"] else []
+            git_ops.git(self.raiz, *cred, "push", "--no-follow-tags", "-u", "origin", self.rama, *tags, env=env)
             cuerpo = (self.dir / "TABLERO.md").read_text()
             r = subprocess.run(["gh", "pr", "create", "--draft", "--head", self.rama, "--title",
                                 f"loopeable: {self.cfg['objetivo'][:60]}", "--body", cuerpo],

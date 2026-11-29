@@ -36,7 +36,10 @@ ORQUESTADOR (código, no modelo: límites, frenos, git, estado)
 - **"Hecho" lo deciden tus pruebas,** no el modelo diciendo que terminó. El revisor (que cuesta) solo entra si las
   pruebas ya pasaron, y no es la misma sesión que escribió el código.
 - **Nada se pierde ni se ensucia.** Cada loop trabaja en su propio `git worktree`; lo que pasa se integra con un
-  commit por tarea en la rama `loopeable/<fecha>`; lo que falla se descarta. `main` no se toca.
+  commit por tarea en la rama `loopeable/<fecha>`; lo que falla se descarta. `main` no se toca. Tras integrar cada
+  tarea deja un tag ligero local `loopeable/<rama>/<Txx>` (punto de control): para volver atrás, en la rama de
+  integración, `git reset --hard loopeable/<rama>/T03`; los listas con `git tag -l 'loopeable/*'` y los borras con
+  `git tag -d`. No se suben salvo `[entrega] subir_tags = true`.
 - **Aprende.** `LOOPEABLE-APRENDIZAJES.md` guarda una lección por tarea difícil; el planificador y los
   implementadores la leen en la siguiente corrida. Se commitea en la rama de integración y además se acumula en
   `.loopeable/aprendizajes.md`, así llega a las corridas siguientes aunque no hagas merge (sin repetirse).
@@ -162,7 +165,7 @@ arrancar, porque cada tarea corre en un worktree del repo entero y el agente y l
 | `[modelos]` | modelo por rol: planificador, implementador, revisor, integrador, vigía, subagentes | Opus para planear y revisar, Sonnet para implementar, Haiku para el vigía |
 | `[rutas]` | `prohibidas` (ni leer ni escribir: secretos), `solo_lectura` (CI, .git; también vale para Bash), `permitidas`. Globs como en .gitignore: uno sin `/` (`**/secrets*`) atrapa el nombre o una carpeta dentro del proyecto, nunca las de arriba; `*` no cruza `/` | secretos · CI · .git · `.claude/`, `.mcp.json`, `CLAUDE.md` y `loopeable.toml` siempre |
 | `[puertas]` | `aprobar_plan`, `seguridad` (ruta a security-suite), `bloquear_en` | sí · apagada · 🔴 |
-| `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`; la única llave es `{fecha}` y el resultado tiene que ser un nombre de rama válido para git: sin espacios, `..`, `~`, `:`…), `pr` (push de la rama + PR en borrador con `gh`; en Docker pon `GH_TOKEN` en el archivo de secretos, con el origin por HTTPS) | `loopeable/{fecha}` · no |
+| `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`; la única llave es `{fecha}` y el resultado tiene que ser un nombre de rama válido para git: sin espacios, `..`, `~`, `:`…), `pr` (push de la rama + PR en borrador con `gh`; en Docker pon `GH_TOKEN` en el archivo de secretos, con el origin por HTTPS), `subir_tags` (con `pr`, sube también los tags de puntos de control `loopeable/<rama>/<Txx>`) | `loopeable/{fecha}` · no · no |
 | `[cuenta]` | `modo`: `plan` (tu suscripción; los "$" son equivalente de API) o `api` (la key de `api_env`, p. ej. los créditos de API de Max/Ultra/Team); `plan`: free/pro/max/ultra/team/enterprise, para sugerir límites y avisar (Free no incluye Claude Code: solo `api`) | `plan` |
 | `[notion]` | `token_env` (NOMBRE de la variable con el token de la integración; el token nunca va en el toml) y `base` (id o URL de la base de datos); solo se usan con `"notion"` en `fuentes` | vacíos |
 | `[control]` | `pr` y `pr_autores` (logins de GitHub; obligatorio con `pr = true`), `telegram` (necesita `telegram_token_env` y `telegram_chat` de `[avisos]`), `espera_horas` (cuánto espera `correr` tu orden si solo quedan PROPUESTA o DECISIÓN; 0 = corta como antes) | apagado · 2 |

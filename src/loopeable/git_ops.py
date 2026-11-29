@@ -213,3 +213,16 @@ def integrar(raiz: Path, rama_tarea: str, mensaje: str, protegidas: dict[str, st
         raise ErrorGit(f"la raíz está en {actual or 'HEAD suelto'} y no en {rama}: no integro")
     git(raiz, "-c", "user.name=loopeable", "-c", "user.email=loopeable@localhost",
         "merge", "--no-ff", "-q", "-m", mensaje, rama_tarea)
+
+
+def nombre_punto(rama: str, tid: str) -> str:
+    return f"loopeable/{rama}/{tid}"
+
+
+def marcar_punto(raiz: Path, rama: str, tid: str) -> str:
+    """Tag ligero local en la punta de la rama de integración tras integrar una tarea: para volver atrás con
+    `git reset --hard <tag>`. Si ya existía (la tarea se integró otra vez al reanudar), se mueve a la punta nueva.
+    Nunca se sube salvo `[entrega] subir_tags`."""
+    nombre = nombre_punto(rama, tid)
+    git(raiz, "tag", "-f", nombre, f"refs/heads/{rama}")
+    return nombre

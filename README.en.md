@@ -24,7 +24,9 @@ ORCHESTRATOR (code, not the model: limits, brakes, git, state)
 - **"Done" is decided by your tests,** not by the model saying so. The (expensive) reviewer only runs after tests
   pass, in a fresh session that didn't write the code.
 - **Clean history.** Each loop works in its own `git worktree`; passing tasks become one commit each on
-  `loopeable/<date>`; failures are discarded. `main` is never touched.
+  `loopeable/<date>`; failures are discarded. `main` is never touched. After each task is merged, a local
+  lightweight tag `loopeable/<branch>/<Txx>` marks a checkpoint: go back with `git reset --hard loopeable/<branch>/T03`
+  on the integration branch. Tags are never pushed unless `[entrega] subir_tags = true` (with `pr = true`).
 - **Learns.** `LOOPEABLE-APRENDIZAJES.md` keeps one lesson per hard task, read by the next run. It is committed on
   the integration branch and also accumulated in `.loopeable/aprendizajes.md`, so it reaches later runs even if you
   never merge (without duplicates).
