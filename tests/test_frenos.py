@@ -289,6 +289,21 @@ def test_grep_con_glob_negado_excluye(tmp_path):
         assert not grep(g), g
 
 
+def test_rg_con_valor_pegado_a_la_opcion(tmp_path):
+    # `-tpy` y `-g*.py` son `-t py` y `-g '*.py'`; `-r` de rg es --replace y su valor no es el patrón.
+    raiz = tmp_path / "proy"
+    (raiz / "config").mkdir(parents=True)
+    (raiz / "config/secrets.yaml").write_text("password: x\n")
+    (raiz / "app.py").write_text("password = None\n")
+    bash = lambda c: negar("Bash", {"command": c}, raiz=raiz)        # noqa: E731
+    for cmd in ["rg -tpy password", "rg -g'*.py' password", "rg -g*.py password", "rg -g'!config' password",
+                "rg -m5 -tpy password"]:
+        assert not bash(cmd), cmd
+    for cmd in ["rg -tyaml password", "rg -g'*.yaml' password", "rg -r x password", "rg -rx password",
+                "rg --replace x password"]:
+        assert bash(cmd), cmd
+
+
 def test_comandos_de_verificacion_pasan_tal_cual(tmp_path):
     # los chequeos de sintaxis detectados usan `git ls-files`: el implementador debe poder correrlos como se le dieron
     from loopeable.verificar import detectar_pruebas

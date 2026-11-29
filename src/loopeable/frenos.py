@@ -275,6 +275,11 @@ def busqueda_recursiva_prohibida(cmd: str, raiz: Path, prohibidas: list[str]) ->
                     continue
                 j += 1
                 continue
+            if not es_grep and (m := re.fullmatch(r"(-[a-zA-Z])(.+)", a)) and m.group(1) in _CON_VALOR | {"-r"}:
+                op, val = m.groups()                         # valor pegado: -tpy, -g*.py, -m5
+            if not es_grep and op in ("-r", "--replace"):    # en rg, -r es --replace y toma un valor
+                j += 1 if val else 2
+                continue
             if op in _CON_VALOR and not val and j + 1 < len(args):
                 j, val = j + 1, args[j + 1]
             if op in ("-r", "-R", "--recursive", "--dereference-recursive"):
