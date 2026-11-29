@@ -511,8 +511,9 @@ class Orquestador:
                    if await self._gh_puede_escribir(i["user"].get("login") if isinstance(i.get("user"), dict) else None)]
         ajenos = sorted([int(i["number"]) for i in validos if i.get("author_association") not in GH_AUTORES]
                         + [int(i["number"]) for i in candidatos if i not in propios])
-        if ajenos and ajenos != self._gh_ajenos:
-            self._gh_ajenos = ajenos
+        # Se guarda también la lista vacía: si los ajenos desaparecen y reaparecen iguales, es un cambio y se avisa.
+        avisar, self._gh_ajenos = bool(ajenos) and ajenos != self._gh_ajenos, ajenos
+        if avisar:
             self.log(f"⚠️  Issues con la etiqueta `{GH_ETIQUETA}` abiertos por alguien sin permiso de escritura en el "
                      "repo, ignorados: " + ", ".join(f"#{n}" for n in ajenos) + " (cópialos a un issue tuyo)")
             self.est.evento("plan", "github-ajenos", " ".join(map(str, ajenos)))
@@ -551,8 +552,9 @@ class Orquestador:
             self._notion = (time.time(), [])
             return []
         ajenas.sort()
-        if ajenas and ajenas != self._notion_ajenas:
-            self._notion_ajenas = ajenas
+        # Se guarda también la lista vacía: si las ajenas desaparecen y reaparecen iguales, es un cambio y se avisa.
+        avisar, self._notion_ajenas = bool(ajenas) and ajenas != self._notion_ajenas, ajenas
+        if avisar:
             self.log("⚠️  Páginas de Notion creadas o editadas por alguien fuera de [notion] autores, ignoradas: "
                      + ", ".join(a[:8] for a in ajenas))
             self.est.evento("plan", "notion-ajenas", " ".join(a[:8] for a in ajenas))

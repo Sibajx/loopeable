@@ -2520,3 +2520,28 @@ def test_pagina_de_notion_cambiada_tras_planear_queda_propuesta(tmp_path, monkey
     bloques.append(bloque("escribe p2.txt ajeno"))                  # lo agrega un tercero; luego un autor la toca
     res, est = correr(r)
     assert estados(est) == {"escribe p1.txt uno": "HECHA", "escribe p2.txt ajeno": "PROPUESTA"}
+
+
+def test_ajenas_de_notion_y_github_se_avisan_otra_vez_si_reaparecen(tmp_path, monkeypatch):
+    # Q11 (revisión): la lista de ajenas solo se guardaba si no estaba vacía, así que nunca volvía a []: si una
+    # página (o un issue) ajena desaparecía y después reaparecía igual, no había aviso ni evento.
+    from loopeable import notion
+    r = repo(tmp_path, [], toml=["[notion]", 'token_env = "NOTION_PRUEBA"', 'base = "0123456789abcdef0123456789abcdef"'])
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    tandas = iter([["a" * 32], [], ["a" * 32]])
+
+    def leer_base(token, base, autores, ajenas):
+        ajenas.extend(next(tandas))
+        return []
+    monkeypatch.setattr(notion, "leer_base", leer_base)
+    for _ in range(3):
+        orq._notion = None                              # sin la caché de NOTION_CADA: tres consultas
+        asyncio.run(orq._fuentes_notion())
+    assert [e["texto"] for e in orq.est.eventos("plan") if e["tipo"] == "notion-ajenas"] == ["aaaaaaaa"] * 2
+
+    issues = iter([[{"number": 7, "author_association": "NONE"}], [], [{"number": 7, "author_association": "NONE"}]])
+    monkeypatch.setattr(orq, "_gh_api", lambda *a: next(issues))
+    for _ in range(3):
+        orq._gh = None
+        asyncio.run(orq._fuentes_github())
+    assert [e["texto"] for e in orq.est.eventos("plan") if e["tipo"] == "github-ajenos"] == ["7", "7"]
