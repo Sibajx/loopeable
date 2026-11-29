@@ -1717,6 +1717,65 @@ def test_notion_corta_la_lectura_al_pasar_el_tope_de_tiempo(monkeypatch):
     assert reloj[0] - 1000 == notion.MAX_SEGUNDOS
 
 
+def test_notion_solo_paginas_creadas_y_editadas_por_autores(tmp_path, monkeypatch):
+    # Q11a: cualquiera con edición en la base podía crear una página (o cambiar una ya planeada) y volverla tarea.
+    # Con [notion] autores solo entran las páginas que creó y editó por última vez uno de ellos; las demás ni se
+    # leen (sin pedir sus bloques) y se avisan una vez. Con autores vacío se avisa al arrancar.
+    import io
+    from loopeable import avisos, notion
+    from loopeable.config import DEFECTO, _mezclar, avisos_plan
+    base = "0123456789abcdef0123456789abcdef"
+    yo, otro = "11111111-2222-3333-4444-555555555555", "99999999-8888-7777-6666-555555555555"
+    r = repo(tmp_path, [], toml=["[notion]", 'token_env = "NOTION_PRUEBA"', f'base = "{base}"',
+                                 f'autores = ["{yo}"]'])
+    (r / ".loopeable" / "bandeja" / "ideas.md").unlink()
+    toml = r / "loopeable.toml"
+    toml.write_text('fuentes = ["notion"]\n' + toml.read_text())
+    sh(r, "git", "commit", "-qam", "fuente notion")
+
+    def pagina(n, creo, edito):
+        plan = {"tareas": [{"titulo": f"escribe p{n}.txt x", "prioridad": 2, "descripcion": "d", "criterios": ["c"]}]}
+        return {"object": "page", "id": f"{n:032x}", "created_by": {"object": "user", "id": creo},
+                "last_edited_by": {"object": "user", "id": edito},
+                "properties": {"Nombre": {"type": "title", "title": [{"plain_text": f"p{n}"}]},
+                               "Plan": {"type": "rich_text", "rich_text": [
+                                   {"plain_text": "```json\n" + json.dumps(plan) + "\n```"}]}}}
+    paginas = [pagina(1, yo, yo.replace("-", "")), pagina(2, otro, otro), pagina(3, yo, otro),
+               {**pagina(4, yo, yo), "created_by": None}]
+    pedidos = []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def urlopen(req, timeout=None):
+        pedidos.append(req.full_url)
+        if req.full_url.endswith("/query"):
+            return Resp(json.dumps({"results": paginas}).encode())
+        return Resp(b'{"results": []}')
+
+    monkeypatch.setattr(notion.urllib.request, "urlopen", urlopen)
+    monkeypatch.setenv("NOTION_PRUEBA", "secreto-notion")
+    monkeypatch.setattr(avisos, "_SECRETOS", {})
+    res, est = correr(r)
+    assert estados(est) == {"escribe p1.txt x": "HECHA"}
+    assert [u for u in pedidos if "/blocks/" in u] == [f"{notion.API}/blocks/{1:032x}/children?page_size=100"]
+    assert sorted(p.name for p in (r / ".loopeable" / "notion").glob("*.md")) == [f"pagina-{1:032x}.md"]
+    ev = [e for e in est.eventos("plan") if e["tipo"] == "notion-ajenas"]
+    assert len(ev) == 1 and ev[0]["texto"] == "00000000 00000000 00000000"
+
+    def cfg(autores):
+        return _mezclar(DEFECTO, {"objetivo": "x", "fuentes": ["notion"], "notion": {"autores": autores}})
+    assert any("autores vacío" in a for a in avisos_plan(cfg([])))
+    assert not any("autores vacío" in a for a in avisos_plan(cfg([yo])))
+    toml.write_text(toml.read_text().replace(f'autores = ["{yo}"]', 'autores = ["@yo"]'))
+    with pytest.raises(ValueError, match="autores"):
+        config.cargar(r)
+
+
 def test_estimado_de_costo_antes_de_aprobar_con_defectos_e_historia(tmp_path, capsys):
     from loopeable.estado import estimar_costo
     e = estimar_costo({}, 2, 5.0)                                         # sin historia: valores por defecto

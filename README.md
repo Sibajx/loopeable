@@ -163,7 +163,10 @@ propiedades y bloques de primer nivel, recortado a 8000 caracteres) son fuentes 
 WebFetch) y aviso `notion-fallo` si la API falla o la lectura pasa de 60 s. Crea una integración interna de Notion con solo «Leer contenido»,
 comparte con ella la base y pon el token en la variable que nombra `token_env` (en Docker, `NOTION_TOKEN` va por el
 archivo de secretos y el firewall abre `api.notion.com`); loopeable la saca del entorno al arrancar, así no llega a los
-agentes. Quien pueda editar la base decide qué entra: usa una base dedicada.
+agentes. Quien pueda editar la base decide qué entra: usa una base dedicada y pon en `[notion] autores` los ids de
+usuario de Notion de quienes pueden pedir trabajo; solo entran las páginas que creó y editó por última vez uno de ellos
+(`created_by` y `last_edited_by`), las demás no se leen y quedan en el evento `notion-ajenas`. Con `autores` vacío
+loopeable avisa al arrancar que cualquiera con edición en la base puede crear tareas.
 **Desde el celular** (`[control]`, apagado por defecto): aprueba el plan y contesta decisiones con un comentario en el
 PR de la rama de integración (`pr = true`, leído con `gh pr view --json comments`; solo de los logins de
 `pr_autores`) o un mensaje al bot de Telegram de `[avisos]` (`telegram = true`, `getUpdates`; solo del chat de
@@ -203,7 +206,7 @@ arrancar, porque cada tarea corre en un worktree del repo entero y el agente y l
 | `[puertas]` | `aprobar_plan`, `seguridad` (ruta a security-suite), `bloquear_en` | sí · apagada · 🔴 |
 | `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`; la única llave es `{fecha}` y el resultado tiene que ser un nombre de rama válido para git: sin espacios, `..`, `~`, `:`…), `pr` (push de la rama + PR en borrador con `gh`; en Docker pon `GH_TOKEN` en el archivo de secretos; un origin SSH de GitHub se sube por HTTPS), `subir_tags` (con `pr`, sube también los tags de puntos de control `loopeable/<rama>/<Txx>`) | `loopeable/{fecha}` · no · no |
 | `[cuenta]` | `modo`: `plan` (tu suscripción; los "$" son equivalente de API) o `api` (la key de `api_env`, p. ej. los créditos de API de Max/Ultra/Team); `plan`: free/pro/max/ultra/team/enterprise, para sugerir límites y avisar (Free no incluye Claude Code: solo `api`) | `plan` |
-| `[notion]` | `token_env` (NOMBRE de la variable con el token de la integración; el token nunca va en el toml) y `base` (id o URL de la base de datos); solo se usan con `"notion"` en `fuentes` | vacíos |
+| `[notion]` | `token_env` (NOMBRE de la variable con el token de la integración; el token nunca va en el toml), `base` (id o URL de la base de datos) y `autores` (ids de usuario de Notion: solo entran páginas creadas y editadas por última vez por ellos; vacío = cualquiera con edición, con aviso); solo se usan con `"notion"` en `fuentes` | vacíos |
 | `[control]` | `pr` y `pr_autores` (logins de GitHub; obligatorio con `pr = true`), `telegram` (necesita `telegram_token_env` y `telegram_chat` de `[avisos]`), `telegram_usuarios` (ids numéricos de Telegram que pueden ordenar; vacío = solo tu chat privado con el bot), `espera_horas` (cuánto espera `correr` tu orden si solo quedan PROPUESTA o DECISIÓN; 0 = corta como antes) | apagado · 2 |
 | `[avisos]` | `ntfy_env` (recomendado: NOMBRE de la variable con la URL de ntfy, que es un secreto; en Docker va en el archivo de `LOOPEABLE_AVISOS_ENV` y `entrada.sh` la saca del entorno de los agentes), `ntfy` (URL escrita en el toml, no recomendado), `telegram_token_env`, `telegram_chat`. Si falta la variable o el chat al arrancar, o un envío falla (HTTP 401, sin conexión), lo dice en la terminal y queda un evento `aviso-fallo` en el tablero, sin la URL ni el token | apagados |
 

@@ -105,6 +105,9 @@ DEFECTO: dict = {
     "notion": {                 # solo con "notion" en `fuentes`
         "token_env": "",        # NOMBRE de la variable con el token de la integración (el valor nunca va aquí)
         "base": "",             # id o URL de la base de datos (compártela con la integración)
+        # ids de usuario de Notion cuyas páginas entran (creadas y editadas por última vez por uno de ellos);
+        # vacío = cualquiera con permiso de edición en la base puede crear tareas (se avisa al arrancar)
+        "autores": [],
     },
 }
 
@@ -203,6 +206,9 @@ def _validar_tipos(cfg: dict) -> None:
     n = cfg["notion"]
     if not isinstance(n["token_env"], str) or not isinstance(n["base"], str):
         raise ValueError(f"{ARCHIVO}: [notion] token_env y base deben ser texto.")
+    if not isinstance(n["autores"], list) or not all(isinstance(x, str) and notion.id_base(x) for x in n["autores"]):
+        raise ValueError(f"{ARCHIVO}: [notion] autores debe ser una lista de ids de usuario de Notion (32 caracteres "
+                         "hexadecimales, con o sin guiones), p. ej. autores = [\"1a2b3c4d-....\"].")
     if "notion" in cfg["fuentes"]:
         # Un token de Notion (`secret_…` o `ntn_…` y ~45 letras y dígitos) también cumple el patrón de un nombre.
         te = n["token_env"]
@@ -297,6 +303,9 @@ def avisos_plan(cfg: dict) -> list[str]:
         r.append(f"`fuentes` incluye {' y '.join(externas)} con [puertas] aprobar_plan = false: las tareas que salgan "
                  "de un issue o una página (texto de terceros) correrán sin que las apruebes, prueba propia incluida. "
                  "Pon aprobar_plan = true.")
+    if "notion" in (cfg.get("fuentes") or []) and not (cfg.get("notion") or {}).get("autores"):
+        r.append("`fuentes` incluye notion con [notion] autores vacío: cualquiera con permiso de edición en la base "
+                 "puede crear tareas. Pon en autores los ids de usuario de Notion de quienes pueden pedir trabajo.")
     if cfg.get("avisos", {}).get("ntfy"):
         r.append("[avisos] ntfy tiene la URL escrita en loopeable.toml y quien la vea puede leer tus avisos: "
                  "conviene moverla a una variable de entorno y poner su nombre en [avisos] ntfy_env.")
@@ -406,4 +415,5 @@ telegram_chat = ""             # id del chat que recibe avisos (y, con [control]
 # [notion]
 # token_env = "NOTION_TOKEN"   # NOMBRE de la variable con el token de la integración (el valor nunca va aquí)
 # base = ""                    # id o URL de la base de datos; compártela con la integración (solo lectura)
+# autores = []                 # ids de usuario de Notion: solo entran páginas creadas y editadas por ellos
 '''

@@ -127,9 +127,18 @@ def texto_pagina(pagina: dict, bloques: list) -> str:
     return f"# Página de Notion: {sin_delimitadores(titulo) or '(sin título)'}\n\n{texto.strip()}\n"
 
 
-def leer_base(token: str, base: str) -> list[dict]:
+def _usuario(u) -> str:
+    """El id (32 hex) de un objeto usuario de la API (`created_by`, `last_edited_by`); vacío si no viene."""
+    return id_base(u.get("id") or "") if isinstance(u, dict) else ""
+
+
+def leer_base(token: str, base: str, autores=(), ignoradas: list | None = None) -> list[dict]:
     """Las páginas de la base (hasta MAX_PAGINAS, sin las archivadas): [{id, url, texto}]. RuntimeError si falla o
-    si todo junto pasa de MAX_SEGUNDOS (con la API lenta, hasta 31 llamadas de 30 s bloquearían el bucle asyncio)."""
+    si todo junto pasa de MAX_SEGUNDOS (con la API lenta, hasta 31 llamadas de 30 s bloquearían el bucle asyncio).
+    Con `autores` (ids de usuario), solo entran las páginas que creó y editó por última vez uno de ellos: cualquiera
+    con edición en la base podría escribir una página nueva o cambiar una ya planeada. Las demás no se leen (ni sus
+    bloques) y sus ids van a `ignoradas`."""
+    permitidos = {id_base(a) for a in autores} - {""}
     base = id_base(base)
     if not base:
         raise RuntimeError("[notion] base no es un id de base válido")
@@ -143,6 +152,11 @@ def leer_base(token: str, base: str) -> list[dict]:
             continue
         pid = id_base(p.get("id") or "")
         if not pid:
+            continue
+        if permitidos and not (_usuario(p.get("created_by")) in permitidos
+                               and _usuario(p.get("last_edited_by")) in permitidos):
+            if ignoradas is not None:
+                ignoradas.append(pid)
             continue
         hijos = _pedir(token, f"/blocks/{pid}/children?page_size={MAX_BLOQUES}", limite=limite)
         url = str(p.get("url") or "")

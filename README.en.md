@@ -98,7 +98,10 @@ Add `"notion"` to `fuentes` and fill `[notion]` (`token_env` = NAME of the varia
 integration token, `base` = database id or URL, shared with the integration) to plan from that database's pages (up to
 30, not archived; title, properties and top-level blocks, cut at 8000 chars; REST API via urllib, cut off after 60 s in total). Same fingerprint,
 diff and brakes as issues; each task references `Página de Notion: <url>`. The token is removed from the environment at
-start (in Docker, `NOTION_TOKEN` goes in the secrets file and the firewall opens `api.notion.com`).
+start (in Docker, `NOTION_TOKEN` goes in the secrets file and the firewall opens `api.notion.com`). Set
+`[notion] autores` to the Notion user ids allowed to request work: only pages created and last edited by one of them
+(`created_by`, `last_edited_by`) are read, the rest are skipped (`notion-ajenas` event). With `autores` empty loopeable
+warns at start that anyone with edit access to the database can create tasks.
 From your phone (`[control]`, off by default): approve the plan and answer decisions with a comment on the
 integration-branch PR (`pr = true` + `pr_autores` = allowed GitHub logins, read with `gh pr view --json comments`) or
 a message to the `[avisos]` Telegram bot (`telegram = true`, `getUpdates`, only from `telegram_chat`, and by default

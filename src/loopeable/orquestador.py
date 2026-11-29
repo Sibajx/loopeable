@@ -133,6 +133,7 @@ class Orquestador:
         self._gh_ajenos: list[int] = []                    # issues ignorados por su autor (para avisar una vez)
         self._notion: tuple[float, list[Path]] | None = None   # lo mismo para la base de Notion
         self._notion_avisado = False
+        self._notion_ajenas: list[str] = []                # páginas ignoradas por su autor (para avisar una vez)
         # Fuentes de terceros (issues, páginas de Notion): archivo → nombre para el prompt, referencia que el código
         # agrega a cada tarea y origen. Su texto va como datos y el planificador no tiene WebFetch.
         self._externas: dict[Path, dict] = {}
@@ -486,9 +487,9 @@ class Orquestador:
         copia y diff que cualquier fuente del repo. Si la API falla, avisa una vez y sigue sin ellas."""
         if self._notion and time.time() - self._notion[0] < NOTION_CADA:
             return self._notion[1]
-        n = self.cfg["notion"]
+        n, ajenas = self.cfg["notion"], []
         try:
-            paginas = notion.leer_base(avisos.secreto(n["token_env"]), n["base"])
+            paginas = notion.leer_base(avisos.secreto(n["token_env"]), n["base"], n["autores"], ajenas)
         except RuntimeError as e:
             if not self._notion_avisado:
                 self._notion_avisado = True
@@ -496,6 +497,12 @@ class Orquestador:
                 self.est.evento("plan", "notion-fallo", str(e)[:300])
             self._notion = (time.time(), [])
             return []
+        ajenas.sort()
+        if ajenas and ajenas != self._notion_ajenas:
+            self._notion_ajenas = ajenas
+            self.log("⚠️  Páginas de Notion creadas o editadas por alguien fuera de [notion] autores, ignoradas: "
+                     + ", ".join(a[:8] for a in ajenas))
+            self.est.evento("plan", "notion-ajenas", " ".join(a[:8] for a in ajenas))
         carpeta = self.dir / "notion"
         carpeta.mkdir(parents=True, exist_ok=True)
         archivos = []
@@ -506,7 +513,7 @@ class Orquestador:
             self._externas[ruta] = {"nombre": f"página {pg['id'][:8]} de Notion", "origen": f"Notion {pg['id'][:8]}",
                                     "ref": "Página de Notion: " + (pg["url"] or pg["id"])}
             archivos.append(ruta)
-        for vieja in carpeta.glob("pagina-*.md"):       # borrada, archivada o fuera de la base: deja de ser fuente
+        for vieja in carpeta.glob("pagina-*.md"):       # borrada, archivada, fuera de la base o ajena: deja de ser fuente
             if vieja not in archivos:
                 vieja.unlink()
         self._notion = (time.time(), archivos)
