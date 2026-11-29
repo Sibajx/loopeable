@@ -372,8 +372,12 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
         # Cada trozo entre = y < > & (--env-file=.env, 2>secrets). Uno sin / ni . (id_ed25519, secrets) solo cuenta
         # si existe en el proyecto o es el destino de una redirección: así un patrón (`grep -rn token src`) no cuenta.
         destino = bool(re.fullmatch(r"\d*(>>?|>\||&>>?|<)", previa)) or bool(re.match(r"\d*[<>&]", w))
+        # El valor de --exclude/--exclude-dir (pegado o en la palabra siguiente) filtra, no nombra: es justo lo que
+        # pide el mensaje de busqueda_recursiva_prohibida; si no alcanza a excluir, esa revisión lo niega igual.
+        # Lo que siga pegado tras < > & (--exclude=x>secrets) sí se revisa.
+        filtro = r"[^<>&]*" if previa in ("--exclude", "--exclude-dir") else r"(--exclude(-dir)?=[^<>&]*)?"
         previa = w
-        for t in (t for t in re.split(r"[=<>&]", w) if t):
+        for t in (t for t in re.split(r"[=<>&]", re.sub(rf"^{filtro}", "", w)) if t):
             con_ruta = "/" in t or "." in t or t.startswith("~") or destino
             if re.search(r"[*?\[]", t):
                 if w.startswith("-"):        # comodín como valor de una opción (--exclude='*.pem'): filtra, no nombra

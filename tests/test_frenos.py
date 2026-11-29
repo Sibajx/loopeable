@@ -56,6 +56,20 @@ def test_bash_no_vuelca_credenciales_ni_nombra_secretos_sin_punto(tmp_path):
         assert not n(cmd), cmd
 
 
+def test_bash_el_valor_de_exclude_filtra_aunque_nombre_un_prohibido(tmp_path):
+    # Las exclusiones que pide el mensaje de búsqueda recursiva no se niegan por nombrar el archivo que sacan.
+    (tmp_path / "secrets.yaml").write_text("p")
+    (tmp_path / "secrets").mkdir()
+    (tmp_path / "secrets/k.txt").write_text("k")
+    n = lambda cmd: negar("Bash", {"command": cmd}, raiz=tmp_path)    # noqa: E731
+    for cmd in ["grep -r --exclude-dir=secrets --exclude=secrets.yaml password .",
+                "grep -r --exclude secrets.yaml --exclude-dir secrets password ."]:
+        assert not n(cmd), cmd
+    assert "secrets/k.txt" in n("grep -r --exclude=secrets.yaml password .")     # no alcanza: sigue la carpeta
+    for cmd in ["grep -r --exclude=x>secrets.yaml password src", "cat secrets.yaml --exclude=x"]:
+        assert n(cmd), cmd
+
+
 def test_hook_devuelve_deny():
     h = frenos.hook(Path("/proy"), RUTAS)
     r = asyncio.run(h({"tool_name": "Bash", "tool_input": {"command": "git push"}}, None, {}))
