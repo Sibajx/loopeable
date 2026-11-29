@@ -2654,7 +2654,7 @@ def test_revisor_que_sigue_pidiendo_cosas_menores_pasa_a_decision_y_recuerda_lo_
     e = estados(est)
     assert e == {"escribe m.txt rechaza-media": "DECISIÓN", "escribe a.txt rechaza-alta": "FALLÓ"}, e
     tm = next(t for t in est.todas() if t["titulo"] == "escribe m.txt rechaza-media")
-    assert "pedido 3" in tm["nota"] and "acepta tal cual" in tm["nota"]
+    assert "pedido 3" in tm["nota"] and f'responder {tm["id"]} "ok"' in tm["nota"]
     rama_t = f"{res['rama']}--{tm['id']}"
     assert "m.txt" in sh(r, "git", "ls-tree", "-r", "--name-only", rama_t)      # lo hecho sigue en su rama
     prompts = [p for t, p in falsa().REVISIONES if t == "escribe m.txt rechaza-media"]
@@ -2669,6 +2669,8 @@ def test_lo_fuera_de_alcance_del_revisor_es_otra_tarea_y_no_bloquea(tmp_path):
     e = estados(est)
     assert e == {"escribe f.txt fuera-alcance": "HECHA", "escribe extra.txt extra": "HECHA"}, e
     assert any(x["tipo"] == "fuera-de-alcance" for t in est.todas() for x in est.eventos(t["id"], 50))
+    extra = next(t for t in est.todas() if t["titulo"] == "escribe extra.txt extra")
+    assert extra["depende"] == []               # trabajo aparte: no queda bloqueada si la tarea que la vio falla
 
 
 def test_subtareas_con_titulo_casi_igual_no_se_duplican(tmp_path):
@@ -2687,3 +2689,26 @@ def test_subtareas_con_titulo_casi_igual_no_se_duplican(tmp_path):
     assert titulos.count("Agregar pruebas del login") == 1 and "agregar prueba para el Login" not in titulos
     assert "Agregar pruebas del registro" in titulos
     assert any(x["tipo"] == "subtarea-repetida" for x in orq.est.eventos(padre["id"], 50))
+
+
+def test_decision_del_revisor_ok_la_integra_tal_cual_y_otra_respuesta_recuerda_lo_pedido(tmp_path):
+    # Revisión de H01: «ok» no tenía camino propio (se pagaban otros 3 intentos y el revisor volvía a rechazar) y
+    # los pedidos se perdían al retomar (el revisor volvía a ver «es la primera revisión»).
+    from loopeable import control
+    r = repo(tmp_path, [{"titulo": "escribe m.txt rechaza-media"}, {"titulo": "escribe n.txt rechaza-media"}],
+             paralelo=1)
+    res, est = correr(r)
+    ids = {t["titulo"]: t["id"] for t in est.todas()}
+    m, n = ids["escribe m.txt rechaza-media"], ids["escribe n.txt rechaza-media"]
+    assert control.responder(est, m, "ok") is None
+    assert control.responder(est, n, "agrega un comentario") is None
+    antes = len(falsa().REVISIONES)
+    res, est = correr(r)
+    e = estados(est)
+    assert e["escribe m.txt rechaza-media"] == "HECHA", e
+    assert "m.txt" in sh(r, "git", "ls-tree", "-r", "--name-only", res["rama"])
+    nuevas = falsa().REVISIONES[antes:]
+    assert not any(t == "escribe m.txt rechaza-media" for t, _ in nuevas)       # sin otro revisor
+    prompt_n = next(p for t, p in nuevas if t == "escribe n.txt rechaza-media")
+    assert "pedido 1 de" in prompt_n and "(es la primera revisión)" not in prompt_n
+    assert e["escribe n.txt rechaza-media"] == "DECISIÓN"                       # sin «ok», sigue el flujo normal

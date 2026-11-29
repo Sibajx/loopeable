@@ -113,6 +113,13 @@ def responder(est, tid: str, respuesta: str) -> str | None:
         est.poner_meta(f"control-{'aprobado' if si else 'rechazado'}:{tid}", pendiente)
         est.poner_meta(f"control-pendiente:{tid}", "")
         est.evento(tid, "control-aprobado" if si else "control-rechazado", f"{respuesta[:200]} · {pendiente[:1000]}")
+    if est.meta(f"revisor-pendiente:{tid}"):
+        # DECISIÓN del revisor (último intento sin acuerdo): «ok» la integra tal cual tras pasar las pruebas y la
+        # puerta de seguridad; cualquier otra respuesta sigue con un intento normal y tu indicación en el cuerpo.
+        est.poner_meta(f"revisor-pendiente:{tid}", "")
+        if afirmativa(respuesta):
+            est.poner_meta(f"revisor-aceptado:{tid}", "1")
+            est.evento(tid, "revisor-aceptado", respuesta[:200])
     est.evento(tid, REINICIO_MANUAL, "responder")   # vuelve a dar el reintento automático sobre la base nueva
     sin_ok = bool(est.meta(sin_aprobar(tid)))
     est.poner_meta(sin_aprobar(tid), "")

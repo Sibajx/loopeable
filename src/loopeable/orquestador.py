@@ -108,6 +108,8 @@ class ControlSinAprobar(Exception):
 
 
 
+MAX_FUERA = 3     # tareas «fuera de alcance» que el revisor puede crear por tarea aprobada
+
 _VACIAS = {"a", "al", "con", "de", "del", "el", "en", "la", "las", "lo", "los", "para", "por", "que", "un", "una",
            "y", "o", "the", "an", "of", "to", "for", "and", "in", "on", "with"}
 
@@ -802,7 +804,14 @@ class Orquestador:
             return (self.cfg["hecho"]["pruebas"] or detectar_pruebas(wt)) + prueba_propia
 
         huellas, historia, resultado = [], [], "FALLÓ"
-        pedidos: list[str] = []                      # lo que el revisor ya pidió: se lo recordamos en cada intento
+        # Lo que el revisor ya pidió: se le recuerda en cada intento y sobrevive a responder, reintentar o un corte.
+        pedidos: list[str] = json.loads(self.est.meta(f"pedidos-revisor:{tid}") or "[]")
+        fuera: list[dict] = []                       # fuera de alcance: se crean como tareas solo si esta se aprueba
+        # El dueño aceptó tal cual lo que el revisor seguía rechazando (DECISIÓN del revisor + respuesta afirmativa):
+        # el primer intento no llama ni al implementador ni al revisor; pasan las pruebas y la puerta de seguridad.
+        aceptada = bool(self.est.meta(f"revisor-aceptado:{tid}"))
+        self.est.poner_meta(f"revisor-aceptado:{tid}", "")
+        sin_leccion = False
         self.log(f"🔁 {tid} · {t['titulo']}")
 
         async def integrar(intento: int) -> str:
@@ -835,6 +844,7 @@ class Orquestador:
                                            f"rehacerla sobre la base nueva; lo aprobado quedó en la rama {copia}")
                 return "FALLÓ"
             self.est.cambiar(tid, nota="")
+            self.est.poner_meta(f"pedidos-revisor:{tid}", "")
             self.log(f"✅ {tid} integrada (intento {intento}, {self.est.tarea(tid)['costo']:.2f} USD)")
             return "HECHA"
 
@@ -844,43 +854,47 @@ class Orquestador:
                 return resultado
             for intento in range(1, self.L["intentos"] + 1):
                 self.est.cambiar(tid, intentos=intento)
-                comandos = comandos_ahora()
-                prompt = roles.plantilla(
-                    "implementador", cwd=wt, perfil_contexto=self.perfil_ctx, aprendizajes=self.aprendizajes(),
-                    tid=tid, titulo=t["titulo"], intento=intento, intentos=self.L["intentos"], cuerpo=t["cuerpo"],
-                    criterios_globales="\n".join(f"- {c}" for c in self.cfg["hecho"]["criterios"]) or "- (ninguno)",
-                    retro=f"\n## Por qué se rechazó el intento anterior\n{retro}\n" if retro else "",
-                    pruebas=" ; ".join(comandos) or "(no hay; prueba a mano lo que hiciste)")
-                # Los comandos de {{pruebas}} pasan el hook tal cual: los chequeos de sintaxis usan git ls-files
-                r = await self.sesion("implementador", prompt, wt, tid, roles.TRABAJO, True,
-                                      roles.ESQUEMA_IMPLEMENTAR, roles.PARA_IMPLEMENTAR, permitidos=comandos)
-                if r.error:
-                    historia.append(f"intento {intento}: la sesión falló ({r.error[:200]})")
-                    self._rechazo(tid, f"implementador: la sesión falló: {r.error[:500]}")
-                    retro = f"La sesión anterior se cortó con un error: {r.error[:500]}. Continúa desde lo que hay."
-                    continue
-                d = r.datos if isinstance(r.datos, dict) else {}
-                self._subtareas(t, d.get("subtareas") or [])
-                estado = d.get("estado")
-                if estado is None:
-                    # Sin JSON (terminó con una pregunta o un «dime cómo seguir»): con cambios, deciden las pruebas
-                    # y el revisor; sin cambios, es una pregunta para el dueño. Antes caía en NO_PUDE con nota vacía.
-                    final = (r.texto or "").strip()[-1000:]
-                    self.est.evento(tid, "sin-json", final[:300] or "(sin texto)")
-                    estado = "LISTO" if git_ops.hay_cambios(wt) else "DECISIÓN"
-                    d = {"nota": "el implementador terminó sin el JSON y sin cambios; su último mensaje: "
-                                 + (final or "(vacío)")}
-                if estado in ("DECISIÓN", "NO_PUDE"):
-                    nota = (d.get("nota") or "").strip() or ((r.texto or "").strip()[-1000:]) or \
-                        f"el implementador respondió {estado} sin explicar por qué"
-                    self.est.cambiar(tid, nota=nota[:1000])
-                    resultado = estado
-                    return estado
-                if not git_ops.hay_cambios(wt):
-                    historia.append(f"intento {intento}: dijo LISTO sin cambiar nada")
-                    self._rechazo(tid, "implementador: dijo LISTO sin cambios en el repo")
-                    retro = "Dijiste LISTO pero no hay ningún cambio en el repo. Implementa la tarea."
-                    continue
+                saltar = aceptada and intento == 1 and git_ops.hay_cambios(wt)
+                if saltar:
+                    self.est.evento(tid, "aceptada", "el dueño la aceptó tal cual: solo pruebas y seguridad")
+                else:
+                    comandos = comandos_ahora()
+                    prompt = roles.plantilla(
+                        "implementador", cwd=wt, perfil_contexto=self.perfil_ctx, aprendizajes=self.aprendizajes(),
+                        tid=tid, titulo=t["titulo"], intento=intento, intentos=self.L["intentos"], cuerpo=t["cuerpo"],
+                        criterios_globales="\n".join(f"- {c}" for c in self.cfg["hecho"]["criterios"]) or "- (ninguno)",
+                        retro=f"\n## Por qué se rechazó el intento anterior\n{retro}\n" if retro else "",
+                        pruebas=" ; ".join(comandos) or "(no hay; prueba a mano lo que hiciste)")
+                    # Los comandos de {{pruebas}} pasan el hook tal cual: los chequeos de sintaxis usan git ls-files
+                    r = await self.sesion("implementador", prompt, wt, tid, roles.TRABAJO, True,
+                                          roles.ESQUEMA_IMPLEMENTAR, roles.PARA_IMPLEMENTAR, permitidos=comandos)
+                    if r.error:
+                        historia.append(f"intento {intento}: la sesión falló ({r.error[:200]})")
+                        self._rechazo(tid, f"implementador: la sesión falló: {r.error[:500]}")
+                        retro = f"La sesión anterior se cortó con un error: {r.error[:500]}. Continúa desde lo que hay."
+                        continue
+                    d = r.datos if isinstance(r.datos, dict) else {}
+                    self._subtareas(t, d.get("subtareas") or [])
+                    estado = d.get("estado")
+                    if estado is None:
+                        # Sin JSON (terminó con una pregunta o un «dime cómo seguir»): con cambios, deciden las pruebas
+                        # y el revisor; sin cambios, es una pregunta para el dueño. Antes caía en NO_PUDE con nota vacía.
+                        final = (r.texto or "").strip()[-1000:]
+                        self.est.evento(tid, "sin-json", final[:300] or "(sin texto)")
+                        estado = "LISTO" if git_ops.hay_cambios(wt) else "DECISIÓN"
+                        d = {"nota": "el implementador terminó sin el JSON y sin cambios; su último mensaje: "
+                                     + (final or "(vacío)")}
+                    if estado in ("DECISIÓN", "NO_PUDE"):
+                        nota = (d.get("nota") or "").strip() or ((r.texto or "").strip()[-1000:]) or \
+                            f"el implementador respondió {estado} sin explicar por qué"
+                        self.est.cambiar(tid, nota=nota[:1000])
+                        resultado = estado
+                        return estado
+                    if not git_ops.hay_cambios(wt):
+                        historia.append(f"intento {intento}: dijo LISTO sin cambiar nada")
+                        self._rechazo(tid, "implementador: dijo LISTO sin cambios en el repo")
+                        retro = "Dijiste LISTO pero no hay ningún cambio en el repo. Implementa la tarea."
+                        continue
 
                 comandos = comandos_ahora()
                 ok, log = await asyncio.to_thread(verificar, wt, comandos, self.cfg["hecho"]["timeout_pruebas"])
@@ -913,6 +927,10 @@ class Orquestador:
                 lineas, archivos, binarios = git_ops.tamano_diff(wt, base, self.L["diff_chico_ignorar"])
                 chico = (lineas <= self.L["diff_chico_lineas"] and archivos <= self.L["diff_chico_archivos"]
                          and not binarios)
+                if saltar:
+                    git_ops.commit(wt, f"loopeable {tid}: {t['titulo']}")
+                    resultado = await integrar(intento)
+                    return resultado
                 rv = await self.sesion("revisor", roles.plantilla(
                     "revisor", perfil_contexto=self.perfil_ctx, perfil_revision=self.perfil_rev or "(nada extra)",
                     tid=tid, titulo=t["titulo"], cuerpo=t["cuerpo"],
@@ -925,28 +943,36 @@ class Orquestador:
                     etiqueta=f"{'chico' if chico else 'completo'} ({lineas} líneas, {archivos} archivos"
                              + (f", {binarios} binarios)" if binarios else ")"))
                 dv = rv.datos if isinstance(rv.datos, dict) else {}
-                fuera = [s for s in dv.get("fuera_de_alcance") or [] if isinstance(s, dict) and s.get("titulo")]
-                if fuera and not rv.error:
-                    # Lo que no pide esta tarea no la bloquea: se vuelve otra (con los topes de _subtareas).
-                    self.est.evento(tid, "fuera-de-alcance", "; ".join(s["titulo"] for s in fuera)[:1000])
-                    self._subtareas(t, [{"criterios": [], **s} for s in fuera])
+                for s in dv.get("fuera_de_alcance") or [] if not rv.error else []:
+                    if isinstance(s, dict) and s.get("titulo") and not any(
+                            titulo_parecido(s["titulo"], x["titulo"]) for x in fuera):
+                        fuera.append({"criterios": [], **s})
                 if rv.error or not dv.get("aprobado"):
                     cambios = dv.get("cambios") or [rv.error or "el revisor no dio veredicto"]
                     historia.append(f"intento {intento}: el revisor pidió {len(cambios)} cambios")
                     self._rechazo(tid, "revisor pidió:\n" + "\n".join(f"- {c}" for c in cambios))
                     retro = "El revisor pidió:\n" + "\n".join(f"- {c}" for c in cambios)
                     pedidos += [c for c in cambios if c not in pedidos]
+                    self.est.poner_meta(f"pedidos-revisor:{tid}", json.dumps(pedidos[-30:], ensure_ascii=False))
                     if intento == self.L["intentos"] and not rv.error and dv.get("severidad") != "alta":
                         # Pasó las pruebas y lo que falta no es grave: no se tira a FALLÓ, lo decide el dueño.
                         # Lo hecho queda en su rama (_rescatar) y se retoma al responder.
                         self.est.cambiar(tid, nota=(
                             f"pasa las pruebas, pero tras {intento} intentos el revisor sigue pidiendo cambios "
                             f"(severidad {dv.get('severidad') or 'sin indicar'}): "
-                            + "; ".join(cambios)[:600] + ". Responde «acepta tal cual» o di qué hacer"))
+                            + "; ".join(cambios)[:600] + f". Para integrarla tal cual (pasando otra vez las pruebas): "
+                            f"loopeable responder {tid} \"ok\"; cualquier otra respuesta sigue con tu indicación"))
+                        self.est.poner_meta(f"revisor-pendiente:{tid}", "1")
+                        sin_leccion = True             # un desacuerdo de gusto no es una lección para el repo
                         resultado = "DECISIÓN"
                         return resultado
                     continue
 
+                if fuera:
+                    # Lo que no pedía esta tarea no la bloqueó: se vuelve otra, sin depender de esta (no la
+                    # necesita) y con tope por tarea, para que un revisor ansioso no llene el cupo de tareas.
+                    self.est.evento(tid, "fuera-de-alcance", "; ".join(s["titulo"] for s in fuera)[:1000])
+                    self._subtareas(t, fuera[:MAX_FUERA], depende=list(t.get("depende") or []))
                 git_ops.commit(wt, f"loopeable {tid}: {t['titulo']}")
                 resultado = await integrar(intento)
                 return resultado
@@ -976,7 +1002,7 @@ class Orquestador:
             try:
                 if resultado in ("DECISIÓN", "NO_PUDE", "FALLÓ", "ESTANCADA"):
                     self._rescatar(tid, wt, rama_t, resultado)
-                if resultado not in ("PENDIENTE",) and (historia or resultado != "HECHA"):
+                if resultado not in ("PENDIENTE",) and (historia or resultado != "HECHA") and not sin_leccion:
                     try:
                         await self._leccion(t, historia, resultado)
                     except Exception as e:             # una lección perdida no tumba la corrida
@@ -1058,7 +1084,7 @@ class Orquestador:
         otras = [f"- {x['id']} · {x['titulo']} ({x['estado']})" for x in self.est.todas() if x["id"] != tid]
         return "\n".join(otras[:60]) or "(ninguna)"
 
-    def _subtareas(self, padre: dict, subs: list[dict]):
+    def _subtareas(self, padre: dict, subs: list[dict], depende: list[str] | None = None):
         """Los loops crean loops: lo que un loop descubre se vuelve otra tarea (con tope de profundidad y total).
         Una con un título casi igual a otra que ya existe no se crea (en la corrida real del 29-nov el revisor y el
         implementador crearon «la misma» tarea con dos títulos apenas distintos)."""
@@ -1072,7 +1098,7 @@ class Orquestador:
                     self.est.evento(padre["id"], "subtarea-repetida", f"{s['titulo']} ≈ {igual['id']}")
                 continue
             tid = self.est.nueva(s["titulo"], roles.cuerpo_tarea(s), min(3, padre["prioridad"] + 1),
-                                 depende=[padre["id"]], profundidad=padre["profundidad"] + 1, padre=padre["id"],
+                                 depende=[padre["id"]] if depende is None else depende, profundidad=padre["profundidad"] + 1, padre=padre["id"],
                                  origen=f"descubierta en {padre['id']}")
             self.log(f"   ↳ {tid} creada por {padre['id']}: {s['titulo']}")
 

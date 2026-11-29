@@ -227,13 +227,19 @@ cambié o decidí, para revisarla en la mañana.
   - DECISIÓN TOMADA: en el último intento, un rechazo que no es de severidad alta (o sin severidad) deja la tarea en DECISIÓN en vez de FALLÓ. La nota trae los pedidos y lo hecho queda en su rama; respondes «acepta tal cual» o qué hacer. Un error de la sesión del revisor sigue contando como FALLÓ.
   - `_subtareas` ya no crea una tarea con un título casi igual a otra existente: compara las palabras sin acentos, sin palabras vacías y sin plurales (Jaccard ≥ 0.8) y deja un evento `subtarea-repetida`.
   - Pruebas nuevas: `test_revisor_que_sigue_pidiendo_cosas_menores_pasa_a_decision_y_recuerda_lo_pedido`, `test_lo_fuera_de_alcance_del_revisor_es_otra_tarea_y_no_bloquea` y `test_subtareas_con_titulo_casi_igual_no_se_duplican`. Las tres fallan sin el arreglo.
-  - Suite: 425 pasan y 1 se salta.
   - No lo probé con Claude real: falta volver a correr el clon de la suite con `loopeable reintentar`, que costaría unos 10 USD más.
+  - H01 (revisión, ecc:code-reviewer: 0 críticos, 0 altos, 3 medios, 3 bajos). Arreglé:
+    - (1) «acepta tal cual» no tenía camino propio: responder solo reencolaba la tarea, pagaba otros 3 intentos y el revisor podía volver a rechazar. Ahora la DECISIÓN del revisor deja una marca y `loopeable responder Txx "ok"` (cualquier respuesta afirmativa) hace que el primer intento salte implementador y revisor: pasan las pruebas y la puerta de seguridad, y se integra. Cualquier otra respuesta sigue el flujo normal. DECISIÓN TOMADA: tu «ok» reemplaza la aprobación del revisor, igual que con los archivos de control; las pruebas y la puerta de seguridad no se saltan.
+    - (2) Los pedidos se perdían al retomar. Ahora se guardan en `estado.db` (meta `pedidos-revisor:Txx`, últimos 30) y se borran al integrar.
+    - (3) Lo fuera de alcance se creaba en cada intento rechazado y dependía de la tarea que lo vio, así que quedaba bloqueado si esa fallaba. Ahora se junta (sin repetidos) y se crea solo cuando la tarea se aprueba, con las dependencias de esa tarea y no con ella, y máximo 3 por tarea (`MAX_FUERA`).
+    - (6) Una DECISIÓN del revisor ya no paga una lección (era un desacuerdo, no algo que aprender).
+    - No toqué (5): el dedupe trata como iguales títulos con las mismas palabras en otro orden («de A a B» y «de B a A»). Es raro en títulos de tarea y deja evento `subtarea-repetida`.
+    - Prueba nueva `test_decision_del_revisor_ok_la_integra_tal_cual_y_otra_respuesta_recuerda_lo_pedido`, y la de fuera de alcance ahora comprueba `depende == []`. Suite: 426 pasan y 1 se salta.
   - Queda abierto: las dependencias innecesarias del planificador (T02→T01) no las toqué. El prompt del planificador ya pide depender solo cuando hace falta; un freno en código necesitaría saber qué archivos toca cada tarea.
 
 ## Lo que queda abierto
 
-Estado al cierre: suite completa en verde (425 pasan, 1 se salta, con H01; eran 336 antes de la segunda tanda). Nada se mezcló a `main` ni se subió.
+Estado al cierre: suite completa en verde (426 pasan, 1 se salta, con H01; eran 336 antes de la segunda tanda). Nada se mezcló a `main` ni se subió.
 
 **No probado contra el servicio real** (todo pasa con la IA falsa o con `gh`/HTTP simulados; aquí no había
 credenciales ni cuentas para probarlo de verdad):
