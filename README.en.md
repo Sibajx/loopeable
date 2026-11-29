@@ -248,8 +248,8 @@ domains (`docker/firewall.sh`). It still has three gaps:
 - the firewall limits where traffic goes, not what is sent, and does not prevent exfiltration: DNS to Docker's
   resolver stays open (a DNS tunnel leaks data slowly), `api.anthropic.com` is multi-tenant (someone else's API key
   receives whatever is sent) and the CLI credential is still in the process environment. It allows Anthropic
-  (`claude.ai`, `platform.claude.com`), GitHub with `raw.githubusercontent.com` and `objects.githubusercontent.com` (`api.github.com` and the published ranges only with `"github"` in `fuentes` or
-  `[entrega] pr`; `github.com` always, so a `git push` to someone else's repo with their token gets through), PyPI, npm, whatever is in `LOOPEABLE_DOMINIOS_EXTRA` and the configured notification domains. The
+  (`claude.ai`, `platform.claude.com`), GitHub with `codeload.github.com`, `raw.githubusercontent.com` and `objects.githubusercontent.com` (`api.github.com` and the published ranges only with `"github"` in `fuentes` or
+  `[entrega] pr`; `github.com` always, so a `git push` to someone else's repo with their token gets through), PyPI (`pypi.org`, `files.pythonhosted.org`), npm (`registry.npmjs.org`), whatever is in `LOOPEABLE_DOMINIOS_EXTRA` and the configured notification domains. The
   CLI's telemetry is off in the image (`DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`,
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`) and `sentry.io` and `statsig.anthropic.com` stay closed. Docker limits
   the damage; it doesn't prevent a leak (details in `despliegue/SERVER.md`).
@@ -270,6 +270,7 @@ session, no orchestrator: it runs a check command whenever the session wants to 
 the error) while the check fails, up to `--vueltas` rounds and `--tiempo` seconds. The command runs without
 credential-like environment variables, and known token shapes are masked in what goes back to the session. Enable it in the project's
 `.claude/settings.json` only while the task lasts (snippet in the Spanish README, «Motor interno»); loopeable's brakes
-(forbidden paths, USD cap) don't apply there.
+(forbidden paths, USD cap) don't apply there. It is for your own Claude Code sessions: inside a loopeable run the
+project's hooks don't run.
 
 > ⚠️ loopeable automates; it doesn't guarantee. Review the branch before merging. MIT licensed.

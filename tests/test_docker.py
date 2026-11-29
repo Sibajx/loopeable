@@ -306,3 +306,17 @@ def test_firewall_api_de_github_solo_si_el_toml_usa_github(tmp_path):
     server = (RAIZ / "despliegue" / "SERVER.md").read_text()
     seccion = server[server.index("## Lo que el firewall no impide"):]
     assert "github.com" in seccion and "git push" in seccion
+
+
+def test_los_readme_nombran_cada_dominio_fijo_del_firewall():
+    """Los dos README dicen a qué dominios sale el contenedor siempre; ninguno de la lista fija de firewall.sh puede
+    faltar (codeload.github.com se había quedado fuera, aunque SERVER.md sí lo nombraba)."""
+    raiz = Path(__file__).resolve().parent.parent
+    fuente = (raiz / "docker" / "firewall.sh").read_text(encoding="utf-8")
+    lista = re.search(r"^DOMINIOS=\((.*?)^\)", fuente, re.S | re.M).group(1)
+    dominios = lista.split()
+    assert "codeload.github.com" in dominios
+    for readme in ("README.md", "README.en.md"):
+        texto = (raiz / readme).read_text(encoding="utf-8")
+        faltan = [d for d in dominios if f"`{d}`" not in texto]
+        assert not faltan, f"{readme} no nombra {faltan}"
