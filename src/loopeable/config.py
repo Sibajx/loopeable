@@ -315,6 +315,7 @@ fuentes = ["bandeja"]          # "bandeja" = .loopeable/bandeja/*.md ; "github" 
 [hecho]
 pruebas = []                   # p. ej. ["uv run pytest -q"]; vacío = loopeable las detecta
 criterios = []
+timeout_pruebas = 900          # segundos que puede tardar cada comando de pruebas
 
 [limites]
 usd = 20
@@ -327,6 +328,7 @@ intentos = 3
 tareas = 40
 profundidad = 2
 paralelo = 4
+turnos_por_sesion = 80
 diff_chico_lineas = 40         # hasta 40 líneas y 3 archivos, sin binarios: revisión barata (sin subagentes)
 diff_chico_archivos = 3
 diff_chico_ignorar = ["*.md", "docs/**"]   # no cuentan para ese tamaño (sin "/", solo en la raíz)
@@ -367,6 +369,8 @@ api_env = "~/.config/loopeable/api.env"
 [avisos]
 ntfy_env = ""                  # NOMBRE de la variable con la URL de ntfy (p. ej. "NTFY_URL"); la URL es un secreto
 # ntfy = ""                    # alternativa no recomendada: la URL escrita aquí queda a la vista
+telegram_token_env = ""        # NOMBRE de la variable con el token del bot (el valor nunca va aquí)
+telegram_chat = ""             # id del chat que recibe avisos (y, con [control] telegram, el único que ordena)
 
 # Aprobar y contestar decisiones desde el celular (apagado). Órdenes: ok · aprobar T03 · responder T03: texto ·
 # parar · estado. Solo de los autores o del chat autorizados; lo demás se ignora y nada se ejecuta.

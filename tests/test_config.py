@@ -89,3 +89,11 @@ def test_plantilla_muestra_rutas_y_modelos_con_los_valores_por_defecto(tmp_path)
     (tmp_path / "loopeable.toml").write_text(descomentada)
     cfg = config.cargar(tmp_path)
     assert cfg["modelos"] == config.DEFECTO["modelos"] and cfg["rutas"] == config.DEFECTO["rutas"]
+
+
+def test_plantilla_nombra_cada_llave_de_defecto():
+    """La plantilla de `iniciar` muestra todas las llaves (p. ej. [control] remite a telegram_chat de [avisos])."""
+    import re
+    for seccion, valor in config.DEFECTO.items():
+        for llave in valor if isinstance(valor, dict) else [seccion]:
+            assert re.search(rf"^(# )?{llave}\s*=", config.PLANTILLA, re.M), f"{seccion}.{llave}"
