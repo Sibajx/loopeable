@@ -338,7 +338,8 @@ validaciones que `loopeable.toml` antes de correr nada (y antes del tope de `--r
 Para loops cortos dentro de una sesión de Claude Code, sin orquestador: `skills/loopeable/stop_hook.py` corre un
 comando de verificación cada vez que la sesión quiere terminar y, mientras falle y no se pase de `--vueltas`,
 devuelve `decision: "block"` con el final del error para que siga. Si pasa, o se acaban las vueltas, deja parar
-(el contador vive en `.loopeable/stop-hook/<sesión>.json` y se reinicia al pasar). Solo biblioteca estándar.
+(el contador vive en `.loopeable/stop-hook/<sesión>.json` y se reinicia al pasar). El comando y el contador usan
+`$CLAUDE_PROJECT_DIR`, no la carpeta a la que la sesión haya hecho `cd`. Solo biblioteca estándar.
 
 Para activarlo en un proyecto, copia el script a `.claude/hooks/` y agrégalo a `.claude/settings.json` **del
 proyecto** (no toca tu `~/.claude/settings.json`):

@@ -6,7 +6,8 @@ que la sesión siga. Si pasa, o se acaban las vueltas, deja parar. Solo usa la b
 
     python3 stop_hook.py --cmd "uv run pytest -q" --vueltas 5 --tiempo 600
 
-El contador vive en `<cwd>/.loopeable/stop-hook/<session_id>.json` y se reinicia cuando la verificación pasa.
+El comando corre y el contador vive en `$CLAUDE_PROJECT_DIR` (o el `cwd` de la entrada si falta), en
+`.loopeable/stop-hook/<session_id>.json`; se reinicia cuando la verificación pasa.
 """
 import argparse
 import json
@@ -57,7 +58,8 @@ def decidir(entrada: dict, cmd: str, vueltas: int, tiempo: int = 600, correr=cor
     """Devuelve el JSON de salida del hook, o None para dejar parar."""
     if not cmd or vueltas < 1:
         return None
-    cwd = entrada.get("cwd") or os.getcwd()
+    # la raíz del proyecto, no el cwd de la sesión, que cambia con cada `cd` de Claude
+    cwd = os.environ.get("CLAUDE_PROJECT_DIR") or entrada.get("cwd") or os.getcwd()
     archivo = _archivo(cwd, str(entrada.get("session_id", "")))
     try:
         hechas = int(json.loads(archivo.read_text()).get("vueltas", 0))

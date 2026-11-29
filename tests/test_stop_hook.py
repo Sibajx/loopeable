@@ -1,6 +1,7 @@
 """Motor interno: el hook Stop de skills/loopeable/stop_hook.py con entradas JSON simuladas. Sin Claude ni red."""
 import importlib.util
 import json
+import os
 import time
 import subprocess
 import sys
@@ -12,10 +13,16 @@ stop_hook = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(stop_hook)
 
 
-def _hook(tmp_path, cmd, vueltas=2, sesion="s1", tiempo=30):
-    entrada = {"session_id": sesion, "cwd": str(tmp_path), "hook_event_name": "Stop", "stop_hook_active": False}
+def _entorno(**extra):
+    """Entorno sin el CLAUDE_PROJECT_DIR de quien corre las pruebas (si corren dentro de Claude Code)."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+    return {**env, **extra}
+
+
+def _hook(tmp_path, cmd, vueltas=2, sesion="s1", tiempo=30, cwd=None, env=None):
+    entrada = {"session_id": sesion, "cwd": str(cwd or tmp_path), "hook_event_name": "Stop", "stop_hook_active": False}
     r = subprocess.run([sys.executable, str(RUTA), "--cmd", cmd, "--vueltas", str(vueltas), "--tiempo", str(tiempo)],
-                       input=json.dumps(entrada), capture_output=True, text=True, timeout=60)
+                       input=json.dumps(entrada), capture_output=True, text=True, timeout=60, env=env or _entorno())
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout) if r.stdout.strip() else None
 
@@ -36,7 +43,7 @@ def test_bloquea_mientras_falla_y_deja_parar_al_pasar_el_tope_o_al_pasar(tmp_pat
 def test_sin_comando_o_entrada_rara_deja_parar(tmp_path):
     assert stop_hook.decidir({"cwd": str(tmp_path)}, "", 5) is None
     r = subprocess.run([sys.executable, str(RUTA), "--cmd", "false"], input="no es json",
-                       capture_output=True, text=True, timeout=60, cwd=tmp_path)
+                       capture_output=True, text=True, timeout=60, cwd=tmp_path, env=_entorno())
     assert r.returncode == 0 and json.loads(r.stdout)["decision"] == "block"
 
 
@@ -60,3 +67,14 @@ def test_tope_de_tiempo_mata_el_grupo_y_no_espera_a_procesos_separados(tmp_path)
     s = _hook(tmp_path, separado, tiempo=1)
     assert s["decision"] == "block" and "código 1," in s["reason"]
     assert time.monotonic() - t0 < 8
+
+
+def test_usa_la_raiz_del_proyecto_aunque_la_sesion_haga_cd(tmp_path):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    env = _entorno(CLAUDE_PROJECT_DIR=str(tmp_path))
+    falla = f'{sys.executable} -c "import os, sys; print(\'en\', os.getcwd()); sys.exit(1)"'
+    s = _hook(tmp_path, falla, cwd=sub, env=env)
+    assert f"en {tmp_path}\n" in s["reason"] and "vuelta 1 de 2" in s["reason"]
+    assert (tmp_path / ".loopeable" / "stop-hook" / "s1.json").exists() and not (sub / ".loopeable").exists()
+    assert "vuelta 2 de 2" in _hook(tmp_path, falla, cwd=tmp_path, env=env)["reason"]   # el contador no se reinicia
