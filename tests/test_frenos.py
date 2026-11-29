@@ -277,6 +277,18 @@ def test_comodines_de_shell_se_expanden_como_bash(tmp_path):
         assert not bash(cmd), cmd
 
 
+def test_grep_con_glob_negado_excluye(tmp_path):
+    # Grep pasa el glob a rg tal cual: `!*.md` lee todo menos los .md, así que el secreto entra.
+    raiz = tmp_path / "proy"
+    (raiz / "config").mkdir(parents=True)
+    (raiz / "config/secrets.yaml").write_text("password: x\n")
+    (raiz / "notas.md").write_text("password\n")
+    grep = lambda g: negar("Grep", {"pattern": "p", "glob": g}, raiz=raiz)     # noqa: E731
+    assert "config/secrets.yaml" in (grep("!*.md") or "")
+    for g in ["!config", "!secrets*", "!**/secrets*"]:             # excluir lo prohibido sí pasa
+        assert not grep(g), g
+
+
 def test_comandos_de_verificacion_pasan_tal_cual(tmp_path):
     # los chequeos de sintaxis detectados usan `git ls-files`: el implementador debe poder correrlos como se le dieron
     from loopeable.verificar import detectar_pruebas

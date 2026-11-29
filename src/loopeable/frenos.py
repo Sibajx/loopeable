@@ -428,15 +428,17 @@ def decidir(herramienta: str, entrada: dict, raiz: Path, rutas: dict, principal:
         for glob in (entrada.get("glob") or "", entrada.get("pattern") or "" if herramienta == "Glob" else ""):
             if not glob:
                 continue
-            if motivo := glob_prohibido(glob, proh):
+            if not glob.startswith("!") and (motivo := glob_prohibido(glob, proh)):
                 return f"{glob} alcanza una ruta prohibida ({motivo})"
             base = Path(ruta).expanduser() / _prefijo_fijo(glob) if ruta else _prefijo_fijo(glob)
             if _rel(str(base), raiz) is None:
                 return f"{glob} está fuera del proyecto"
         if herramienta == "Grep":
             # Grep en una carpeta (o sin path) también lee los archivos prohibidos que no están en .gitignore.
+            # Un glob con `!` (`!*.md`) excluye, como `-g '!…'` de rg: todo lo demás se lee.
             glob = entrada.get("glob") or ""
-            if f := prohibido_en_busqueda(ruta or ".", raiz, proh, [glob] if glob else [], tipo=entrada.get("type")):
+            incluir, excluir = ([], [glob[1:]]) if glob.startswith("!") else ([glob] if glob else [], [])
+            if f := prohibido_en_busqueda(ruta or ".", raiz, proh, incluir, excluir, tipo=entrada.get("type")):
                 return f"la búsqueda lee un archivo prohibido ({f}): usa glob o type para no incluirlo"
         return None
     if herramienta == "Bash":
