@@ -36,7 +36,7 @@ ORCHESTRATOR (code, not the model: limits, brakes, git, state)
   limit, a 429, a 529/5xx, running out of API credits or an invalid or expired credential (401/403) stops the whole
   run (tasks go back to pending without spending attempts) and logs the real reason with its HTTP status.
 - **Budget-aware.** No session starts with a cap below the largest of `[limites] usd_minimo_sesion` (0.5),
-  `fraccion_util_sesion` (0.5) × `usd_por_sesion`, or what a session of that role already cost on that task (all of `usd_por_sesion` if it hit its cap); each
+  `fraccion_util_sesion` (0.5) × `usd_por_sesion`, or what a session of that role already cost on that task (all of `usd_por_sesion` if it hit its cap), and never below 0.01 USD even with both minimums at 0; each
   session reserves its cap while it runs, so parallel loops can't overshoot what's left, and when a task doesn't
   fit even then it goes back to pending, no new tasks start (running ones finish with their own minimum) and the run
   ends with the reason. Only `margen_saldo` (0.75) of what's left is split across the running loops, since the SDK's per-session cap isn't

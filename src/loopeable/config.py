@@ -311,7 +311,7 @@ criterios = []
 [limites]
 usd = 20
 usd_por_sesion = 4
-usd_minimo_sesion = 0.5        # ninguna sesión arranca con un tope menor (no alcanzaría)
+usd_minimo_sesion = 0.5        # ninguna sesión arranca con un tope menor (no alcanzaría); con 0, el piso es 0.01
 fraccion_util_sesion = 0.5     # ni con menos de esta fracción de usd_por_sesion: la corrida cierra sin quemar saldo
 margen_saldo = 0.75            # fracción del restante que se reparte entre los loops (el tope del SDK no es duro)
 horas = 6

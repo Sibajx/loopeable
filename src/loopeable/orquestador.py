@@ -63,6 +63,8 @@ GH_MAX_ISSUES = 30
 GH_MAX_TEXTO = 8000
 GH_CADA = 300           # segundos entre consultas a gh en una misma corrida
 NOTION_CADA = 300       # lo mismo para la API de Notion (topes de páginas y texto en notion.py)
+USD_PISO = 0.01         # ninguna sesión arranca con menos de un centavo, aunque los mínimos de la config sean 0
+                        # (max_budget_usd = 0 el SDK puede leerlo como sin tope)
 
 
 def texto_issue(issue: dict) -> str:
@@ -143,7 +145,7 @@ class Orquestador:
         sesión topó, lo que costó es su tope: se pide usd_por_sesion entero, o el reparto le volvería a dar el mismo
         tope y quemaría lo mismo en cada vuelta. Nunca más que usd_por_sesion ni que el tope total, o nada correría."""
         por_sesion = min(self.L["usd_por_sesion"], self.L["usd"])
-        piso = max(self.L["usd_minimo_sesion"], self.L["fraccion_util_sesion"] * por_sesion)
+        piso = max(USD_PISO, self.L["usd_minimo_sesion"], self.L["fraccion_util_sesion"] * por_sesion)
         if tid.startswith("T") and rol:
             for e in self.est.eventos(tid, limite=1000):
                 if e["tipo"] == rol and (m := re.match(r"(\d+(?:\.\d+)?) USD", e["texto"] or "")):

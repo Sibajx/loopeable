@@ -381,6 +381,30 @@ def test_tras_topar_su_parte_del_saldo_no_se_relanza_con_el_mismo_tope(tmp_path)
     assert orq.minimo_sesion("T01", "implementador") == pytest.approx(4)
 
 
+def test_con_minimos_en_cero_ninguna_sesion_arranca_con_tope_cero(tmp_path):
+    # revisión C01: con usd_minimo_sesion = 0 y fraccion_util_sesion = 0, restante − reservado = 0 daba tope 0 ≥ piso 0
+    # y arrancaba con max_budget_usd = 0 (el SDK puede leerlo como sin tope)
+    r = repo(tmp_path, [{"titulo": "nada"}], limites={"usd": 5, "usd_minimo_sesion": 0, "fraccion_util_sesion": 0})
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    assert orq.minimo_sesion() > 0
+    falsa().SESIONES.clear()
+
+    async def escenario():
+        orq.reservado = orq.restante()                                    # otras sesiones reservaron todo
+        s = asyncio.create_task(orq.sesion("vigia", "lección", r, "extra", [], False, None))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not s.done() and not falsa().SESIONES                      # espera en vez de arrancar con tope 0
+        cond = orq._cond_saldo()
+        async with cond:
+            orq.reservado = 0.0
+            cond.notify_all()
+        await s
+
+    asyncio.run(escenario())
+    assert len(falsa().SESIONES) == 1 and falsa().SESIONES[0][1].usd_max > 0
+
+
 def test_maximum_budget_es_freno_no_intento(tmp_path):
     # la sesión se cortó por el saldo global → Freno: la tarea vuelve a PENDIENTE, no FALLÓ
     r = repo(tmp_path, [{"titulo": "sin-saldo"}], paralelo=1, limites={"usd": 1})   # 0.5 ya no da el mínimo útil
