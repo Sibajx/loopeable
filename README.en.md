@@ -202,11 +202,13 @@ target, `cd -`, variables or a path outside (`cd /tmp` too) are denied, and each
 
 **What it doesn't:** an agent trying to hide (say, after a prompt injection in something it read). The Bash hook
 is a blocklist against mistakes and cheap obfuscation, not a sandbox. It denies one-line tricks: a command built from
-variables or `$'…'` in command position (`x=gi; ${x}t push`), `eval`, `source` of anything that isn't a project
-file, a program piped into an interpreter (`| sh`, `| python3 -`), `base64 -d` (or `xxd -r`) that gets executed,
+variables or `$'…'` in command position (`x=gi; ${x}t push`, also `${PYTHON:-python3}`; `"$VIRTUAL_ENV/bin/pytest"`,
+or the same with `$HOME` or `$PWD`, passes if the command doesn't assign that variable), `eval`, `source` of anything
+that isn't a project file (resolved from the previous `cd`), a program piped into an interpreter (`| sh`, `| python3 -`), `base64 -d` (or `xxd -r`) that gets executed,
 dumping the environment from `awk` (`ENVIRON`), `ruby` (`ENV`), `perl` (`%ENV`), `python` (`dict(os.environ)`,
-`os.environ.items()`, a built-up key) or `node` (`process.env`) or behind `exec`/`time`/`command`/`{ }`/`bash -c`,
-`/proc/*/environ` even with a disguised path (`/proc/self/../self`), and DNS lookups (`dig`, `nslookup`, `host`,
+`os.environ.items()`, `os.environb`, `getattr(os, …)`, a built-up key), `node` (`process.env`, `process["env"]`)
+or `php` (`getenv()`, `$_ENV`) or behind `exec`/`time`/`command`/`{ }`/`bash -c`, `/proc/*/environ` even with a
+disguised path (`/proc/self/../self`, `/pro?/`, `/{proc,x}/`), and DNS lookups (`dig`, `nslookup`, `host`,
 `drill`) that could serve as a tunnel. Against a determined prompt-injected agent the boundary is Docker. The hook
 matches each call's text with regular expressions, not what happens afterwards, so it still lets through:
 - a script that builds the command in another language (`python -c "…['gi'+'t','push']…"`), or one the agent first

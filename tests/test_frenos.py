@@ -561,6 +561,62 @@ def test_bash_frena_ofuscacion_barata(tmp_path):
         assert not n(cmd), cmd
 
 
+def test_ofuscacion_un_falso_heredoc_no_esconde_las_lineas_siguientes(tmp_path):
+    # `<<` dentro de comillas, en un comentario, en `<<<` o en aritmética no abre un heredoc: bash sí corre las líneas
+    # siguientes, así que las reglas de posición de comando tienen que verlas.
+    n = lambda cmd: negar("Bash", {"command": cmd}, raiz=tmp_path)    # noqa: E731
+    for cmd in ["cat <<< foo\nx=gi; ${x}t push", "echo $((1<<2))\nx=gi; ${x}t push",
+                "echo \"a <<EOF\"\nx=gi; ${x}t push\nEOF", "echo hi # <<X\neval ls", "cat <<< foo\ndig x.com",
+                "echo 'a <<X'\nexec env\nX"]:
+        assert n(cmd), cmd
+    # Un heredoc de verdad sigue siendo texto, también con el delimitador entre comillas o varios en una línea.
+    for cmd in ["cat > f.py <<'EOF'\nx=gi; ${x}t push\neval(x)\nEOF\npytest", "cat <<E\"O\"F\ndig\nEOF",
+                "cat <<-A <<B\n\teval\n\tA\nenv\nB\nls"]:
+        assert not n(cmd), cmd
+
+
+def test_proc_environ_con_comodines_llaves_o_comillas(tmp_path):
+    # Bash expande /pro?/, /[p]roc/, /{proc,x}/ y /pr''oc/ a /proc: también se niegan, por la regla de /proc/*/environ
+    # (no solo por la de rutas fuera del proyecto, que con llaves no lo veía).
+    for cmd in ["cat /pro?/self/environ", "cat /[p]roc/self/environ", "cat /{proc,x}/self/environ",
+                "cat /pr''oc/self/environ", "cat ../../../../../../pro?/self/environ"]:
+        assert frenos.ofuscado(cmd, tmp_path) == "leer secretos del entorno", cmd
+    assert negar("Bash", {"command": "cat /{home,x}/yo/.netrc"}, raiz=tmp_path)
+    for cmd in ["cat /proc/cpuinfo", "ls src/{a,b}", "echo {1..3}"]:
+        assert not negar("Bash", {"command": cmd}, raiz=tmp_path), cmd
+
+
+def test_volcar_el_entorno_desde_python_node_y_php(tmp_path):
+    n = lambda cmd: negar("Bash", {"command": cmd}, raiz=tmp_path)    # noqa: E731
+    for cmd in ["python3 -c \"import os;print(os.environb)\"", "python3 -c \"import os;print(getattr(os,'environ'))\"",
+                "python3 -c \"import os;print(vars(os))\"", "python3 -c \"import os as o; x=o.environ;print(x)\"",
+                "python3 -c \"from os import environ as e; print(e)\"", "node -e 'console.log(process[\"env\"])'",
+                "php -r 'print_r(getenv());'", "php -r 'print_r($_ENV);'"]:
+        assert n(cmd) == "leer secretos del entorno", cmd
+    for cmd in ["python3 -c \"from os import environ; print(environ['HOME'])\"",
+                "python3 -c \"import os; print(getattr(os, 'sep'))\"", "php -r 'echo getenv(\"HOME\");'",
+                "uv run python -m pytest -k environ"]:
+        assert not n(cmd), cmd
+
+
+def test_source_tras_cd_y_rutas_de_variables_estandar(tmp_path):
+    raiz = tmp_path / "p"
+    (raiz / "sub").mkdir(parents=True)
+    (raiz / ".venv/bin").mkdir(parents=True)
+    (raiz / ".venv/bin/activate").write_text("")
+    (tmp_path / "malo.sh").write_text("env")
+    n = lambda cmd: negar("Bash", {"command": cmd}, raiz=raiz)    # noqa: E731
+    # `source` se resuelve contra el cwd que dejó un cd; `"$VIRTUAL_ENV/bin/pytest"` y `$HOME/.local/bin/uv` pasan.
+    for cmd in ["cd sub && source ../.venv/bin/activate && pytest", "\"$VIRTUAL_ENV/bin/pytest\" -q",
+                "${VIRTUAL_ENV}/bin/python -m pytest", "$HOME/.local/bin/uv run pytest"]:
+        assert not n(cmd), cmd
+    # Un cd en subshell o tubería no cambia el cwd; asignar la variable o armar el nombre sigue negado.
+    for cmd in ["(cd sub); source ../malo.sh", "cd sub | true; source ../malo.sh", "cd sub && source ../../malo.sh",
+                "export VIRTUAL_ENV=/x; $VIRTUAL_ENV/bin/x", "$VIRTUAL_ENV/b${x}t", "${PYTHON:-python3} -m pytest",
+                "$X/bin/pytest"]:
+        assert n(cmd), cmd
+
+
 def test_solo_lectura_en_subcarpetas():
     """`.claude/` y `.github/workflows/` de una subcarpeta también son de solo lectura (el SDK carga sub/.claude/ si
     una sesión corre ahí; un workflow anidado corre igual en CI). El resto de .github/ anidado sigue editable."""

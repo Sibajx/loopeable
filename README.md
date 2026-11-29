@@ -297,11 +297,13 @@ destino, `cd -`, con variables o hacia afuera (también `cd /tmp`) se niega, y c
 
 **Qué no protege:** a un agente que intente esconderse (por una inyección de prompt en algo que leyó, por ejemplo).
 El hook de Bash es una lista negra contra errores y ofuscación barata, no un sandbox. Niega los trucos de una línea:
-un comando armado con variables o `$'…'` en posición de comando (`x=gi; ${x}t push`), `eval`, `source` de algo
-que no es un archivo del proyecto, un programa que llega por tubería a un intérprete (`| sh`, `| python3 -`),
+un comando armado con variables o `$'…'` en posición de comando (`x=gi; ${x}t push`, también `${PYTHON:-python3}`;
+pasa `"$VIRTUAL_ENV/bin/pytest"`, con `$HOME` o `$PWD` igual, si el comando no asigna esa variable), `eval`,
+`source` de algo que no es un archivo del proyecto (resuelto desde el `cd` anterior), un programa que llega por tubería a un intérprete (`| sh`, `| python3 -`),
 `base64 -d` (o `xxd -r`) que se ejecuta, volcar el entorno desde `awk` (`ENVIRON`), `ruby` (`ENV`), `perl`
-(`%ENV`), `python` (`dict(os.environ)`, `os.environ.items()`, una llave armada) o `node` (`process.env`) o detrás de
-`exec`/`time`/`command`/`{ }`/`bash -c`, `/proc/*/environ` aunque la ruta venga disfrazada (`/proc/self/../self`),
+(`%ENV`), `python` (`dict(os.environ)`, `os.environ.items()`, `os.environb`, `getattr(os, …)`, una llave armada),
+`node` (`process.env`, `process["env"]`) o `php` (`getenv()`, `$_ENV`) o detrás de `exec`/`time`/`command`/`{ }`/
+`bash -c`, `/proc/*/environ` aunque la ruta venga disfrazada (`/proc/self/../self`, `/pro?/`, `/{proc,x}/`),
 y las consultas DNS (`dig`, `nslookup`, `host`, `drill`) que servirían de túnel. Contra un agente con una inyección
 de prompt decidida la frontera es Docker. El hook mira el texto de cada llamada con expresiones regulares, no lo
 que pasa después, así que aún deja pasar:

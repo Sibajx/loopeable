@@ -618,19 +618,61 @@ _VUELCA_ENV = "leer secretos del entorno"
 
 def _sin_heredocs(cmd: str) -> str:
     """El comando sin el cuerpo de sus heredocs (`cat > f.py <<'EOF' … EOF` es texto, no comandos), salvo los que van
-    a un shell o a eval (`bash <<EOF`), cuyo cuerpo sí se corre."""
-    lineas, out, i = cmd.split("\n"), [], 0
-    while i < len(lineas):
-        linea = lineas[i]
-        out.append(linea)
-        i += 1
-        for m in re.finditer(r"<<-?\s*(['\"]?)([\w.-]+)\1", linea):
-            if re.search(r"(?<![\w.-])((ba|z|da|k|mk|a)?sh|eval|source)(?![\w.-])", linea[:m.start()]):
+    a un shell o a eval (`bash <<EOF`), cuyo cuerpo sí se corre. Lee el texto como bash: un `<<` entre comillas, en
+    un comentario, en `<<<` o en aritmética (`$((1<<2))`) no abre un heredoc, y lo que sigue se revisa."""
+    out, pendientes, i, n = [], [], 0, len(cmd)
+    comillas, aritmetica = "", 0
+    while i < n:
+        c = cmd[i]
+        if c == "\n" and not comillas and not aritmetica and pendientes:
+            out.append(c)
+            i += 1
+            for delim in pendientes:                        # cada cuerpo, en orden, hasta su delimitador
+                while i < n:
+                    fin = cmd.find("\n", i)
+                    fin = n if fin < 0 else fin
+                    linea, i = cmd[i:fin], fin + 1
+                    if linea.strip() == delim:
+                        break
+            pendientes = []
+            continue
+        if c == "\\" and comillas != "'":
+            out.append(cmd[i:i + 2])
+            i += 2
+            continue
+        if comillas:
+            if c == comillas:
+                comillas = ""
+        elif aritmetica:
+            aritmetica += {"(": 1, ")": -1}.get(c, 0)
+        elif c in "'\"":
+            comillas = c
+        elif cmd.startswith("((", i):
+            aritmetica = 2
+            out.append("((")
+            i += 2
+            continue
+        elif c == "#" and (i == 0 or cmd[i - 1] in " \t\n;&|()"):
+            fin = cmd.find("\n", i)
+            i = n if fin < 0 else fin                        # el comentario no cuenta; su salto de línea sí
+            continue
+        elif cmd.startswith("<<<", i):
+            out.append("<<<")
+            i += 3
+            continue
+        elif cmd.startswith("<<", i):
+            m = re.match(r"<<-?[ \t]*((?:[^\s;&|<>()'\"\\]|'[^']*'|\"[^\"]*\"|\\.)+)", cmd[i:])
+            if m:
+                inicio = cmd.rfind("\n", 0, i) + 1
+                delim = re.sub(r"['\"\\]", "", m.group(1))
+                if not re.search(r"(?<![\w.-])((ba|z|da|k|mk|a)?sh|eval|source)(?![\w.-])", cmd[inicio:i]):
+                    pendientes.append(delim)
+                out.append(m.group())
+                i += m.end()
                 continue
-            while i < len(lineas) and lineas[i].strip() != m.group(2):
-                i += 1
-            i += 1                                          # la línea del delimitador
-    return "\n".join(out)
+        out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def _comandos(cmd: str, prof: int = 0):
@@ -712,12 +754,18 @@ def _vuelca_entorno(nombre: str, args: list[str]) -> bool:
     return False
 
 
-def _fuera_o_dudoso(ruta: str, raiz: Path) -> bool:
-    """Si `source X` lee algo que no es un archivo del proyecto: fuera de él, /dev/stdin, `<(…)` o con variables."""
+def _fuera_o_dudoso(ruta: str, raiz: Path, cwd: Path | None = None) -> bool:
+    """Si `source X` lee algo que no es un archivo del proyecto: fuera de él, /dev/stdin, `<(…)` o con variables.
+    `cwd`: la carpeta a la que llevó un `cd` anterior del mismo comando (`cd sub && source ../.venv/bin/activate`).
+    Como un `cd` en una subshell o una tubería no cambia el cwd, también se niega si desde la raíz la ruta cae
+    fuera y existe."""
     if not ruta or re.search(r"[$<>`]", ruta):
         return True
     try:
-        return _rel(_variables(ruta, raiz), raiz) is None
+        raiz_real = raiz.resolve()
+        if not _resolver(ruta, cwd or raiz).is_relative_to(raiz_real):
+            return True
+        return cwd is not None and _rel(ruta, raiz) is None and _existe(ruta, raiz)
     except (OSError, RuntimeError, ValueError):
         return True
 
@@ -754,13 +802,22 @@ _ENVIRON_AWK = re.compile(r"(?-i:\bENVIRON\b)(?!\s*\[\s*\"[\w.-]*\"\s*\])")
 _ENTORNO_EN_CODIGO = [
     re.compile(r"%ENV\b|(?-i:\$ENV)\s*\{(?!\s*['\"]?[\w.-]*['\"]?\s*\})"),                   # perl
     re.compile(r"process\s*\.\s*env\b(?!\s*\.\s*[A-Za-z_]\w*|\s*\[" + _LIT + r"\])"),   # node
+    re.compile(r"(?<![\w$.])process\s*\["),                                           # process["env"]
     re.compile(r"(?<![\w$])(Deno|Bun)\s*\.\s*env\b(?!\s*\.\s*get\s*\(" + _LIT + r"\))"),
 ]
 _PYTHON = re.compile(r"(?<![\w.-])(python[\d.]*|pypy[\d.]*|ipython)(?![\w-])")
-_ENVIRON_PY = re.compile(r"(?:\bos\s*\.\s*|\bfrom\s+os\s+import\s+)environ\b|\benviron\s*[.\[)\],}]")
-_ENVIRON_LITERAL = re.compile(r"environ\s*(\[" + _LIT + r"\]|\.\s*(get|setdefault|pop)\s*\("
+# Python: tras quitar las lecturas con nombre literal (`os.environ['HOME']`, `environ.get("X")`) y un `from os import
+# environ` sin alias, cualquier otro uso de environ/environb (`.environ`, `print(environ)`, `e=environ;`), un
+# getattr(os, …) que no sea un literal ajeno, vars(os) u os.__dict__ vuelca el entorno o arma el nombre.
+_ENVIRON_PY = re.compile(r"\.\s*environb?\b|\benvironb?\b\s*(?:[.\[)\],};=\n]|\s+as\b)|"
+                         r"\bgetattr\s*\(\s*os\s*,(?!\s*(['\"])(?!environ)\w*\1\s*[,)])|"
+                         r"\bvars\s*\(\s*os\s*\)|\bos\s*\.\s*__dict__")
+_ENVIRON_LITERAL = re.compile(r"environb?\s*(\[" + _LIT + r"\]|\.\s*(get|setdefault|pop)\s*\("
                               + _LIT + r"[,)])")
+_IMPORT_ENVIRON = re.compile(r"\bfrom\s+os\s+import\s+environb?\b(?!\s*(,|as\b))")
 _GETENV_NO_LITERAL = re.compile(r"getenv\s*\((?!" + _LIT + r"[,)])")
+_PHP = re.compile(r"(?<![\w.-])php[\d.]*(?![\w.-])")
+_ENV_PHP = re.compile(r"(?-i:\$_(ENV|SERVER))\b(?!\s*\[" + _LIT + r"\])")
 _RUBY = re.compile(r"(?<![\w.-])(ruby|irb|jruby|erb)(?![\w.-])")
 _ENV_RUBY = re.compile(r"(?-i:(?<![\w$.%])ENV\b)(?!\s*\[" + _LIT + r"\]|\s*\.\s*(fetch|key\?|"
                        r"has_key\?|include\?)\s*\(?" + _LIT + r"[,)]?)")
@@ -771,23 +828,54 @@ def _entorno_en_codigo(cmd: str) -> bool:
     if any(p.search(cmd) for p in _ENTORNO_EN_CODIGO) or (_AWK.search(cmd) and _ENVIRON_AWK.search(cmd)):
         return True
     if _PYTHON.search(cmd):
-        sin_literales = _ENVIRON_LITERAL.sub("", cmd)
+        sin_literales = _IMPORT_ENVIRON.sub("", _ENVIRON_LITERAL.sub("", cmd))
         if _ENVIRON_PY.search(sin_literales) or _GETENV_NO_LITERAL.search(cmd):
             return True
+    if _PHP.search(cmd) and (_ENV_PHP.search(cmd) or _GETENV_NO_LITERAL.search(cmd)):
+        return True
     return bool(_RUBY.search(cmd) and _ENV_RUBY.search(cmd))
 
 
 def _proc_environ(cmd: str) -> bool:
     """`/proc/<pid>/environ` (también de un hilo, `task/N/environ`) tras normalizar la ruta (`/proc/self/../self`,
-    `/proc//1/`), con comodines (`/proc/*/env*`), o un `environ` relativo en un comando que nombra /proc."""
-    for m in re.finditer(r"/+proc(?:/[^\s'\"`;|&<>()]*)?", cmd):
-        ruta = os.path.normpath("/" + m.group().lstrip("/"))
-        for ejemplo in ("/proc/self/environ", "/proc/1/environ", "/proc/self/task/1/environ"):
-            if ruta == ejemplo or (re.search(r"[*?\[]", ruta) and fnmatch.fnmatchcase(ejemplo, ruta)):
+    `/proc//1/`), con comodines (`/proc/*/env*`, `/pro?/`, `/[p]roc/`), llaves (`/{proc,x}/`) o comillas
+    (`/pr''oc/`), o un `environ` relativo en un comando que nombra /proc."""
+    try:
+        palabras = shlex.split(cmd, posix=True)
+    except ValueError:
+        palabras = cmd.split()
+    # El texto tal cual y cada palabra como la ve bash: sin comillas ni `\\` y con las llaves expandidas.
+    textos = [cmd] + [x for w in palabras for x in (_llaves(w) if w.count("{") <= 6 else [w])]
+    nombra_proc = False
+    for texto in textos:
+        for m in re.finditer(r"/[^\s'\"`;|&<>()]*", texto):
+            ruta = os.path.normpath("/" + m.group().lstrip("/"))
+            primera = ruta.split("/")[1]
+            if not primera or not fnmatch.fnmatchcase("proc", primera):
+                continue
+            nombra_proc = True
+            ruta = "/proc" + ruta[len(primera) + 1:]
+            for ejemplo in ("/proc/self/environ", "/proc/1/environ", "/proc/self/task/1/environ"):
+                if ruta == ejemplo or (re.search(r"[*?\[]", ruta) and fnmatch.fnmatchcase(ejemplo, ruta)):
+                    return True
+            if re.fullmatch(r"/proc/[^/]+(/task/[^/]+)?/environ", ruta):
                 return True
-        if re.fullmatch(r"/proc/[^/]+(/task/[^/]+)?/environ", ruta):
-            return True
-    return "/proc" in cmd and bool(re.search(r"(?<![\w.-])environ(?![\w.-])", cmd))
+    return nombra_proc and bool(re.search(r"(?<![\w.-])environ(?![\w.-])", cmd))
+
+
+# Variables estándar que solo dan la carpeta de una ruta literal (`"$VIRTUAL_ENV/bin/pytest"`): el nombre del
+# comando sigue escrito tal cual y lo revisan las demás reglas (git, fuera del proyecto…).
+_VARS_RUTA = ("VIRTUAL_ENV", "HOME", "PWD")
+
+
+def _ruta_de_entorno(w: str, cmd: str) -> bool:
+    """Si la palabra es `$VAR/…` o `${VAR}/…` con VAR de _VARS_RUTA, el resto literal, y el comando no asigna VAR
+    (`VIRTUAL_ENV=/usr/bin; $VIRTUAL_ENV/git`): cualquier mención de VAR que no sea `$VAR`/`${VAR}` lo impide."""
+    m = re.fullmatch(r"\$(\{(\w+)\}|(\w+))/[^$`'\"\\{}*?\[]*", w)
+    var = m and (m.group(2) or m.group(3))
+    if var not in _VARS_RUTA:
+        return False
+    return not re.search(rf"(?<![$\w{{]){var}(?!\w)", cmd)
 
 
 def ofuscado(cmd: str, raiz: Path) -> str | None:
@@ -800,13 +888,18 @@ def ofuscado(cmd: str, raiz: Path) -> str | None:
         return "decodificar (base64, xxd -r…) y ejecutar lo decodificado: escribe el comando tal cual"
     if _tuberia_a_interprete(_sin_heredocs(cmd)):
         return "pasar un programa por una tubería a un intérprete (| sh, | python3 -): usa un archivo del proyecto"
+    cwd = None                                              # tras un `cd` del mismo comando
     for w, args in _comandos(_sin_heredocs(cmd)):
         nombre = Path(w).name or w                          # Path(".").name es ""
-        if re.search(r"\$[{\w'\"@*#?!$-]", w):
+        if nombre in ("cd", "pushd"):
+            destinos = [a for a in args if not re.fullmatch(r"-[LPe@]+|--", a)]
+            if destinos and not re.search(r"[$`*?\[{~]", destinos[0]):
+                cwd = Path(os.path.normpath((cwd or raiz) / destinos[0]))
+        if re.search(r"\$[{\w'\"@*#?!$-]", w) and not _ruta_de_entorno(w, cmd):
             return f"comando armado con variables o $'…' ({w}): escribe el nombre del comando tal cual"
         if nombre == "eval":
             return "eval: escribe el comando directamente"
-        if nombre in ("source", ".") and _fuera_o_dudoso(args[0] if args else "", raiz):
+        if nombre in ("source", ".") and _fuera_o_dudoso(args[0] if args else "", raiz, cwd):
             return f"source de algo que no es un archivo del proyecto ({' '.join(args[:1]) or 'nada'})"
         if nombre in _DNS:
             return f"consultas DNS ({nombre}): pueden sacar datos por un túnel DNS"
@@ -1147,7 +1240,9 @@ def _fuera_del_proyecto(cmd: str, raiz: Path) -> str | None:
         return real.exists() or existente != Path("/")
 
     for w, es_comando in _palabras_bash(cmd):
-        for t in (t for t in re.split(r"[=<>&]", w) if t):
+        # Con las llaves expandidas, como bash (`/{home,x}/yo/.netrc` nombra /home/yo/.netrc).
+        trozos = [t for x in (_llaves(w) if w.count("{") <= 6 else [w]) for t in re.split(r"[=<>&]", x) if t]
+        for t in trozos:
             t = re.sub(r"^-[A-Za-z](?=[/~])", "", t)        # -C/home/x, -o~/salida: el valor va pegado
             if not (t.startswith(("/", "~")) or ".." in t.split("/")):
                 continue
