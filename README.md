@@ -161,7 +161,10 @@ agentes. Quien pueda editar la base decide qué entra: usa una base dedicada.
 **Desde el celular** (`[control]`, apagado por defecto): aprueba el plan y contesta decisiones con un comentario en el
 PR de la rama de integración (`pr = true`, leído con `gh pr view --json comments`; solo de los logins de
 `pr_autores`) o un mensaje al bot de Telegram de `[avisos]` (`telegram = true`, `getUpdates`; solo del chat de
-`telegram_chat`: usa un chat privado con el bot y que nada más lea sus updates). Órdenes, solas en el mensaje:
+`telegram_chat`: usa un chat privado con el bot y que nada más lea sus updates). **Un bot por proyecto** con
+`telegram = true`: `getUpdates` confirma cada mensaje para todos los que leen ese bot, así que dos proyectos con el
+mismo se comerían las órdenes, y `aprobar T01` pensado para uno podría aprobar la T01 del otro (si leen a la vez,
+Telegram responde HTTP 409 y loopeable lo dice). Los avisos sí pueden compartir bot. Órdenes, solas en el mensaje:
 `ok` (o `aprobar todas`), `aprobar T03,T04`, `responder T03: texto`, `parar`, `estado`. Lo demás se ignora (Telegram
 contesta «No entendí») y nada se ejecuta: la respuesta va al cuerpo de la tarea como con `loopeable responder`. Un
 `ok` solo aprueba tareas creadas antes de escribirlo, cada comentario se aplica una vez y lo escrito antes de

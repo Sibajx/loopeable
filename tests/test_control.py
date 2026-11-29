@@ -4,6 +4,7 @@ import sqlite3
 import os
 import sys
 import time
+import urllib.error
 
 import pytest
 
@@ -235,3 +236,12 @@ if fila and fila[0] == "DECISIÓN":
     assert any(f"{canal}: responder T01" in e["texto"] for e in est.eventos("T01"))
     if canal == "Telegram":
         assert "T01 vuelve a la cola con tu respuesta." in enviados
+
+
+def test_409_de_telegram_dice_que_hace_falta_un_bot_por_proyecto():
+    # Dos instancias con el mismo bot: Telegram responde 409 a la segunda que lee; el motivo lo explica sin el token.
+    e = urllib.error.HTTPError("https://api.telegram.org/botSECRETO/getUpdates", 409, "Conflict", {}, None)
+    m = control.motivo_telegram(e)
+    assert m.startswith("HTTP 409") and "un bot por proyecto" in m and "SECRETO" not in m
+    assert control.motivo_telegram(urllib.error.HTTPError("u", 401, "x", {}, None)) == "HTTP 401"
+    assert control.motivo_telegram(TimeoutError()) == "TimeoutError"

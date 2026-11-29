@@ -153,4 +153,6 @@ del server. Necesitas un dominio en Cloudflare (plan gratis) y Zero Trust activa
 
 Otro proyecto a la vez: su propia instancia del servicio con otro puerto (`systemctl --user edit` y
 `Environment=PUERTO=8788`), otra regla en el `ingress` con su hostname y otra aplicación de Access para ese hostname
-(o agrega el hostname a la misma aplicación).
+(o agrega el hostname a la misma aplicación). Si los dos usan `[control] telegram = true`, cada uno necesita su propio
+bot (token y `telegram_token_env` distintos): con uno compartido, cada instancia se come las órdenes de la otra y
+`aprobar T01` podría aprobar la T01 equivocada.

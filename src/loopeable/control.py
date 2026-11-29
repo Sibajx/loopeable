@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import urllib.error
 import urllib.request
 from datetime import datetime
 
@@ -164,6 +165,15 @@ def mensajes_telegram(cfg: dict, offset: int, desde: float,
                 and (m.get("date") or 0) >= desde):
             textos.append((m["text"], float(m["date"])))
     return textos, offset
+
+
+def motivo_telegram(e: Exception) -> str:
+    """Motivo de un fallo de getUpdates sin el token. HTTP 409: otro proceso lee el mismo bot a la vez; getUpdates
+    confirma los updates para todos, así que dos proyectos con un bot se comerían las órdenes (y T01 es T01 en ambos)."""
+    m = avisos._motivo(e)
+    if isinstance(e, urllib.error.HTTPError) and e.code == 409:
+        m += ": otro proceso lee este bot (¿otro proyecto con [control] telegram?); usa un bot por proyecto"
+    return m
 
 
 def contestar_telegram(cfg: dict, texto: str) -> str | None:

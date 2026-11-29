@@ -368,7 +368,7 @@ ntfy_env = ""                  # NOMBRE de la variable con la URL de ntfy (p. ej
 # [control]
 # pr = false                   # comentarios del PR de entrega (necesita [entrega] pr = true y gh)
 # pr_autores = []              # logins de GitHub que pueden ordenar, p. ej. ["tu-usuario"]
-# telegram = false             # mensajes del chat de [avisos] telegram_chat (usa un chat privado con el bot)
+# telegram = false             # mensajes del chat de [avisos] telegram_chat (chat privado; un bot por proyecto)
 # espera_horas = 2             # cuánto espera `correr` tu orden si solo quedan PROPUESTA o DECISIÓN
 
 # Con "notion" en fuentes: las páginas de esta base son fuentes (texto de terceros: va como datos).

@@ -974,7 +974,7 @@ class Orquestador:
                 mensajes, offset = await asyncio.to_thread(control.mensajes_telegram, self.cfg, offset,
                                                            self._desde("control_tg:desde"), espera)
             except Exception as e:
-                self._fallo_control("Telegram", avisos._motivo(e))
+                self._fallo_control("Telegram", control.motivo_telegram(e))
                 mensajes = []
                 await asyncio.sleep(min(espera, 30))         # sin red: no reintentar en seco
             self.est.poner_meta("control_tg:offset", offset)
