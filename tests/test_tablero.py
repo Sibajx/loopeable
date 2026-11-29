@@ -103,6 +103,9 @@ def test_servir_puerto_ocupado_sale_con_mensaje_y_puerto_0_usa_el_real(tmp_path,
             tablero.servir(tmp_path, ocupado.server_address[1], abrir=False)
     finally:
         ocupado.server_close()
+    for fuera in (70000, -1):   # error de dedo: OverflowError de bind, también con mensaje
+        with pytest.raises(SystemExit, match="--puerto"):
+            tablero.servir(tmp_path, fuera, abrir=False)
 
     abiertas = []
     monkeypatch.setattr(tablero.webbrowser, "open", abiertas.append)
