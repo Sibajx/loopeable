@@ -17,14 +17,16 @@
 
 ## 1. Lo primero (no se pudo probar aquí)
 
-- [ ] **Corrida real con Claude.** Donde lo construí no había credenciales: nunca corrió contra el SDK de verdad.
+- [x] **Corrida real con Claude.** (29-nov: Primera prueba real del README, 2/2 tareas, 0.80 USD) Donde lo construí no había credenciales: nunca corrió contra el SDK de verdad.
       Haz la "Primera prueba real" del README (tope de 2 USD) y revisa `.loopeable/sesiones/*.md`. Confirmar:
   - [x] que `structured_output` llega lleno con `output_format` json_schema en cada rol (si llega `None`, el loop
         lo trata como error; ver `ia.py` y `orquestador.py`);
   - [x] que `permission_mode="dontAsk"` + `allowed_tools` deja trabajar al implementador sin pedir permisos, y
         que los subagentes (herramienta `Task`) sí se lanzan;
   - [x] que el hook de `frenos.py` realmente niega (prueba pidiéndole a un agente `git push` o leer `.env`);
-  - [ ] que `max_budget_usd` corta la sesión y que `total_cost_usd` incluye lo gastado por los subagentes;
+  - [x] que `max_budget_usd` corta la sesión y que `total_cost_usd` incluye lo gastado por los subagentes;
+        → 29-nov: incluye a los subagentes (Sonnet 0.20863 + Haiku 0.00042 = 0.20904); el tope no es duro (los
+        subagentes lo pasan ~30 %), por eso `margen_saldo` y la reserva por sesión.
   - [x] que los nombres de modelo de `[modelos]` en `config.py` son válidos para tu cuenta.
 - [x] **Construir la imagen de Docker** (2026-11-29: construye; `loopeable-firewall` deja pasar api.anthropic.com y bloquea
       example.com y DNS a 1.1.1.1. Falta una corrida completa dentro del contenedor) (aquí no había daemon): `docker compose -f docker/compose.yml build` y una
@@ -51,23 +53,33 @@ tope de presupuesto, reanudar. Bugs que salieron (el prompt completo para arregl
 - [x] 7. Si .loopeable/ quedó versionado, mover la bandeja deja el árbol sucio y la siguiente corrida no arranca. → `98cf27d` (R03, 29-nov: ahora no arranca si está versionado; sacarlo solo en la rama perdía estado.db)
 - [x] 8. Revisión proporcional: un .gitignore costó 1.25 USD en 3 intentos por revisar siempre con Opus + 3 subagentes. → `c161126`
 - Decisiones tomadas al arreglarlos (rama `arreglos-corrida-real`), revisar:
-  - [ ] `usd_minimo_sesion` se recorta a `usd` si el tope total es menor (si no, nada correría nunca).
-  - [ ] "maximum budget" solo es Freno si el tope de la sesión venía del saldo de la corrida; si lo que cortó fue
+  - [x] `usd_minimo_sesion` se recorta a `usd` si el tope total es menor (si no, nada correría nunca).
+        → revisado: se queda porque sin el recorte un tope total chico no correría nunca; `minimo_sesion` recorta
+        a min(`usd_por_sesion`, `usd`) también la fracción y lo ya costado (C01).
+  - [x] "maximum budget" solo es Freno si el tope de la sesión venía del saldo de la corrida; si lo que cortó fue
         `usd_por_sesion` (sobra saldo), sigue contando como intento fallido (la tarea no cabe en una sesión).
+        → revisado: se queda porque reintentar con el mismo `usd_por_sesion` no cabría tampoco; como intento
+        termina en FALLÓ y el dueño decide si subirlo, en vez de volver a PENDIENTE en bucle.
   - [x] Con el piso del mínimo, N loops en paralelo pueden pasarse del restante hasta (N−1)×`usd_minimo_sesion`
         (p. ej. quedan 0.50, 3 loops → 0.25 cada uno). Mejor: reservar saldo por sesión al arrancarla.
         → C01: cada sesión reserva su tope y lo libera al terminar; si no queda libre, espera.
   - [x] Tras un Freno por la parte del saldo de un loop, si todavía queda ≥ mínimo, la misma tarea se relanza
         enseguida con su parte nueva. Acotado por el tope, pero puede repetir trabajo.
         → C01: se relanza solo si su tope llega a lo que ya costó esa sesión en la tarea; si no, la corrida cierra.
-  - [ ] El chequeo de sintaxis usa `compile()` en vez de `py_compile` (que escribe .pyc aunque esté
+  - [x] El chequeo de sintaxis usa `compile()` en vez de `py_compile` (que escribe .pyc aunque esté
         PYTHONDONTWRITEBYTECODE). Ojo: tu shell exporta PYTHONDONTWRITEBYTECODE=1, por eso aquí no se veía el bug 5;
         las pruebas lo quitan con monkeypatch.
-  - [ ] Si `[hecho] pruebas` tiene comandos explícitos, no se vuelven a detectar (el usuario manda).
-  - [ ] La puerta de seguridad sigue usando el modelo `[modelos] revisor` sin importar el tamaño del diff.
+        → revisado: se queda porque `compile()` solo comprueba sintaxis sin escribir nada en el worktree.
+  - [x] Si `[hecho] pruebas` tiene comandos explícitos, no se vuelven a detectar (el usuario manda).
+        → revisado: se queda porque si el dueño escribió las pruebas, sumar detectadas podría correr otras que no
+        quiere (o que fallan por entorno); `loopeable pruebas` muestra las configuradas.
+  - [x] La puerta de seguridad sigue usando el modelo `[modelos] revisor` sin importar el tamaño del diff.
+        → revisado: se queda porque una línea basta para abrir un hueco (auth, rutas) y la puerta es opcional:
+        quien la enciende paga por revisar cada cambio. Bajarla al modelo del implementador queda a decisión del dueño.
   - [x] Un archivo binario cuenta como archivo pero 0 líneas para el umbral de diff chico.
         → C02: un binario fuera de `diff_chico_ignorar` manda siempre a revisión completa (el diff no lo muestra).
-  - [ ] Repetir la corrida real (/tmp/prueba-loop desde cero, tope 2 USD) para confirmar los 8 arreglos con Claude.
+  - [x] Repetir la corrida real (/tmp/prueba-loop desde cero, tope 2 USD) para confirmar los 8 arreglos con Claude.
+        → 29-nov: Primera prueba real del README (2/2 tareas, 0.80 USD) y tres corridas sobre sí mismo (1e, 1f, 1g).
 - [x] Entrevista pregunta con qué se paga: `[cuenta] modo = "plan" | "api"` (key en archivo aparte, chmod 600).
 - [x] Entrevista pregunta el tipo de plan (`[cuenta] plan`): Free se niega con modo plan; avisos y sugerencias por plan.
 - [ ] Revisar de vez en cuando la tabla de planes de SKILL.md (qué incluye cada plan cambia; fuente: claude.com/pricing
@@ -89,8 +101,9 @@ Costos: planificador 0.27 · implementador 0.14–0.15 · revisor chico 0.12 · 
       revisión completa. Subir el ejemplo a 2 USD o usar `paralelo = 1`. → ejemplo a 2 USD
 - [x] **Los agentes intentan `git status/diff`** y el hook los niega: no rompe nada pero gasta turnos. Decir en el
       prompt del implementador que git lo maneja loopeable (el freno sigue en código).
-- [ ] Sin confirmar todavía: que el hook aplique a los subagentes (el revisor completo se cortó antes de verlo) y
+- [x] Sin confirmar todavía: que el hook aplique a los subagentes (el revisor completo se cortó antes de verlo) y
       que `total_cost_usd` incluya a los subagentes (0.334 > 0.25 lo sugiere).
+      → 29-nov: confirmados los dos (ver §1 y §1e).
 - [ ] T01 quedó PENDIENTE: `loopeable correr` en /tmp/prueba-loop-2 con más saldo la retoma.
 
 ## 1e. loopeable sobre sí mismo 2026-11-28 (clon en /tmp/loopeable-auto: 4/4 tareas, 2.26/3 USD)
@@ -98,7 +111,8 @@ Costos: planificador 0.27 · implementador 0.14–0.15 · revisor chico 0.12 · 
 Las 3 decisiones de 1d las implementó loopeable sobre su propio repo (más una subtarea que creó T02), sin rechazos
 y al primer intento; rama `loopeable-auto-28nov`. Revisor completo de T01: 0.72 USD (45 líneas, 6 archivos).
 
-- [ ] **¿El hook aplica a los subagentes?** Corrida del 28-nov (2.ª sobre sí mismo): los 3 `negado` dicen
+- [x] **¿El hook aplica a los subagentes?** Sí: confirmado el 29-nov en real (evento «implementador › subagente
+      probador», `git status` y `cat .env` negados). Corrida del 28-nov (2.ª sobre sí mismo): los 3 `negado` dicen
       `revisor` o `implementador` a secas, y el revisor de T06 lo confirma en su resumen: fue él mismo. Resuelto el
       misterio de 1e (el revisor *ve* Bash porque solo `allowed_tools` se limita; `dontAsk` lo negaría igual, pero
       el hook corre antes). Sigue sin verse un subagente intentando algo prohibido. Propuesta sin probar: pasar
@@ -143,7 +157,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       la carpeta principal (sin el cambio) y T01/T03 se estancaron 3 veces. `prueba_en_worktree` cambia la raíz
       exacta por "." al planear y al ejecutar, y el prompt pide rutas relativas. Con eso, las dos pasaron al primer
       intento.
-- [ ] Los `negado` siguen siendo del propio rol (implementador/revisor), ningún subagente: el punto de 1e sigue abierto.
+- [x] Los `negado` siguen siendo del propio rol (implementador/revisor), ningún subagente: el punto de 1e sigue abierto.
+      → 29-nov: cerrado; un subagente probador del implementador tuvo `git status` y `cat .env` negados.
 
 ## 1c. Auditoría de seguridad 2026-11-26
 
