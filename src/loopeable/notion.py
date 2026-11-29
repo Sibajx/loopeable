@@ -19,6 +19,8 @@ API = "https://api.notion.com/v1"
 VERSION = "2022-06-28"
 HOST = "api.notion.com"
 MAX_PAGINAS = 30
+POR_CONSULTA = 100          # páginas por consulta a la base (el máximo de la API)
+MAX_CONSULTAS = 5           # consultas a la base por lectura: las páginas ajenas no ocupan los MAX_PAGINAS lugares
 MAX_BLOQUES = 100
 MAX_TEXTO = 8000
 MAX_RESPUESTA = 5_000_000   # bytes por respuesta: una base enorme no llena la memoria
@@ -132,12 +134,15 @@ def _usuario(u) -> str:
     return id_base(u.get("id") or "") if isinstance(u, dict) else ""
 
 
-def leer_base(token: str, base: str, autores=(), ignoradas: list | None = None) -> list[dict]:
+def leer_base(token: str, base: str, autores=(), ignoradas: list | None = None,
+              resumen: dict | None = None) -> list[dict]:
     """Las páginas de la base (hasta MAX_PAGINAS, sin las archivadas): [{id, url, texto}]. RuntimeError si falla o
-    si todo junto pasa de MAX_SEGUNDOS (con la API lenta, hasta 31 llamadas de 30 s bloquearían el bucle asyncio).
+    si todo junto pasa de MAX_SEGUNDOS (con la API lenta, hasta 35 llamadas de 30 s bloquearían el bucle asyncio).
     Con `autores` (ids de usuario), solo entran las páginas que creó y editó por última vez uno de ellos: cualquiera
     con edición en la base podría escribir una página nueva o cambiar una ya planeada. Las demás no se leen (ni sus
-    bloques) y sus ids van a `ignoradas`."""
+    bloques) y sus ids van a `ignoradas`. Las ajenas no cuentan para el tope: la consulta sigue por páginas (hasta
+    MAX_CONSULTAS de POR_CONSULTA) hasta juntar MAX_PAGINAS propias, así nadie desplaza las tuyas creando muchas. Si
+    aun así quedan páginas sin mirar, `resumen["incompleta"]` queda en True (el orquestador lo avisa)."""
     permitidos = {id_base(a) for a in autores} - {""}
     base = id_base(base)
     if not base:
@@ -145,21 +150,31 @@ def leer_base(token: str, base: str, autores=(), ignoradas: list | None = None) 
     if not token:
         raise RuntimeError("la variable de [notion] token_env no está definida")
     limite = time.monotonic() + MAX_SEGUNDOS
-    d = _pedir(token, f"/databases/{base}/query", {"page_size": MAX_PAGINAS}, limite)
-    paginas = []
-    for p in (d.get("results") or [])[:MAX_PAGINAS]:
-        if not isinstance(p, dict) or p.get("object") != "page" or p.get("archived") or p.get("in_trash"):
-            continue
-        pid = id_base(p.get("id") or "")
-        if not pid:
-            continue
-        if permitidos and not (_usuario(p.get("created_by")) in permitidos
-                               and _usuario(p.get("last_edited_by")) in permitidos):
-            if ignoradas is not None:
-                ignoradas.append(pid)
-            continue
-        hijos = _pedir(token, f"/blocks/{pid}/children?page_size={MAX_BLOQUES}", limite=limite)
-        url = str(p.get("url") or "")
-        paginas.append({"id": pid, "texto": texto_pagina(p, (hijos.get("results") or [])[:MAX_BLOQUES]),
-                        "url": url if re.fullmatch(r"https://(www\.)?notion\.so/[^\s<>]+", url) else ""})
+    paginas, cursor = [], None
+    for consulta in range(MAX_CONSULTAS):
+        pedido = {"page_size": POR_CONSULTA} | ({"start_cursor": cursor} if cursor else {})
+        d = _pedir(token, f"/databases/{base}/query", pedido, limite)
+        for p in (d.get("results") or [])[:POR_CONSULTA]:
+            if len(paginas) >= MAX_PAGINAS:
+                break
+            if not isinstance(p, dict) or p.get("object") != "page" or p.get("archived") or p.get("in_trash"):
+                continue
+            pid = id_base(p.get("id") or "")
+            if not pid:
+                continue
+            if permitidos and not (_usuario(p.get("created_by")) in permitidos
+                                   and _usuario(p.get("last_edited_by")) in permitidos):
+                if ignoradas is not None:
+                    ignoradas.append(pid)
+                continue
+            hijos = _pedir(token, f"/blocks/{pid}/children?page_size={MAX_BLOQUES}", limite=limite)
+            url = str(p.get("url") or "")
+            paginas.append({"id": pid, "texto": texto_pagina(p, (hijos.get("results") or [])[:MAX_BLOQUES]),
+                            "url": url if re.fullmatch(r"https://(www\.)?notion\.so/[^\s<>]+", url) else ""})
+        cursor = d.get("next_cursor") if d.get("has_more") else None
+        if len(paginas) >= MAX_PAGINAS or not isinstance(cursor, str) or not cursor:
+            break
+    else:
+        if resumen is not None:                         # MAX_CONSULTAS llenas y la base sigue: quedan sin mirar
+            resumen["incompleta"] = True
     return paginas

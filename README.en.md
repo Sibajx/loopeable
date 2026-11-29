@@ -107,7 +107,9 @@ start (in Docker, `NOTION_TOKEN` goes in the secrets file and the firewall opens
 (`created_by`, `last_edited_by`) are read, the rest are skipped (`notion-ajenas` event). With `autores` empty loopeable
 warns at start that anyone with edit access to the database can create tasks. As with issues, when an already planned
 page changes its new tasks stay PROPUESTA even with `aprobar_plan = false`: `last_edited_by` only tells who touched it
-last, not who wrote what changed.
+last, not who wrote what changed. Skipped pages do not take up the 30 slots: loopeable keeps querying the
+database (up to 5 queries of 100 pages) until it has 30 from `autores`; if pages are still left unread, it warns
+(`notion-incompleta` event).
 From your phone (`[control]`, off by default): approve the plan and answer decisions with a comment on the
 integration-branch PR (`pr = true` + `pr_autores` = allowed GitHub logins, read with `gh pr view --json comments`) or
 a message to the `[avisos]` Telegram bot (`telegram = true`, `getUpdates`, only from `telegram_chat`, and by default

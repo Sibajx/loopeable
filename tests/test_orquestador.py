@@ -1719,7 +1719,7 @@ def test_base_de_notion_como_fuente_con_urllib_falso(tmp_path, monkeypatch):
         (f"/databases/{base}/query", "POST"), (f"/blocks/{pid.replace('-', '')}/children?page_size=100", "GET")]
     cab = pedidos[0][2]
     assert cab["Authorization"] == "Bearer secreto-notion" and cab["Notion-version"] == notion.VERSION
-    assert json.loads(pedidos[0][3]) == {"page_size": notion.MAX_PAGINAS}
+    assert json.loads(pedidos[0][3]) == {"page_size": notion.POR_CONSULTA}
     assert not (r / ".loopeable" / "notion" / f"pagina-{'a' * 32}.md").exists()      # la archivada no entra
     sesiones = [s for _, s in falsa().SESIONES[antes:] if s.rol == "planificador"]
     assert len(sesiones) == 1 and "WebFetch" not in sesiones[0].herramientas
@@ -2530,7 +2530,7 @@ def test_ajenas_de_notion_y_github_se_avisan_otra_vez_si_reaparecen(tmp_path, mo
     orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
     tandas = iter([["a" * 32], [], ["a" * 32]])
 
-    def leer_base(token, base, autores, ajenas):
+    def leer_base(token, base, autores, ajenas, resumen=None):
         ajenas.extend(next(tandas))
         return []
     monkeypatch.setattr(notion, "leer_base", leer_base)
@@ -2545,3 +2545,62 @@ def test_ajenas_de_notion_y_github_se_avisan_otra_vez_si_reaparecen(tmp_path, mo
         orq._gh = None
         asyncio.run(orq._fuentes_github())
     assert [e["texto"] for e in orq.est.eventos("plan") if e["tipo"] == "github-ajenos"] == ["7", "7"]
+
+
+def test_notion_las_ajenas_no_desplazan_a_las_propias_del_tope(tmp_path, monkeypatch):
+    # Q11 (revisión): el filtro de autores corría sobre una sola consulta recortada a MAX_PAGINAS, así que 30 páginas
+    # ajenas nuevas dejaban fuera, en silencio, a las propias. Ahora la consulta sigue por páginas (start_cursor)
+    # hasta juntar MAX_PAGINAS propias, con tope de MAX_CONSULTAS; si aun así queda base sin mirar, se avisa.
+    import io
+    from loopeable import notion
+    yo, otro = "1" * 32, "9" * 32
+
+    def pg(n, autor):
+        return {"object": "page", "id": f"{n:032x}", "created_by": {"id": autor}, "last_edited_by": {"id": autor},
+                "properties": {}}
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    consultas, sigue = [], [True]
+
+    def urlopen(req, timeout=None):
+        if not req.full_url.endswith("/query"):
+            return Resp(b'{"results": []}')
+        pedido = json.loads(req.data)
+        consultas.append(pedido)
+        k = len(consultas)
+        if k == 1 or sigue[0]:                         # una tanda llena de ajenas, con más detrás
+            return Resp(json.dumps({"results": [pg(k * 1000 + i, otro) for i in range(notion.POR_CONSULTA)],
+                                    "has_more": True, "next_cursor": f"c{k}"}).encode())
+        return Resp(json.dumps({"results": [pg(1, yo), pg(2, yo)], "has_more": False}).encode())
+
+    monkeypatch.setattr(notion.urllib.request, "urlopen", urlopen)
+    sigue[0], ajenas, resumen = False, [], {}
+    paginas = notion.leer_base("tok", "0123456789abcdef0123456789abcdef", [yo], ajenas, resumen=resumen)
+    assert [p["id"] for p in paginas] == [f"{1:032x}", f"{2:032x}"]
+    assert len(ajenas) == notion.POR_CONSULTA and resumen == {}
+    assert consultas == [{"page_size": notion.POR_CONSULTA}, {"page_size": notion.POR_CONSULTA, "start_cursor": "c1"}]
+
+    consultas.clear()                                   # la base nunca termina: tope de consultas y aviso
+    sigue[0], ajenas, resumen = True, [], {}
+    assert notion.leer_base("tok", "0123456789abcdef0123456789abcdef", [yo], ajenas, resumen=resumen) == []
+    assert len(consultas) == notion.MAX_CONSULTAS and resumen == {"incompleta": True}
+
+    r = repo(tmp_path, [], toml=["[notion]", 'token_env = "NOTION_PRUEBA"', 'base = "0123456789abcdef0123456789abcdef"'])
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    tandas = iter([True, True, False, True])
+
+    def leer_base(token, base, autores, ajenas, resumen=None):
+        if next(tandas):
+            resumen["incompleta"] = True
+        return []
+    monkeypatch.setattr(notion, "leer_base", leer_base)
+    for _ in range(4):
+        orq._notion = None
+        asyncio.run(orq._fuentes_notion())
+    assert len([e for e in orq.est.eventos("plan") if e["tipo"] == "notion-incompleta"]) == 2

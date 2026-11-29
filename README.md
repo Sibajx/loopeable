@@ -172,7 +172,9 @@ usuario de Notion de quienes pueden pedir trabajo; solo entran las páginas que 
 (`created_by` y `last_edited_by`), las demás no se leen y quedan en el evento `notion-ajenas`. Con `autores` vacío
 loopeable avisa al arrancar que cualquiera con edición en la base puede crear tareas. Como con los issues, si una
 página ya planeada cambia, sus tareas nuevas quedan PROPUESTA aunque `aprobar_plan = false`: `last_edited_by` solo
-dice quién la tocó al final, no quién escribió lo que cambió.
+dice quién la tocó al final, no quién escribió lo que cambió. Las páginas ajenas no ocupan los 30 lugares: loopeable sigue
+consultando la base (hasta 5 consultas de 100 páginas) hasta juntar 30 de autores; si aun así queda base sin mirar,
+avisa (evento `notion-incompleta`).
 **Desde el celular** (`[control]`, apagado por defecto): aprueba el plan y contesta decisiones con un comentario en el
 PR de la rama de integración (`pr = true`, leído con `gh pr view --json comments`; solo de los logins de
 `pr_autores`) o un mensaje al bot de Telegram de `[avisos]` (`telegram = true`, `getUpdates`; solo del chat de

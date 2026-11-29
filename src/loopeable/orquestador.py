@@ -139,6 +139,7 @@ class Orquestador:
         self._notion: tuple[float, list[Path]] | None = None   # lo mismo para la base de Notion
         self._notion_avisado = False
         self._notion_ajenas: list[str] = []                # páginas ignoradas por su autor (para avisar una vez)
+        self._notion_incompleta = False                    # la base pasó del tope de consultas (para avisar una vez)
         # Fuentes de terceros (issues, páginas de Notion): archivo → nombre para el prompt, referencia que el código
         # agrega a cada tarea y origen. Su texto va como datos y el planificador no tiene WebFetch.
         self._externas: dict[Path, dict] = {}
@@ -540,10 +541,10 @@ class Orquestador:
         notion.MAX_SEGUNDOS) corre en un hilo para no frenar el bucle asyncio."""
         if self._notion and time.time() - self._notion[0] < NOTION_CADA:
             return self._notion[1]
-        n, ajenas = self.cfg["notion"], []
+        n, ajenas, resumen = self.cfg["notion"], [], {}
         try:
             paginas = await asyncio.to_thread(notion.leer_base, avisos.secreto(n["token_env"]), n["base"],
-                                              n["autores"], ajenas)
+                                              n["autores"], ajenas, resumen=resumen)
         except RuntimeError as e:
             if not self._notion_avisado:
                 self._notion_avisado = True
@@ -558,6 +559,13 @@ class Orquestador:
             self.log("⚠️  Páginas de Notion creadas o editadas por alguien fuera de [notion] autores, ignoradas: "
                      + ", ".join(a[:8] for a in ajenas))
             self.est.evento("plan", "notion-ajenas", " ".join(a[:8] for a in ajenas))
+        incompleta = bool(resumen.get("incompleta"))
+        if incompleta and not self._notion_incompleta:
+            tope = notion.MAX_CONSULTAS * notion.POR_CONSULTA
+            self.log(f"⚠️  La base de Notion tiene más de {tope} páginas sin {notion.MAX_PAGINAS} tuyas entre ellas: "
+                     "las que queden después no se leen (archiva las viejas o las ajenas)")
+            self.est.evento("plan", "notion-incompleta", f"más de {tope} páginas")
+        self._notion_incompleta = incompleta
         carpeta = self.dir / "notion"
         carpeta.mkdir(parents=True, exist_ok=True)
         archivos = []
