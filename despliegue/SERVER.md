@@ -35,6 +35,11 @@ sudo systemctl start loopeable@security-suite
 journalctl -u loopeable@security-suite -f
 ```
 
+Para pararlo: `loopeable parar` (dentro del contenedor o creando `.loopeable/PARAR`) termina al acabar las
+sesiones en curso. `sudo systemctl stop loopeable@security-suite` pide lo mismo, espera hasta 10 min y luego
+corta como Ctrl-C (las tareas en curso guardan su WIP y vuelven a la cola); al final detiene el contenedor
+siempre, así no queda un loop huérfano trabajando sobre el repo.
+
 ## Verlo desde el celular
 
 - **Avisos:** pon `ntfy_env = "NTFY_URL"` en `[avisos]` y la URL en el archivo de avisos (ver abajo), con

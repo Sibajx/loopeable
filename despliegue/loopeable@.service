@@ -18,8 +18,12 @@ Type=exec
 Environment=PROYECTO=/srv/loopeable/proyectos/%i
 EnvironmentFile=/srv/loopeable/secretos.env
 ExecStart=/usr/bin/docker compose -f /srv/loopeable/loopeable/docker/compose.yml -p loopeable-%i run --rm loopeable correr
-# `loopeable parar` dentro del proyecto hace un alto limpio; esto es el alto de emergencia:
-ExecStop=/usr/bin/touch /srv/loopeable/proyectos/%i/.loopeable/PARAR
+# `systemctl stop`: pide un alto limpio (PARAR, entre sesiones) y espera al contenedor hasta 10 min. Si no
+# terminó, systemd manda SIGTERM, que loopeable trata como Ctrl-C (las tareas guardan su WIP y vuelven a la
+# cola). El contenedor vive en dockerd, fuera de esta unidad: ExecStopPost lo detiene siempre, para no dejar un
+# loop huérfano trabajando sobre el repo.
+ExecStop=/bin/sh -c 'touch /srv/loopeable/proyectos/%i/.loopeable/PARAR; ids=$$(docker ps -q --filter label=com.docker.compose.project=loopeable-%i); [ -z "$$ids" ] || timeout 10m docker wait $$ids'
+ExecStopPost=-/bin/sh -c 'ids=$$(docker ps -q --filter label=com.docker.compose.project=loopeable-%i); [ -z "$$ids" ] || docker stop -t 120 $$ids'
 TimeoutStopSec=15min
 Restart=no
 

@@ -67,3 +67,16 @@ def test_scripts_usan_el_python_del_venv():
     texto = DOCKERFILE.read_text()
     assert "PATH=/opt/venv/bin:$PATH" in texto
     assert "/opt/venv/bin/python3 -I -m loopeable.avisos" in (RAIZ / "docker" / "firewall.sh").read_text()
+
+
+def test_alto_de_systemd_no_deja_el_contenedor_huerfano():
+    unidad = (RAIZ / "despliegue" / "loopeable@.service").read_text()
+    lineas = {l.split("=", 1)[0]: l.split("=", 1)[1] for l in unidad.splitlines() if l and l[0].isalpha() and "=" in l}
+    proyecto = re.search(r"-p (\S+)", lineas["ExecStart"]).group(1)
+    filtro = f"label=com.docker.compose.project={proyecto}"
+    assert "PARAR" in lineas["ExecStop"] and "docker wait" in lineas["ExecStop"] and filtro in lineas["ExecStop"]
+    assert lineas["ExecStopPost"].startswith("-") and "docker stop" in lineas["ExecStopPost"]
+    assert filtro in lineas["ExecStopPost"]
+    for clave in ("ExecStop", "ExecStopPost"):              # systemd expande `$x`: en la unidad va `$$x`
+        assert "$" not in lineas[clave].replace("$$", ""), clave
+    assert re.search(r"^\s*init:\s*true", (RAIZ / "docker" / "compose.yml").read_text(), re.M)

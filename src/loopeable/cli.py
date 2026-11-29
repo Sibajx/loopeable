@@ -17,11 +17,23 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import signal
 import sys
 from pathlib import Path
 
 from . import config
 from .estado import Estado
+
+
+def _sigterm_como_ctrl_c():
+    """systemd (`systemctl stop`) y `docker stop` mandan SIGTERM: que corte igual que Ctrl-C (las tareas en curso
+    guardan su WIP y vuelven a la cola). Sin manejador, el python que es PID 1 del contenedor lo ignoraría."""
+    def manejar(_s, frame):
+        h = signal.getsignal(signal.SIGINT)        # dentro de asyncio.run, el del Runner: cancela la tarea principal
+        if not callable(h):
+            raise KeyboardInterrupt
+        h(signal.SIGINT, frame)
+    signal.signal(signal.SIGTERM, manejar)
 
 
 def _raiz(a) -> Path:
@@ -136,6 +148,7 @@ def main(argv=None):
         return
 
     from .orquestador import Orquestador
+    _sigterm_como_ctrl_c()
     cfg = config.cargar(raiz)
     orq = Orquestador(raiz, cfg)
     if a.cmd == "planear":

@@ -9,6 +9,7 @@ services:
     image: loopeable:local
     user: "0"                       # entrada.sh arranca el firewall y luego baja a un usuario sin privilegios
     cap_add: [NET_ADMIN, NET_RAW]   # solo para el firewall
+    init: true                      # tini como PID 1: reenvía SIGTERM a loopeable y recoge procesos huérfanos
     volumes:
       - ${PROYECTO:?define PROYECTO con la ruta del repo}:/trabajo
     environment:

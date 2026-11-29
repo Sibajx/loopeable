@@ -26,8 +26,8 @@ ORCHESTRATOR (code, not the model: limits, brakes, git, state)
 - **Clean history.** Each loop works in its own `git worktree`; passing tasks become one commit each on
   `loopeable/<date>`; failures are discarded. `main` is never touched.
 - **Learns.** `LOOPEABLE-APRENDIZAJES.md` keeps one lesson per hard task, read by the next run.
-- **Resumable.** SQLite state in `.loopeable/estado.db`. Ctrl-C stops without asking for lessons or spending
-  more; tasks in progress go back to the queue on resume. Only one `correr` or `planear` per project at a time
+- **Resumable.** SQLite state in `.loopeable/estado.db`. Ctrl-C (or SIGTERM: `systemctl stop`, `docker stop`) stops without asking
+  for lessons or spending more; tasks in progress go back to the queue on resume. Only one `correr` or `planear` per project at a time
   (lock in `.loopeable/corrida.lock`); a second one exits without touching anything. Hitting the plan's usage
   limit, a 429, a 529/5xx or running out of API credits stops the whole run (tasks go back to pending without
   spending attempts) and logs the real reason with its HTTP status.

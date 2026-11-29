@@ -70,3 +70,31 @@ def test_pruebas_con_carpeta_inexistente(tmp_path):
     with pytest.raises(SystemExit) as e:
         main(["-C", str(tmp_path / "no-existe"), "pruebas"])
     assert "no existe" in str(e.value.code)
+
+
+def test_sigterm_corta_como_ctrl_c():
+    """systemd y `docker stop` mandan SIGTERM: la corrida se cancela por el mismo camino que Ctrl-C."""
+    import asyncio
+    import os
+    import signal
+
+    from loopeable.cli import _sigterm_como_ctrl_c
+
+    antes = signal.getsignal(signal.SIGTERM)
+    vio = []
+
+    async def corrida():
+        asyncio.get_running_loop().call_later(0.05, os.kill, os.getpid(), signal.SIGTERM)
+        try:
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:          # el `except CancelledError` de loop_tarea guarda el WIP
+            vio.append("cancelada")
+            raise
+
+    try:
+        _sigterm_como_ctrl_c()
+        with pytest.raises(KeyboardInterrupt):
+            asyncio.run(corrida())
+        assert vio == ["cancelada"]
+    finally:
+        signal.signal(signal.SIGTERM, antes)
