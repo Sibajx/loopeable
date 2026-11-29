@@ -3,8 +3,10 @@
 # que use [avisos] del loopeable.toml, y api.notion.com si `fuentes` tiene "notion"). DNS solo al resolvedor de Docker. Todo lo demás se rechaza.
 # IPv6 se rechaza entero (las listas son solo IPv4). Al final comprueba que example.com no responde y que
 # api.anthropic.com sí; si no, sale con error y entrada.sh no arranca loopeable.
-# Los rangos publicados de GitHub (api.github.com/meta) solo se abren si el toml usa GitHub ("github" en `fuentes` o
-# `[entrega] pr`). Sin telemetría: la imagen pone DISABLE_TELEMETRY, DISABLE_ERROR_REPORTING y
+# api.github.com y los rangos publicados de GitHub (api.github.com/meta) solo se abren si el toml usa GitHub ("github"
+# en `fuentes` o `[entrega] pr`): con un token de cualquier cuenta, la API crea gists o repos (una salida para el
+# código). github.com, codeload y *.githubusercontent.com quedan siempre (dependencias git+https), así que un
+# `git push` a un repo ajeno con un token ajeno sigue siendo posible (ver despliegue/SERVER.md). Sin telemetría: la imagen pone DISABLE_TELEMETRY, DISABLE_ERROR_REPORTING y
 # CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, así que sentry.io y statsig.anthropic.com quedan cerrados (sentry.io acepta
 # eventos de cualquier DSN: era una salida para cualquiera).
 # Limita a dónde se sale, no qué se manda: el DNS al resolvedor queda abierto y api.anthropic.com es multi-inquilino
@@ -14,7 +16,7 @@ set -euo pipefail
 
 DOMINIOS=(
   api.anthropic.com claude.ai platform.claude.com
-  github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com
+  github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com
   pypi.org files.pythonhosted.org registry.npmjs.org
 )
 read -r -a EXTRA <<< "${LOOPEABLE_DOMINIOS_EXTRA:-}"
@@ -25,7 +27,7 @@ TOML=${LOOPEABLE_TOML:-/trabajo/loopeable.toml}
 mapfile -t AVISOS < <("$PY" -I -m loopeable.avisos "$TOML" 2>/dev/null || true)
 DOMINIOS+=("${AVISOS[@]}")
 GITHUB=0
-if "$PY" -I -m loopeable.avisos --github "$TOML" 2>/dev/null; then GITHUB=1; fi
+if "$PY" -I -m loopeable.avisos --github "$TOML" 2>/dev/null; then GITHUB=1; DOMINIOS+=(api.github.com); fi
 
 # El resolvedor de Docker (127.0.0.11 en redes de compose) o, si no, el primero de resolv.conf.
 RESOLVEDOR=$(awk '/^nameserver/ {print $2; exit}' /etc/resolv.conf)
@@ -57,7 +59,7 @@ resolver() {
     done
   done
   # Rangos publicados de GitHub (cambian seguido; los IP de dig no siempre bastan), solo si el toml usa GitHub:
-  # son miles de direcciones (también gist y las API de cualquier cuenta).
+  # son miles de direcciones.
   if [ "$GITHUB" = 1 ] && meta=$(curl -fsS --max-time 10 https://api.github.com/meta); then
     for r in $(echo "$meta" | jq -r '(.web + .api + .git)[]' | grep -v ':'); do ipset add permitidos "$r" -exist; done
   fi

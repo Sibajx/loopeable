@@ -285,3 +285,24 @@ def test_entrada_deja_la_configuracion_del_cli_del_archivo_de_avisos(tmp_path):
     assert "NTFY_URL=https://ntfy.example/tema" in fd and not any(l.startswith("NTFY_URL=") for l in entorno)
     assert "ANTHROPIC_CUSTOM_HEADERS=x" in fd and not any(l.startswith("ANTHROPIC_CUSTOM_HEADERS=") for l in entorno)
     assert "ANTHROPIC_CUSTOM_HEADERS viene" not in r.stderr
+
+
+def test_firewall_api_de_github_solo_si_el_toml_usa_github(tmp_path):
+    """api.github.com crea gists y repos con el token de cualquier cuenta: sin GitHub en el toml no se resuelve ni
+    entra al ipset. github.com sigue (dependencias git+https) y la documentación dice que queda abierto."""
+    import sys
+    tomls = {"nada": 'fuentes = ["bandeja"]\n', "issues": 'fuentes = ["bandeja", "github"]\n',
+             "pr": '[entrega]\npr = true\n'}
+    resueltos = {}
+    for nombre, texto in tomls.items():
+        (tmp_path / f"{nombre}.toml").write_text(texto)
+        r = _correr_firewall(tmp_path / nombre, LOOPEABLE_TOML=str(tmp_path / f"{nombre}.toml"),
+                             LOOPEABLE_PYTHON=sys.executable, LOOPEABLE_FIREWALL_REFRESCO="0")
+        assert r.returncode == 0, r.stderr
+        log = (tmp_path / nombre / "dig").read_text().split()
+        assert "github.com" in log
+        resueltos[nombre] = "api.github.com" in log
+    assert resueltos == {"nada": False, "issues": True, "pr": True}
+    server = (RAIZ / "despliegue" / "SERVER.md").read_text()
+    seccion = server[server.index("## Lo que el firewall no impide"):]
+    assert "github.com" in seccion and "git push" in seccion

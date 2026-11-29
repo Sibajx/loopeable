@@ -172,8 +172,13 @@ inyección de prompt saque datos del proyecto montado:
 - **La credencial del CLI está en el entorno:** `CLAUDE_CODE_OAUTH_TOKEN` o `ANTHROPIC_API_KEY` llegan al proceso
   de loopeable y a los agentes, porque el CLI la necesita. Usa una de `claude setup-token`, que puedes revocar, y
   revócala si sospechas de una corrida.
+- **github.com queda abierto siempre:** `github.com`, `codeload.github.com` y `*.githubusercontent.com` se resuelven
+  aunque el toml no use GitHub, porque las dependencias `git+https` los necesitan. Un `git push` con el token de otra
+  cuenta (`https://<token>@github.com/<otro>/<repo>`) saca el código. Si tu proyecto no baja nada de GitHub, la
+  DECISIÓN PENDIENTE del INFORME propone cerrarlos.
 
 Lo que sí hace: cierra todo lo que no esté en la lista (y IPv6 entero), apaga la telemetría del CLI
-(`sentry.io` y `statsig.anthropic.com` cerrados), abre los rangos de GitHub solo si el toml usa GitHub y abre los
+(`sentry.io` y `statsig.anthropic.com` cerrados), abre `api.github.com` (gists y repos con el token de cualquier cuenta) y los rangos de GitHub solo si el
+toml usa GitHub y abre los
 dominios de avisos solo si están configurados. Los secretos de avisos, de GitHub y de Notion no llegan a los
 agentes (ver `docker/entrada.sh`).

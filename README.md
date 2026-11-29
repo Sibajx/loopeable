@@ -326,7 +326,9 @@ lista de dominios (`docker/firewall.sh`). Aun así tiene tres huecos:
 - el firewall limita a dónde se sale, no qué se manda, y no impide exfiltrar: el DNS al resolvedor de Docker queda
   abierto (un túnel DNS saca datos de a poco), `api.anthropic.com` es multi-inquilino (una API key ajena recibe lo
   que se le mande) y la credencial del CLI sigue en el entorno del proceso. Deja pasar Anthropic (`claude.ai`,
-  `platform.claude.com`), GitHub con `raw.githubusercontent.com` y `objects.githubusercontent.com` (los rangos publicados solo con `"github"` en `fuentes` o `[entrega] pr`), PyPI,
+  `platform.claude.com`), GitHub con `raw.githubusercontent.com` y `objects.githubusercontent.com` (`api.github.com`
+  y los rangos publicados solo con `"github"` en `fuentes` o `[entrega] pr`; `github.com` siempre, así que un
+  `git push` a un repo ajeno con un token ajeno pasa), PyPI,
   npm, los de `LOOPEABLE_DOMINIOS_EXTRA` y los de los avisos configurados. La telemetría del CLI va apagada en la
   imagen (`DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`) y `sentry.io`
   y `statsig.anthropic.com` quedan cerrados. Docker reduce el daño, no evita una fuga (detalle en
