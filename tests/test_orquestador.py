@@ -1309,6 +1309,17 @@ def test_leccion_de_varias_lineas_se_aplana_y_no_se_repite(tmp_path):
         assert unir_lecciones(p.read_text()) == [f"- - Evita X. - Usa Y en vez de Z.  _(T01, {time.strftime('%Y-%m-%d')})_"]
 
 
+def test_aprendizajes_no_dejan_que_una_del_repo_saque_del_tope_a_las_locales(tmp_path):
+    # D08 (revisión): una lección que solo está en el archivo del repo (merge de otra máquina) no cuenta como la más
+    # nueva; las que solo están en .loopeable/ (aún sin merge) son las recientes y entran en las últimas 40.
+    from loopeable.orquestador import ACUMULADAS
+    r = repo(tmp_path, [])
+    (r / ".loopeable" / ACUMULADAS).write_text("".join(f"- local {i}\n" for i in range(40)))
+    (r / "LOOPEABLE-APRENDIZAJES.md").write_text("- de otra máquina\n- local 0\n")
+    lineas = Orquestador(r, config.cargar(r), log=lambda *_: None).aprendizajes().splitlines()
+    assert len(lineas) == 40 and lineas[-1] == "- local 39" and "- de otra máquina" not in lineas
+
+
 def test_replanea_la_bandeja_a_media_corrida_con_el_tope_de_tareas(tmp_path):
     # E01: lo que llega a la bandeja mientras corre se planea entre sesiones, sin reiniciar; el tope de tareas manda.
     r = repo(tmp_path, [{"titulo": "deja-idea escribe z.txt zeta"}], paralelo=1, limites={"tareas": 2})

@@ -195,7 +195,10 @@ class Orquestador:
                      for p in (self.dir / ACUMULADAS, self.raiz / APRENDIZAJES))
 
     def aprendizajes(self) -> str:
-        return "\n".join(unir_lecciones(*self._textos_lecciones())[-40:]) or "(todavía ninguno)"
+        # Primero las del repo y al final las que solo están en .loopeable/ (las aún sin merge, que son las recientes):
+        # una que llegó por merge de otra máquina no debe contar como la más nueva y sacar del tope a las locales.
+        acumuladas, del_repo = self._textos_lecciones()
+        return "\n".join(unir_lecciones(del_repo, acumuladas)[-40:]) or "(todavía ninguno)"
 
     async def sesion(self, rol: str, prompt: str, cwd: Path, tid: str, herramientas: list[str], editar: bool,
                      esquema: dict | None, subagentes: list[str] | None = None, plugins: list[str] | None = None,
