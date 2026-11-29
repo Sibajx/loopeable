@@ -25,8 +25,14 @@ COMANDOS_PROHIBIDOS = [
     (r"\b(wrangler\s+(deploy|publish)|vercel\b.*--prod|netlify\s+deploy|fly\s+deploy|kubectl\s+(apply|delete)|"
      r"terraform\s+(apply|destroy)|docker\s+push|npm\s+publish|twine\s+upload|uv\s+publish)\b",
      "despliegues y publicaciones: requieren tu OK"),
-    (r"\b(printenv|env)\s*$|\bcat\s+[^|;]*\.env\b|\bsecurity\s+find-generic-password\b", "leer secretos"),
+    (r"\bcat\s+[^|;]*\.env\b|\bsecurity\s+find-generic-password\b", "leer secretos"),
+    # Volcar el entorno: printenv con o sin nombre; env, set, export -p o declare -p/-x solos o con | > ; & ).
+    (r"(?<![\w.-])printenv\b|(?<![\w.$/-])env\s*($|[|>;&)])|"
+     r"(^|[;&|(`]\s*)(set|export(\s+-p)?|declare\s+-[a-z]*[px][a-z]*)\s*($|[|>;&)])", "leer secretos del entorno"),
     (r"\$\{?\w*(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL)\w*", "leer secretos del entorno"),
+    # os.environ["X_KEY"], os.getenv('GH_TOKEN'), process.env.API_SECRET, ENV.fetch("…"): el nombre en mayúsculas.
+    (r"(environ|getenv|process\.env|(?-i:ENV))(\.get|\.fetch)?\W{1,4}"
+     r"(?-i:[A-Z0-9_]*(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL))", "leer secretos del entorno"),
     (r"/proc/[^\s/]+/environ\b", "leer secretos del entorno"),
     (r":\(\)\s*\{\s*:\|:&\s*\};:", "fork bomb"),
 ]
@@ -35,6 +41,13 @@ COMANDOS_PROHIBIDOS = [
 def _resolver(ruta: str, raiz: Path) -> Path:
     p = Path(ruta).expanduser()
     return (p if p.is_absolute() else raiz / p).resolve()
+
+
+def _existe(ruta: str, raiz: Path) -> bool:
+    try:
+        return _resolver(ruta, raiz).exists()
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def _rel(ruta: str, raiz: Path) -> str | None:
@@ -307,12 +320,22 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
         palabras = cmd.split()
     if any(Path(w).name == "git" for w in palabras):     # "git", g''it, /usr/bin/git
         return GIT
+    previa = ""
     for w in palabras:                       # tocar archivos prohibidos desde Bash (cat .env, > .env, cp key …)
-        if "/" in w or "." in w or w.startswith("~"):
-            w = w.lstrip("<>&0123456789") if re.match(r"\d*[<>]", w) else w
-            if re.search(r"[*?\[]", w) and glob_prohibido(w, prohibidas):
-                return f"el comando alcanza una ruta prohibida ({w})"
-            ruta = w.replace("$HOME", "~")
+        # Cada trozo entre = y < > & (--env-file=.env, 2>secrets). Uno sin / ni . (id_ed25519, secrets) solo cuenta
+        # si existe en el proyecto o es el destino de una redirección: así un patrón (`grep -rn token src`) no cuenta.
+        destino = bool(re.fullmatch(r"\d*(>>?|>\||&>>?|<)", previa)) or bool(re.match(r"\d*[<>&]", w))
+        previa = w
+        for t in (t for t in re.split(r"[=<>&]", w) if t):
+            con_ruta = "/" in t or "." in t or t.startswith("~") or destino
+            if re.search(r"[*?\[]", t):
+                if w.startswith("-"):        # comodín como valor de una opción (--exclude='*.pem'): filtra, no nombra
+                    continue
+                if glob_prohibido(t, prohibidas):
+                    return f"el comando alcanza una ruta prohibida ({w})"
+            ruta = t.replace("$HOME", "~")
+            if not (con_ruta or _existe(ruta, raiz)):
+                continue
             if ruta_bloqueada(ruta, raiz, [], prohibidas, escribir=False):
                 return f"el comando toca una ruta prohibida ({w})"
             if patron := _coincide(ruta, raiz, solo_lectura):

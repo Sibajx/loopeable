@@ -40,6 +40,22 @@ def test_comandos():
         assert not negar("Bash", {"command": cmd}), cmd
 
 
+def test_bash_no_vuelca_credenciales_ni_nombra_secretos_sin_punto(tmp_path):
+    (tmp_path / "id_ed25519").write_text("k")
+    (tmp_path / "secrets").write_text("s")
+    n = lambda cmd: negar("Bash", {"command": cmd}, raiz=tmp_path)    # noqa: E731
+    for cmd in ["printenv ANTHROPIC_API_KEY", "env | grep -i anthropic", "env > e.txt", "echo $(env)", "export -p",
+                "declare -px", "set | grep KEY", "python -c 'import os; print(os.environ[\"ANTHROPIC_API_KEY\"])'",
+                "python -c \"import os; print(os.getenv('GH_TOKEN'))\"", "node -e 'console.log(process.env.API_SECRET)'",
+                "cat id_ed25519", "head -5 secrets", "uv run --env-file=.env pytest", "echo x > secrets.txt",
+                "echo x 2>secrets_log", "cat secret*"]:
+        assert n(cmd), cmd
+    for cmd in ["env GIT_DIR=x make", "uv venv", "python -m venv .venv", "set -e; pytest -q", "export FOO=1",
+                "grep -rn API_KEY src", "grep -rn token src", "pytest -k secret", "cat id_rsa",
+                "grep -r --exclude='*.pem' --exclude='secrets*' --exclude='id_*' password src"]:
+        assert not n(cmd), cmd
+
+
 def test_hook_devuelve_deny():
     h = frenos.hook(Path("/proy"), RUTAS)
     r = asyncio.run(h({"tool_name": "Bash", "tool_input": {"command": "git push"}}, None, {}))
