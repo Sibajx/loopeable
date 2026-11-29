@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 MAX_ERROR = 3000   # caracteres del final de la salida que se devuelven a la sesión
+ESPERA_PIPE = 2    # segundos para leer lo que quede tras matar el grupo por tiempo
 
 
 def correr(cmd: str, cwd: str, tiempo: int) -> tuple[int, str]:
@@ -30,9 +31,21 @@ def correr(cmd: str, cwd: str, tiempo: int) -> tuple[int, str]:
         salida, _ = p.communicate(timeout=tiempo)
         return p.returncode, salida
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
-        salida, _ = p.communicate()
-        return 124, (salida or "") + f"\n[se pasó de {tiempo} s]"
+        codigo = p.poll()   # si el comando ya salió, lo que sigue abierto es un nieto que heredó el pipe
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            salida, _ = p.communicate(timeout=ESPERA_PIPE)
+        except subprocess.TimeoutExpired as e:
+            # un proceso separado con setsid sigue escribiendo: se cierra el pipe y se queda lo leído
+            salida = (e.output or b"").decode("utf-8", "replace") if isinstance(e.output, bytes) else e.output or ""
+            p.stdout.close()
+            p.wait()
+        if codigo is None:
+            return 124, (salida or "") + f"\n[se pasó de {tiempo} s]"
+        return codigo, (salida or "") + f"\n[salió con {codigo}, pero un proceso hijo siguió con la salida abierta]"
 
 
 def _archivo(cwd: str, sesion: str) -> Path:
