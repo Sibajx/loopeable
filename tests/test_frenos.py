@@ -619,3 +619,22 @@ def test_symlinks_y_dos_puntos_no_esquivan_la_busqueda(tmp_path):
     assert frenos.decidir("Glob", {"pattern": "*", "path": "enlace/../.."}, p, rutas)
     assert not frenos.decidir("Glob", {"pattern": "**/*.py"}, p, rutas)
     assert not frenos.decidir("Glob", {"pattern": "src/..x/*.py"}, p, rutas)      # `..x` no es subir
+
+
+def test_git_como_argumento_de_otro_comando_que_lo_corre():
+    # Revisión de Q04: sin la regex global pasaban comandos que corren git sin ir en posición de comando.
+    for cmd in ["watch 'git status'", "watch -n 1 \"git push\"", "python -c \"import os; os.system('ls && git push')\"",
+                "python -c \"import os; os.system('cd x; git push')\"", "perl -e 'system(\"ls; git push\")'",
+                "perl -e 'system \"git push\"'", "parallel ::: 'git push'", "env -S'git push'",
+                "flock /tmp/l git push", "taskset -c 0 git push", "chrt 0 git push", "unshare -r git push",
+                "systemd-run --user git push", "coproc git push", "pkexec git push", "ls | xargs git add",
+                "tmux new-session 'git push'", "ssh-agent /usr/bin/git -C . log"]:
+        assert frenos.ejecuta_git(cmd), cmd
+        assert negar("Bash", {"command": cmd}) == frenos.GIT, cmd
+    for cmd in ["echo 'git push' | bash", "echo git push | sh"]:
+        assert negar("Bash", {"command": cmd}), cmd                # los frena la regla de tubería a un intérprete
+    # git nombrado como texto o patrón, aunque vaya entre comillas tras [ ( = …, sigue pasando.
+    for cmd in ["grep -rn \"\\['git'\" src", "jq '.[] | select(.name==\"git\")' package.json",
+                "python -m pytest -k \"git or frenos\"", "grep -rn \"git push\" README.md",
+                "sed -i 's/git push/x/' notas.txt", "python3 -c \"print('usa git aquí')\"", "ls src/git -la"]:
+        assert not frenos.ejecuta_git(cmd), cmd

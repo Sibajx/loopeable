@@ -408,7 +408,48 @@ _SUBPREFIJOS = {("uv", "run"): {"--extra", "--with", "--with-requirements", "--p
                 ("poetry", "run"): set(), ("pipenv", "run"): set(), ("pdm", "run"): set(), ("hatch", "run"): set(),
                 ("pnpm", "exec"): set(), ("pnpm", "dlx"): set(), ("npm", "exec"): {"-c", "--call", "-p"},
                 ("yarn", "dlx"): set(), ("bun", "x"): set(), ("bundle", "exec"): set(), ("cargo", "run"): set()}
-_PALABRAS_SHELL = {"!", "{", "}", "if", "then", "else", "elif", "do", "while", "until", "fi", "done"}
+_PALABRAS_SHELL = {"!", "{", "}", "if", "then", "else", "elif", "do", "while", "until", "fi", "done", "coproc"}
+# Comandos que solo leen o muestran sus argumentos como datos: ni corren otro comando ni el texto que reciben
+# (`grep -rn "git push" docs`, `echo 'usa git'`, `jq 'select(.name=="git")'`). Con cualquier otro, un argumento que
+# es un comando de git (`flock l git push`, `watch 'git status'`, `perl -e 'system "git push"'`) se niega.
+_DATOS = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "ack-grep", "echo", "printf", "jq", "yq", "gojq", "jaq", "xq",
+          "ls", "cat", "head", "tail", "wc", "sort", "uniq", "cut", "tr", "diff", "cmp", "test", "[", "touch", "mkdir",
+          "file", "stat", "basename", "dirname", "realpath", "readlink", "column", "less", "more", "nl", "man",
+          "which", "type", "whereis", "true", "false", ":", "cd", "pushd", "rm", "rmdir", "cp", "mv", "ln"}
+# Subcomandos de git (y opciones globales, `git -C x push`): tras la palabra git, dicen que es un comando de git y no
+# texto (`pytest -k "git or frenos"` no lo es).
+_GIT_SUB = {"push", "pull", "fetch", "commit", "add", "rm", "mv", "status", "log", "diff", "show", "checkout", "switch",
+            "branch", "merge", "rebase", "reset", "revert", "tag", "stash", "clone", "init", "remote", "config",
+            "update-ref", "symbolic-ref", "cherry-pick", "restore", "worktree", "submodule", "gc", "am", "apply",
+            "bisect", "blame", "clean", "describe", "format-patch", "grep", "ls-files", "ls-tree", "ls-remote", "notes",
+            "reflog", "rev-parse", "rev-list", "send-email", "shortlog", "sparse-checkout", "filter-branch",
+            "filter-repo", "fsck", "archive", "bundle", "cat-file", "hash-object", "read-tree", "write-tree",
+            "commit-tree", "mktag", "replace", "prune", "repack", "maintenance", "credential", "lfs", "subtree",
+            "pack-refs", "update-index", "fast-import", "hook", "var", "help", "version"}
+
+
+def _es_comando_git(palabras: list[str], k: int) -> bool:
+    """Si `palabras[k]` es git (o un comodín que lo alcanza) seguido de un subcomando o de una opción global: así
+    se lee un comando de git escrito como argumento de otro (`flock l git push`), no un `git` suelto como texto."""
+    if not _es_git(palabras[k]) or ("/" in palabras[k] and not palabras[k].startswith("/")):
+        return False                                       # src/git: una carpeta del proyecto, no el binario
+    sig = palabras[k + 1] if k + 1 < len(palabras) else ""
+    return sig in _GIT_SUB or bool(re.fullmatch(r"-[CcpP]|--[a-z][\w-]*(=.*)?", sig, re.S))
+
+
+def _git_en_texto(texto: str, prof: int) -> bool:
+    """Si un texto que otro comando podría correr como código (`watch 'git status'`, el `-e` de perl, una cadena de
+    un script) lleva un comando de git: git en posición de comando seguido de un subcomando u opción, en cualquier
+    nivel de comillas."""
+    if prof > 6:
+        return True
+    for seg in _segmentos(texto):
+        for k, w in enumerate(seg):
+            if _es_comando_git(seg, k):
+                return True
+            if re.search(r"\s|[;&|()`]", w) and _git_en_texto(w, prof + 1):
+                return True
+    return False
 _SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "busybox", "script"}
 _FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "--exec", "--exec-batch"}
 
@@ -457,16 +498,32 @@ def _segmentos(texto: str) -> list[list[str]]:
     return segmentos + [actual]
 
 
+def _solo_datos(cmd: str) -> bool:
+    """Si cada comando simple es de _DATOS (sin sustituciones `$(…)` ni `` ` ``, que corren otra cosa)."""
+    if _sustituciones(cmd):
+        return False
+    for seg in _segmentos(cmd):
+        palabras = [w for w in seg if not re.fullmatch(r"[A-Za-z_]\w*=.*", w, re.S) and w not in _PALABRAS_SHELL]
+        if palabras and Path(palabras[0]).name not in _DATOS:
+            return False
+    return True
+
+
 def ejecuta_git(cmd: str, prof: int = 0) -> bool:
     """Si el comando corre git: la palabra en posición de comando (al inicio o tras ; | & ( && || $( `, tras
     asignaciones `X=1`, palabras del shell como `then`/`do`/`!`, y tras prefijos que corren otro comando: env, time,
     exec, command, xargs, nice, timeout, `uv run`, `find -exec`…), dentro de `bash -c "…"`/`eval`/`<<<`, en
-    cualquier lugar de una sustitución `$(…)`, como valor de una asignación o alias (`G=git`), o como cadena literal
-    de un script (`subprocess.run(['git', …])`, `os.system("git push")`). Nombrar git como argumento
-    (`grep -rn git src`, `ls src/git/`, `pytest -k git`) no cuenta."""
+    cualquier lugar de una sustitución `$(…)`, como valor de una asignación o alias (`G=git`), como cadena literal
+    de un script (`subprocess.run(['git', …])`, `os.system("git push")`), o como comando de git (git y un subcomando)
+    entre los argumentos de cualquier comando que no sea de _DATOS (`flock l git push`, `watch 'git status'`,
+    `perl -e 'system "ls; git push"'`). Nombrar git como argumento (`grep -rn git src`, `ls src/git/`,
+    `pytest -k "git or x"`, `jq 'select(.name=="git")'`) no cuenta."""
     if prof > 6:
         return True                                        # anidado de más: mejor negar
-    if re.search(r"[\[(,={$]\s*['\"]\s*(\S*/)?" + _GIT, cmd) or re.search(r"\$\{[^}]*git(?![\w.-])", cmd):
+    # La cadena literal de un script (`['git', …]`, `("git push")`) solo cuenta si algún comando puede correr código:
+    # en `grep -rn "\['git'" src` o `jq 'select(.name=="git")'` es un patrón o un filtro.
+    if (re.search(r"[\[(,={$]\s*['\"]\s*(\S*/)?" + _GIT, cmd) and not _solo_datos(cmd)) or \
+            re.search(r"\$\{[^}]*git(?![\w.-])", cmd):
         return True
     if any(re.search(_GIT, s) for s in _sustituciones(cmd)):
         return True
@@ -489,6 +546,8 @@ def _git_en_segmento(seg: list[str], prof: int) -> bool:
             return ejecuta_git(w[3:] or (seg[i + 1] if i + 1 < len(seg) else ""), prof + 1)
         if _es_git(w):
             return True
+        if re.search(r"\s|[;&|()`]", w) and _git_en_texto(w, prof + 1):
+            return True                                    # watch 'git status': el comando llega como un texto
         nombre = Path(w).name
         resto = seg[i + 1:]
         if "<<<" in resto:                                 # bash <<< "git push"
@@ -510,12 +569,19 @@ def _git_en_segmento(seg: list[str], prof: int) -> bool:
             valores, i = _SUBPREFIJOS[sub], i + 2
         elif nombre in _PREFIJOS:
             valores, i = _PREFIJOS[nombre], i + 1
-        else:
+        elif nombre in _DATOS:
             return False
+        else:
+            # Cualquier otro comando puede correr lo que recibe (flock l git push, chrt 0 git push, perl -e '…'):
+            # un comando de git entre sus argumentos, sueltos o dentro de un texto, se niega.
+            return any(_es_comando_git(resto, k) or (re.search(r"\s|[;&|()`]", a) and _git_en_texto(a, prof + 1))
+                       for k, a in enumerate(resto))
         # Opciones del prefijo (y el valor de las que lo toman), luego `timeout 5`/`nice 10`: un número o duración.
         while i < len(seg) and seg[i].startswith("-") and seg[i] != "-":
             if nombre == "env" and seg[i] in ("-S", "--split-string") and i + 1 < len(seg):
                 return ejecuta_git(seg[i + 1], prof + 1)   # env -S "git push"
+            if nombre == "env" and (m := re.fullmatch(r"(?:-S|--split-string=)(.+)", seg[i], re.S)):
+                return ejecuta_git(m.group(1), prof + 1)   # env -S'git push', pegado
             if seg[i] == "--":
                 i += 1
                 break
