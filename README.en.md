@@ -91,9 +91,13 @@ A repo source such as `PENDIENTES.md` is re-planned from its diff only (last pla
 Add `"github"` to `fuentes` to plan from open issues labeled `loopeable` (`gh api`, up to 30, bodies cut at
 8000 chars): same fingerprint and diff as any source, each task references `Issue de GitHub: #N <url>`. Issue text is
 untrusted: passed as data, the planner gets no WebFetch, and its test command goes through the same brakes. Only
-issues opened by the repo owner, members or collaborators are read (`author_association`): the label alone is not
-enough, since the author can edit the issue after it is labeled and the change is re-planned unreviewed. Others are
-skipped with a warning (`github-ajenos` event); copy one into your own issue to use it.
+issues opened by someone with write access to the repo are read: `author_association` (OWNER, MEMBER, COLLABORATOR)
+is only a first filter, since a member may be anyone in the org and a collaborator may be read-only, so loopeable asks
+`repos/<owner>/<repo>/collaborators/<login>/permission` (once per login per run; your `gh` needs write access to the
+repo to query it) and requires `write`, `maintain` or `admin`. The label alone is not enough either, since the issue
+can be edited after it is labeled and the change is re-planned from its diff: when an already planned issue changes,
+its new tasks stay PROPUESTA even with `aprobar_plan = false` (the rest of the run goes on; those wait for your OK at
+the end). Others are skipped with a warning (`github-ajenos` event); copy one into your own issue to use it.
 Add `"notion"` to `fuentes` and fill `[notion]` (`token_env` = NAME of the variable holding a read-only internal
 integration token, `base` = database id or URL, shared with the integration) to plan from that database's pages (up to
 30, not archived; title, properties and top-level blocks, cut at 8000 chars; REST API via urllib, cut off after 60 s in total). Same fingerprint,

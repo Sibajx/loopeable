@@ -153,10 +153,14 @@ recortado a 8000 caracteres; se consulta al planear y como mucho cada 5 min dura
 cualquier otra: copia en `.loopeable/github/issue-N.md`, huella para no replanear y diff si el issue cambia. Cada
 tarea lleva `Issue de GitHub: #N <url>` y origen `GitHub #N`. Su texto es de terceros: va como datos (sin `<<<`/`>>>`
 que cierren el bloque), el planificador no tiene WebFetch (ni sus subagentes) y la prueba propia pasa por los mismos
-frenos. Solo entran issues abiertos por el dueño, miembros o colaboradores del repo (`author_association` OWNER,
-MEMBER o COLLABORATOR): la etiqueta sola no basta, porque quien abrió el issue puede editarlo después y el cambio se
-replanea sin revisión. Los demás se ignoran con un aviso (evento `github-ajenos`); para usar uno, cópialo a un issue
-tuyo. Si `gh` falla o no está, avisa y sigue sin ellos.
+frenos. Solo entran issues abiertos por alguien con permiso de escritura en el repo: `author_association` OWNER,
+MEMBER o COLLABORATOR es el primer filtro, pero no basta (MEMBER es cualquiera de la organización y un colaborador
+puede ser de solo lectura), así que loopeable pide a la API `repos/<owner>/<repo>/collaborators/<login>/permission`
+(una vez por login en cada corrida; tu `gh` necesita acceso de escritura al repo para consultarlo) y exige `write`,
+`maintain` o `admin`. La etiqueta sola tampoco basta, porque quien abrió el issue puede editarlo después y el cambio se
+replanea por diff: si un issue ya planeado cambia, sus tareas nuevas quedan PROPUESTA aunque `aprobar_plan = false`
+(el resto de la corrida sigue y esas esperan tu OK al final). Los demás issues se ignoran con un aviso (evento
+`github-ajenos`); para usar uno, cópialo a un issue tuyo. Si `gh` falla o no está, avisa y sigue sin ellos.
 Con `"notion"` en `fuentes` y `[notion]` lleno, las páginas de esa base de datos (hasta 30, sin las archivadas; título,
 propiedades y bloques de primer nivel, recortado a 8000 caracteres) son fuentes igual que los issues: copia en
 `.loopeable/notion/pagina-<id>.md`, huella y diff, `Página de Notion: <url>` en cada tarea, mismos frenos (datos, sin

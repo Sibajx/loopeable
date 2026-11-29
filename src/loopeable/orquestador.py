@@ -74,7 +74,10 @@ GH_MAX_TEXTO = 8000
 GH_CADA = 300           # segundos entre consultas a gh en una misma corrida
 # Solo issues abiertos por gente con acceso al repo: quien abre el issue lo puede editar después de que le pongan la
 # etiqueta, y el cambio se replanea por diff sin que nadie lo revise. Un issue de terceros se copia a uno propio.
+# `author_association` es solo el primer filtro (MEMBER es cualquiera de la organización, COLLABORATOR puede ser de
+# solo lectura): el permiso real se pide a la API (collaborators/<login>/permission) y tiene que ser de escritura.
 GH_AUTORES = {"OWNER", "MEMBER", "COLLABORATOR"}
+GH_PERMISOS = {"admin", "maintain", "write"}
 NOTION_CADA = 300       # lo mismo para la API de Notion (topes de páginas y texto en notion.py)
 USD_PISO = 0.01         # ninguna sesión arranca con menos de un centavo, aunque los mínimos de la config sean 0
                         # (max_budget_usd = 0 el SDK puede leerlo como sin tope)
@@ -131,6 +134,7 @@ class Orquestador:
         self._gh: tuple[float, list[Path]] | None = None   # (cuándo, archivos) de la última consulta a gh
         self._gh_avisado = False
         self._gh_ajenos: list[int] = []                    # issues ignorados por su autor (para avisar una vez)
+        self._gh_permisos: dict[str, bool] = {}            # login → puede escribir en el repo (caché de la corrida)
         self._notion: tuple[float, list[Path]] | None = None   # lo mismo para la base de Notion
         self._notion_avisado = False
         self._notion_ajenas: list[str] = []                # páginas ignoradas por su autor (para avisar una vez)
@@ -430,24 +434,47 @@ class Orquestador:
                 r.append(self.raiz / f)
         return r
 
+    def _gh_api(self, *args: str):
+        """`gh api …` en la raíz, sin preguntas; el JSON de la respuesta. RuntimeError o ValueError si falla."""
+        try:
+            p = subprocess.run(["gh", "api", *args], cwd=self.raiz, capture_output=True, text=True, timeout=60,
+                               stdin=subprocess.DEVNULL, env={**avisos.entorno_gh(), "GH_PROMPT_DISABLED": "1"})
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise RuntimeError(str(e)) from None
+        if p.returncode:
+            ultima = (p.stderr or p.stdout).strip().splitlines()
+            raise RuntimeError(ultima[-1] if ultima else f"código {p.returncode}")
+        return json.loads(p.stdout or "null")
+
+    def _gh_puede_escribir(self, login) -> bool:
+        """Si `login` tiene permiso de escritura (write, maintain o admin) en el repo, según la API; con caché por
+        login durante la corrida. Un login raro o una consulta que falla (404 si no es colaborador) cuentan como no,
+        y el fallo no se guarda en la caché (se reintenta en la próxima consulta, cada GH_CADA)."""
+        if not isinstance(login, str) or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", login):
+            return False
+        if login not in self._gh_permisos:
+            try:
+                d = self._gh_api(f"repos/{{owner}}/{{repo}}/collaborators/{login}/permission")
+            except (RuntimeError, ValueError):
+                return False
+            d = d if isinstance(d, dict) else {}
+            self._gh_permisos[login] = (d.get("role_name") in GH_PERMISOS
+                                        or d.get("permission") in GH_PERMISOS)
+        return self._gh_permisos[login]
+
     def _fuentes_github(self) -> list[Path]:
-        """Issues abiertos con la etiqueta `loopeable` y autor con acceso al repo (GH_AUTORES), cada uno en
-        .loopeable/github/issue-N.md: así pasan por la misma huella, copia y diff que cualquier fuente del repo.
-        Si gh falla, avisa una vez y sigue sin ellos. `gh issue list --json` no da `authorAssociation`: va por la API."""
+        """Issues abiertos con la etiqueta `loopeable` y autor con permiso de escritura en el repo (GH_AUTORES como
+        primer filtro y después la API de permisos), cada uno en .loopeable/github/issue-N.md: así pasan por la misma
+        huella, copia y diff que cualquier fuente del repo. Si gh falla, avisa una vez y sigue sin ellos.
+        `gh issue list --json` no da `authorAssociation`: va por la API."""
         if self._gh and time.time() - self._gh[0] < GH_CADA:
             return self._gh[1]
-        cmd = ["gh", "api", "-X", "GET", "repos/{owner}/{repo}/issues", "-f", f"labels={GH_ETIQUETA}",
-               "-f", "state=open", "-f", "per_page=100"]
         try:
-            p = subprocess.run(cmd, cwd=self.raiz, capture_output=True, text=True, timeout=60,
-                               stdin=subprocess.DEVNULL, env={**avisos.entorno_gh(), "GH_PROMPT_DISABLED": "1"})
-            if p.returncode:
-                ultima = (p.stderr or p.stdout).strip().splitlines()
-                raise RuntimeError(ultima[-1] if ultima else f"código {p.returncode}")
-            issues = json.loads(p.stdout or "[]")
+            issues = self._gh_api("-X", "GET", "repos/{owner}/{repo}/issues", "-f", f"labels={GH_ETIQUETA}",
+                                  "-f", "state=open", "-f", "per_page=100")
             if not isinstance(issues, list):
                 raise ValueError("gh no devolvió una lista")
-        except (OSError, subprocess.TimeoutExpired, RuntimeError, ValueError) as e:
+        except (RuntimeError, ValueError) as e:
             if not self._gh_avisado:
                 self._gh_avisado = True
                 self.log(f"⚠️  No pude leer los issues de GitHub (`gh api`): {e}; sigo sin ellos")
@@ -459,14 +486,18 @@ class Orquestador:
         archivos = []
         validos = [i for i in issues if isinstance(i, dict) and str(i.get("number", "")).isdigit()
                    and "pull_request" not in i]                 # la API de issues también trae los PR
-        ajenos = sorted(int(i["number"]) for i in validos if i.get("author_association") not in GH_AUTORES)
+        candidatos = [i for i in sorted(validos, key=lambda i: int(i["number"]))
+                      if i.get("author_association") in GH_AUTORES][:GH_MAX_ISSUES]
+        propios = [i for i in candidatos
+                   if self._gh_puede_escribir(i["user"].get("login") if isinstance(i.get("user"), dict) else None)]
+        ajenos = sorted([int(i["number"]) for i in validos if i.get("author_association") not in GH_AUTORES]
+                        + [int(i["number"]) for i in candidatos if i not in propios])
         if ajenos and ajenos != self._gh_ajenos:
             self._gh_ajenos = ajenos
-            self.log(f"⚠️  Issues con la etiqueta `{GH_ETIQUETA}` abiertos por alguien sin acceso al repo, ignorados: "
-                     + ", ".join(f"#{n}" for n in ajenos) + " (cópialos a un issue tuyo)")
+            self.log(f"⚠️  Issues con la etiqueta `{GH_ETIQUETA}` abiertos por alguien sin permiso de escritura en el "
+                     "repo, ignorados: " + ", ".join(f"#{n}" for n in ajenos) + " (cópialos a un issue tuyo)")
             self.est.evento("plan", "github-ajenos", " ".join(map(str, ajenos)))
-        for i in sorted((i for i in validos if i.get("author_association") in GH_AUTORES),
-                        key=lambda i: int(i["number"]))[:GH_MAX_ISSUES]:
+        for i in propios:
             ruta = carpeta / f"issue-{int(i['number'])}.md"
             texto = texto_issue(i)
             if not ruta.is_file() or ruta.read_text() != texto:
@@ -474,7 +505,8 @@ class Orquestador:
             n, url = int(i["number"]), str(i.get("html_url") or "")
             url = url if re.fullmatch(r"https://[^\s<>]+", url) else ""
             self._externas[ruta] = {"nombre": f"issue #{n} de GitHub", "origen": f"GitHub #{n}",
-                                    "ref": f"Issue de GitHub: #{n}" + (f" {url}" if url else "")}
+                                    "ref": f"Issue de GitHub: #{n}" + (f" {url}" if url else ""),
+                                    "cambio_propone": True}
             archivos.append(ruta)
         for viejo in carpeta.glob("issue-*.md"):        # cerrado, sin la etiqueta o ajeno: deja de ser fuente
             if viejo not in archivos:
@@ -588,6 +620,11 @@ class Orquestador:
                 continue
             por_titulo = {}
             estado_inicial = "PROPUESTA" if self.cfg["puertas"]["aprobar_plan"] else "PENDIENTE"
+            if externa and externa.get("cambio_propone") and self.est.huella_fuente(str(p)) is not None:
+                # Un issue ya planeado cambió después del planeo (cualquiera con permiso puede editarlo, no solo
+                # quien lo abrió): lo nuevo espera tu OK aunque aprobar_plan sea false.
+                estado_inicial = "PROPUESTA"
+                self.log(f"   {nombre} cambió después de planearlo: sus tareas nuevas esperan tu OK")
             recortado = False
             for t in r.datos.get("tareas", []):
                 if len(self.est.todas()) >= self.L["tareas"]:
@@ -1189,7 +1226,10 @@ class Orquestador:
             texto = texto_plan(propuestas, e)
             self.log(f"\n📝 Plan listo, esperando tu OK:\n{texto}\n\nApruébalo con: loopeable aprobar todas")
             self.avisar("loopeable: plan listo para aprobar", texto + self._como_ordenar())
-            if not await self.esperar_ordenes():
+            # Con aprobar_plan = false solo quedan PROPUESTA las de un issue que cambió: lo demás corre igual y lo
+            # propuesto se espera al final, como una DECISIÓN.
+            sigue = not self.cfg["puertas"]["aprobar_plan"] and self.est.listas()
+            if not sigue and not await self.esperar_ordenes():
                 return self.resumen("esperando aprobación del plan")
 
         activas: dict[str, asyncio.Task] = {}
