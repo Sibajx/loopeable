@@ -121,7 +121,8 @@ Perfiles incluidos: `generico`, `python`, `security-suite`, `firmware-esp32`. Un
 
 **Corre los agentes dentro de Docker** si el proyecto tiene algo valioso cerca: los agentes tienen Bash.
 `docker/` trae una imagen que solo ve el proyecto montado, corre sin privilegios y, con el firewall, solo sale a
-Anthropic, GitHub, PyPI y npm:
+Anthropic, GitHub, PyPI y npm por IPv4 (IPv6 queda cerrado). Si al arrancar api.anthropic.com no responde, el
+contenedor sale con error en vez de correr sin salida a la API:
 ```bash
 PROYECTO=$PWD docker compose -f ~/loopeable/docker/compose.yml run --rm loopeable correr
 ```

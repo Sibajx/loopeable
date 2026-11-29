@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Deja salir al contenedor solo a los dominios de la lista (más los de LOOPEABLE_DOMINIOS_EXTRA y los de los avisos
 # que use [avisos] del loopeable.toml). DNS solo al resolvedor de Docker. Todo lo demás se rechaza.
+# IPv6 se rechaza entero (las listas son solo IPv4). Al final comprueba que example.com no responde y que
+# api.anthropic.com sí; si no, sale con error y entrada.sh no arranca loopeable.
 # Inspirado en el devcontainer de referencia de Claude Code.
 set -euo pipefail
 
@@ -25,7 +27,13 @@ ipset create permitidos hash:net
 
 for d in "${DOMINIOS[@]}"; do
   [ -z "$d" ] && continue
-  for ip in $(dig +short A "$d" | grep -E '^[0-9.]+$'); do
+  # Un fallo pasajero de DNS deja la lista vacía sin error (el for no ve el estado de dig): hasta 3 intentos.
+  for intento in 1 2 3; do
+    ips=$(dig +short A "$d" 2>/dev/null | grep -E '^[0-9.]+$' || true)
+    [ -n "$ips" ] && break
+    sleep 2
+  done
+  for ip in $ips; do
     ipset add permitidos "$ip" -exist
   done
 done
@@ -45,7 +53,21 @@ iptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
 iptables -A OUTPUT -m set --match-set permitidos dst -j ACCEPT
 iptables -A OUTPUT -j REJECT --reject-with icmp-admin-prohibited
 
+# IPv6: solo loopback. Si ip6tables no funciona y el contenedor tiene IPv6 global, no se arranca sin filtro.
+if ip6tables -F OUTPUT 2>/dev/null; then
+  ip6tables -A OUTPUT -o lo -j ACCEPT
+  ip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
+  ip6tables -A OUTPUT -j REJECT
+  ip6tables -P OUTPUT DROP
+elif awk '$6 != "lo" && $4 !~ /^(20|10)$/ {f=1} END {exit !f}' /proc/net/if_inet6 2>/dev/null; then
+  echo "firewall: el contenedor tiene IPv6 y ip6tables no funciona; desactiva IPv6 en la red de Docker" >&2; exit 1
+fi
+
 if curl -fsS --max-time 5 https://example.com >/dev/null 2>&1; then
   echo "firewall: example.com respondió y no debía" >&2; exit 1
+fi
+# Cualquier respuesta HTTP (también un 404) vale: lo que importa es que haya conexión.
+if ! curl -sS --max-time 10 -o /dev/null https://api.anthropic.com; then
+  echo "firewall: api.anthropic.com no responde (¿falló el DNS al arrancar?)" >&2; exit 1
 fi
 echo "firewall: salida limitada a ${#DOMINIOS[@]} dominios"

@@ -1,6 +1,8 @@
 """Revisa la imagen Docker sin construirla: .dockerignore, instalación desde uv.lock y etiquetas exactas."""
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -80,3 +82,38 @@ def test_alto_de_systemd_no_deja_el_contenedor_huerfano():
     for clave in ("ExecStop", "ExecStopPost"):              # systemd expande `$x`: en la unidad va `$$x`
         assert "$" not in lineas[clave].replace("$$", ""), clave
     assert re.search(r"^\s*init:\s*true", (RAIZ / "docker" / "compose.yml").read_text(), re.M)
+
+
+FALSOS = {   # binarios falsos: curl solo llega a api.anthropic.com si su IP quedó en el ipset
+    "iptables": 'exit 0',
+    "ip6tables": 'echo "$*" >> "$LOG/ip6"',
+    "ipset": '[ "$1" = add ] && echo "$3" >> "$LOG/ipset"; exit 0',
+    "dig": 'echo "$3" >> "$LOG/dig"; case " $DIG_FALLA " in *" $3 "*) exit 9;; esac\n'
+           '[ "$3" = api.anthropic.com ] && echo 160.79.104.10 || echo 1.2.3.4',
+    "curl": 'case "$*" in *api.anthropic.com*) grep -qx 160.79.104.10 "$LOG/ipset" 2>/dev/null;; *) exit 7;; esac',
+    "jq": 'exit 0',
+    "sleep": 'exit 0',
+}
+
+
+def _correr_firewall(tmp_path, dig_falla="", script=RAIZ / "docker" / "firewall.sh"):
+    tmp_path.mkdir()
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    for nombre, cuerpo in FALSOS.items():
+        (bin_ / nombre).write_text(f"#!/bin/bash\n{cuerpo}\n")
+        (bin_ / nombre).chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "LOG": str(tmp_path), "DIG_FALLA": dig_falla,
+           "LOOPEABLE_TOML": "/nada", "LOOPEABLE_DOMINIOS_EXTRA": ""}
+    return subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True)
+
+
+def test_firewall_comprueba_la_api_y_cierra_ipv6(tmp_path):
+    bien = _correr_firewall(tmp_path / "bien")
+    assert bien.returncode == 0, bien.stderr
+    ip6 = (tmp_path / "bien" / "ip6").read_text()
+    assert "-P OUTPUT DROP" in ip6 and "-A OUTPUT -o lo -j ACCEPT" in ip6
+
+    mal = _correr_firewall(tmp_path / "mal", dig_falla="api.anthropic.com")    # DNS caído: el ipset sin Anthropic
+    assert mal.returncode != 0 and "api.anthropic.com no responde" in mal.stderr
+    assert (tmp_path / "mal" / "dig").read_text().split().count("api.anthropic.com") == 3   # reintenta
