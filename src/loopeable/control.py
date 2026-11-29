@@ -15,7 +15,7 @@ import urllib.request
 from datetime import datetime
 
 from . import avisos
-from .estado import REINICIO_MANUAL, origen_externo
+from .estado import MAX_PRUEBA, REINICIO_MANUAL, origen_externo
 
 MAX_RESPUESTA = 2000        # caracteres de una respuesta a DECISIÓN
 MAX_UPDATES = 50            # mensajes de Telegram por consulta
@@ -63,9 +63,9 @@ def aprobar(est, texto: str, hasta: float) -> tuple[list[str], list[str]]:
     ts = {t["id"]: t for t in est.todas()}
     if texto in ("", "todas", "todo"):
         vistas = [i for i, t in ts.items() if t["estado"] == "PROPUESTA" and t["creado"] <= hasta]
-        ids = [i for i in vistas if not origen_externo(ts[i]["origen"])]
+        ids = [i for i in vistas if not origen_externo(ts[i])]
         malos = [f"{i} viene de {ts[i]['origen']} (texto de terceros): apruébala con «aprobar {i}»"
-                 for i in vistas if origen_externo(ts[i]["origen"])]
+                 for i in vistas if origen_externo(ts[i])]
     else:
         ids, malos = [], []
         for i in dict.fromkeys(x.strip() for x in texto.split(",") if x.strip()):
@@ -90,10 +90,18 @@ def afirmativa(texto: str) -> bool:
     return bool(palabras) and all(p in AFIRMATIVAS for p in palabras)
 
 
+def sin_aprobar(tid: str) -> str:
+    """Clave meta de una tarea que el planificador creó ya en DECISIÓN con [puertas] aprobar_plan: nunca pasó por la
+    aprobación del plan, así que contestarla la deja PROPUESTA, no en la cola (`responder`)."""
+    return f"sin-aprobar:{tid}"
+
+
 def responder(est, tid: str, respuesta: str) -> str | None:
     """DECISIÓN → PENDIENTE con la respuesta en el cuerpo. None si salió; si no, el motivo. Si la DECISIÓN era por
     archivos de control (orquestador._integrar), una respuesta afirmativa guarda la aprobación de ese contenido
-    exacto; cualquier otra la rechaza y la tarea se rehace de cero con tu respuesta."""
+    exacto; cualquier otra la rechaza y la tarea se rehace de cero con tu respuesta.
+    Si la DECISIÓN la pidió el planificador al crearla (`sin_aprobar`), queda PROPUESTA: contestar no es aprobar su
+    prueba propia ni, si viene de un issue o de Notion, su texto; se aprueba como cualquier otra."""
     try:
         t = est.tarea(tid)
     except KeyError:
@@ -106,18 +114,34 @@ def responder(est, tid: str, respuesta: str) -> str | None:
         est.poner_meta(f"control-pendiente:{tid}", "")
         est.evento(tid, "control-aprobado" if si else "control-rechazado", f"{respuesta[:200]} · {pendiente[:1000]}")
     est.evento(tid, REINICIO_MANUAL, "responder")   # vuelve a dar el reintento automático sobre la base nueva
+    sin_ok = bool(est.meta(sin_aprobar(tid)))
+    est.poner_meta(sin_aprobar(tid), "")
     est.cambiar(tid, cuerpo=t["cuerpo"] + f"\n\nRespuesta del dueño a «{t['nota']}»: {respuesta}",
-                estado="PENDIENTE", nota="", intentos=0)
+                estado="PROPUESTA" if sin_ok else "PENDIENTE", nota="", intentos=0)
     return None
+
+
+def texto_respondida(est, tid: str) -> str:
+    """Lo que se contesta tras un `responder` que salió: a la cola, o PROPUESTA (con su origen y prueba) si nunca se
+    aprobó."""
+    t = est.tarea(tid)
+    if t["estado"] != "PROPUESTA":
+        return f"{tid} vuelve a la cola con tu respuesta."
+    return (f"{tid} guardó tu respuesta y queda PROPUESTA: el planificador la creó pidiendo una decisión, sin pasar "
+            f"por la aprobación del plan. Apruébala con «aprobar {tid}».\n" + detalle_propuesta(t, "   "))
 
 
 def detalle_propuesta(t: dict, sangria: str = "     ") -> str:
     """Origen y prueba propia de una tarea, para el aviso de plan y `estado`: lo que aprobarla deja correr."""
-    externo = origen_externo(t.get("origen"))
+    externo = origen_externo(t)
     L = [f"{sangria}origen: {t.get('origen') or '(sin origen)'}" +
          (f" — texto de terceros: «ok» no la aprueba, usa «aprobar {t['id']}»" if externo else "")]
-    if t.get("prueba"):
-        L.append(f"{sangria}prueba propia (se ejecutará con bash): {t['prueba'][:300]}")
+    if prueba := t.get("prueba"):
+        # Entera: el planificador no guarda una de más de MAX_PRUEBA. Si una vieja la pasa, el corte se dice.
+        resto = len(prueba) - MAX_PRUEBA
+        L.append(f"{sangria}prueba propia (se ejecutará con bash): {prueba[:MAX_PRUEBA]}" +
+                 (f" [… y {resto} caracteres más que no se muestran: léela con `loopeable ver {t['id']}`]"
+                  if resto > 0 else ""))
     return "\n".join(L)
 
 
@@ -129,7 +153,7 @@ def texto_estado(est) -> str:
     L = [" · ".join(f"{k}: {v}" for k, v in cuenta.items()) or "sin tareas",
          f"Gasto: {est.gasto_total():.2f} USD"]
     L += [f"{t['id']} {t['estado']}: {t['titulo'][:80]}" + (f" — {t['nota'][:200]}" if t["nota"] else "") +
-          ("\n" + detalle_propuesta(t, "   ") if t["estado"] == "PROPUESTA" else "")
+          "\n" + detalle_propuesta(t, "   ")
           for t in ts if t["estado"] in ("PROPUESTA", "DECISIÓN")]
     return "\n".join(L)
 
@@ -143,7 +167,7 @@ def aplicar(est, carpeta, orden: tuple, hasta: float) -> tuple[str, bool]:
         return texto, bool(ids)
     if orden[0] == "responder":
         malo = responder(est, orden[1], orden[2])
-        return (f"Sin tocar: {malo}." if malo else f"{orden[1]} vuelve a la cola con tu respuesta."), not malo
+        return (f"Sin tocar: {malo}." if malo else texto_respondida(est, orden[1])), not malo
     if orden[0] == "parar":
         (carpeta / "PARAR").touch()
         return "loopeable parará al terminar las sesiones en curso.", True
@@ -239,7 +263,7 @@ def contestar_telegram(cfg: dict, texto: str) -> str | None:
     a = cfg["avisos"]
     try:
         _api_telegram(avisos.secreto(a.get("telegram_token_env") or ""), "sendMessage",
-                      {"chat_id": a["telegram_chat"], "text": texto[:4000]}, 10)
+                      {"chat_id": a["telegram_chat"], "text": avisos.texto_telegram(texto)}, 10)
         return None
     except Exception as e:
         return avisos._motivo(e)

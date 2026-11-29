@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import avisos, control, frenos, git_ops, ia, notion, roles
 from .config import ARCHIVO as CONFIG, avisos_plan, entorno_cuenta as config_entorno
-from .estado import REINICIO_MANUAL, Estado, estimar_costo, texto_estimado
+from .estado import MAX_PRUEBA, REINICIO_MANUAL, Estado, estimar_costo, texto_estimado
 from .verificar import detectar_pruebas, huella, prueba_en_worktree, verificar
 
 APRENDIZAJES = "LOOPEABLE-APRENDIZAJES.md"
@@ -654,6 +654,8 @@ class Orquestador:
                     break
                 prueba = prueba_en_worktree((t.get("prueba") or "").strip(), self.raiz)
                 bloqueo = frenos.comando_bloqueado(prueba, self.raiz, self.cfg["rutas"]["prohibidas"]) if prueba else None
+                if len(prueba) > MAX_PRUEBA:            # el aviso la muestra entera: nada se esconde tras un corte
+                    bloqueo = f"mide {len(prueba)} caracteres, más que los {MAX_PRUEBA} que se muestran al aprobar"
                 if bloqueo:
                     self.log(f"   ⚠️  la prueba propia de «{t['titulo']}» se descarta: {bloqueo}")
                     self.est.evento("plan", "prueba-bloqueada", f"{t['titulo']}: {bloqueo}")
@@ -664,9 +666,12 @@ class Orquestador:
                 por_titulo[t["titulo"]] = self.est.nueva(
                     t["titulo"], cuerpo, int(t.get("prioridad", 2)),
                     origen=externa["origen"] if externa else p.name,
-                    estado="DECISIÓN" if t.get("decision") else estado_inicial, prueba=prueba)
+                    estado="DECISIÓN" if t.get("decision") else estado_inicial, prueba=prueba,
+                    externo=bool(externa))
                 if t.get("decision"):
                     self.est.cambiar(por_titulo[t["titulo"]], nota=t["decision"])
+                    if estado_inicial == "PROPUESTA":   # se salta la aprobación: contestarla la deja PROPUESTA
+                        self.est.poner_meta(control.sin_aprobar(por_titulo[t["titulo"]]), "1")
             ids = {t["id"] for t in self.est.todas()}
             for t in r.datos.get("tareas", []):
                 if t["titulo"] not in por_titulo:

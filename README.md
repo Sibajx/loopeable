@@ -186,8 +186,12 @@ contesta «No entendí») y nada se ejecuta: la respuesta va al cuerpo de la tar
 **`ok` solo aprueba tareas de origen propio** (bandeja, archivos del repo): las de un issue de GitHub o una página de
 Notion las escribió otra persona y se aprueban solo con su ID (`aprobar T03`); la respuesta las nombra. El aviso del
 plan, `estado` y la terminal muestran por tarea su origen (`ideas.md`, `GitHub #7`, `Notion 1a2b3c4d`) y la prueba
-propia que correrá con bash. En la terminal, `loopeable aprobar todas` sigue aprobando todas, pero lista las de
-terceros; y con `"github"` o `"notion"` en `fuentes` y `aprobar_plan = false`, loopeable avisa al arrancar. Un
+propia que correrá con bash, entera (el planificador descarta una de más de 500 caracteres; si Telegram corta un
+aviso largo, el final lo dice). Lo externo lo marca el código al crear la tarea, no el nombre del origen: un archivo
+tuyo llamado `Notion ideas.md` sigue siendo tuyo. Una tarea que el planificador crea ya como ❓ DECISIÓN no se salta la
+puerta del plan: al contestarla (`responder T03: …`, aquí o en la terminal) queda PROPUESTA con tu respuesta, y la
+contestación muestra su origen y su prueba; se aprueba como las demás. En la terminal, `loopeable aprobar todas` sigue
+aprobando todas, pero lista las de terceros; y con `"github"` o `"notion"` en `fuentes` y `aprobar_plan = false`, loopeable avisa al arrancar. Un
 `ok` solo aprueba tareas creadas antes de escribirlo (con 2 minutos de margen por si tu reloj y el de GitHub o
 Telegram no coinciden), cada comentario se aplica una vez y lo escrito antes de
 encender `[control]` no cuenta. Con algo encendido, `correr` no corta al quedar solo PROPUESTA o DECISIÓN: espera tu

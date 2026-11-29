@@ -248,7 +248,7 @@ def main(argv=None):
             if est.tarea(i)["prueba"]:
                 print(f"{i} correrá su prueba propia: {est.tarea(i)['prueba']}")
         print(f"Aprobadas: {', '.join(ids) or 'ninguna'}. Corre `loopeable correr`.")
-        externas = [est.tarea(i) for i in ids if origen_externo(est.tarea(i)["origen"])]
+        externas = [est.tarea(i) for i in ids if origen_externo(est.tarea(i))]
         if externas and a.ids in ("", "todas", "todo"):
             # En la terminal «todas» sigue aprobando todo (eres tú, con el plan delante), pero lo de terceros se nombra.
             print("⚠️  Entre ellas hay tareas escritas por terceros (issues de GitHub, páginas de Notion); revísalas "
@@ -257,11 +257,11 @@ def main(argv=None):
         _rechazos(malos, estados)
         return
     if a.cmd == "responder":
-        from .control import responder
+        from .control import responder, texto_respondida
         t = _tarea(est, a.id)
         if responder(est, a.id, a.respuesta):
             sys.exit(f"{a.id} está {t['estado']}, no espera una decisión; no se tocó.")
-        print(f"{a.id} vuelve a la cola con tu respuesta.")
+        print(texto_respondida(est, a.id))
         return
     if a.cmd == "reintentar":
         estados = {"FALLÓ", "ESTANCADA", "NO_PUDE"}

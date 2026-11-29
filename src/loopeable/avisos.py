@@ -118,6 +118,18 @@ def revisar(cfg: dict) -> list[str]:
     return r
 
 
+MAX_TELEGRAM = 4000        # Telegram rechaza mensajes de más de 4096 caracteres
+
+
+def texto_telegram(texto: str) -> str:
+    """El mensaje de Telegram, cortado a MAX_TELEGRAM con una marca al final: en un plan largo, el origen y la prueba
+    propia de las últimas tareas no desaparecen sin que se note."""
+    if len(texto) <= MAX_TELEGRAM:
+        return texto
+    marca = "\n\n[… mensaje cortado: falta el resto; antes de aprobar, mira cada tarea con `loopeable ver Txx`]"
+    return texto[:MAX_TELEGRAM - len(marca)] + marca
+
+
 def avisar(cfg: dict, titulo: str, texto: str, urgente: bool = False) -> list[str]:
     """Manda el aviso por los canales configurados. Devuelve los fallos ("ntfy: HTTP 404"), vacío si salió."""
     a, fallos = cfg.get("avisos", {}), []
@@ -137,7 +149,7 @@ def avisar(cfg: dict, titulo: str, texto: str, urgente: bool = False) -> list[st
     token = _SECRETOS.get(nombre) or os.environ.get(nombre, "")
     if token and a.get("telegram_chat"):
         try:
-            datos = json.dumps({"chat_id": a["telegram_chat"], "text": f"{titulo}\n\n{texto}"[:4000]}).encode()
+            datos = json.dumps({"chat_id": a["telegram_chat"], "text": texto_telegram(f"{titulo}\n\n{texto}")}).encode()
             req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=datos,
                                          headers={"Content-Type": "application/json"})
             urllib.request.urlopen(req, timeout=10)

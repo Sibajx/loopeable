@@ -1532,6 +1532,7 @@ def test_issues_de_github_como_fuente_con_gh_falso(tmp_path, monkeypatch):
     assert estados(est) == {"escribe gh.txt hola": "HECHA"}
     t = est.todas()[0]
     assert t["origen"] == "GitHub #7" and "Issue de GitHub: #7 https://github.com/u/r/issues/7" in t["cuerpo"]
+    assert t["externo"] == 1
     assert t["prueba"] == "" and any(e["tipo"] == "prueba-bloqueada" for e in est.eventos("plan"))
     args = (tmp_path / "gh-args").read_text()
     assert "api -X GET repos/{owner}/{repo}/issues -f labels=loopeable -f state=open" in args
@@ -1712,6 +1713,7 @@ def test_base_de_notion_como_fuente_con_urllib_falso(tmp_path, monkeypatch):
     assert estados(est) == {"escribe notion.txt hola": "HECHA"}
     t = est.todas()[0]
     assert t["origen"] == "Notion fedcba98" and f"Página de Notion: {pagina['url']}" in t["cuerpo"]
+    assert t["externo"] == 1
     assert t["prueba"] == "" and any(e["tipo"] == "prueba-bloqueada" for e in est.eventos("plan"))
     assert [(u.rsplit("/v1", 1)[1], m) for u, m, _, _ in pedidos] == [
         (f"/databases/{base}/query", "POST"), (f"/blocks/{pid.replace('-', '')}/children?page_size=100", "GET")]

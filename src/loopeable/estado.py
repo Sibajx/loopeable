@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS tareas (
   id TEXT PRIMARY KEY, titulo TEXT, cuerpo TEXT, prioridad INTEGER, estado TEXT,
   depende TEXT, profundidad INTEGER, padre TEXT, intentos INTEGER DEFAULT 0,
   costo REAL DEFAULT 0, nota TEXT DEFAULT '', rama TEXT DEFAULT '', origen TEXT, creado REAL,
-  prueba TEXT DEFAULT ''
+  prueba TEXT DEFAULT '', externo INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS eventos (ts REAL, tarea TEXT, tipo TEXT, texto TEXT);
 CREATE TABLE IF NOT EXISTS fuentes (ruta TEXT PRIMARY KEY, huella TEXT, ts REAL);
@@ -30,13 +30,20 @@ TERMINALES = {"HECHA", "FALLÓ", "ESTANCADA", "NO_PUDE"}
 # se cuenta desde el último (orquestador.loop_tarea), así cada vuelta manual a la cola trae el suyo.
 REINICIO_MANUAL = "reinicio-manual"
 
-# Origen que pone el código (orquestador._fuentes_github/_fuentes_notion), nunca el planificador: texto de terceros.
+# Origen que pone el código (orquestador._fuentes_github/_fuentes_notion), nunca el planificador. Solo sirve para
+# marcar las tareas de un estado.db anterior a la columna `externo`: el origen de una fuente propia es el nombre del
+# archivo, que eliges tú y puede empezar igual («Notion ideas.md»).
 ORIGENES_EXTERNOS = ("GitHub #", "Notion ")
 
+# Largo máximo de la prueba propia: más larga, el planificador la pierde (orquestador.planear). Así el aviso del plan y
+# `estado` la muestran entera y nada se esconde tras el corte.
+MAX_PRUEBA = 500
 
-def origen_externo(origen: str | None) -> bool:
-    """True si la tarea salió de un issue de GitHub o una página de Notion (no de tu bandeja ni de un archivo tuyo)."""
-    return (origen or "").startswith(ORIGENES_EXTERNOS)
+
+def origen_externo(t: dict) -> bool:
+    """True si la tarea salió de un issue de GitHub o una página de Notion (no de tu bandeja ni de un archivo tuyo).
+    Lo dice la columna `externo`, que pone el código al crearla, no el texto de su origen."""
+    return bool(t.get("externo"))
 
 
 def tipo_rechazo(motivo: str) -> str:
@@ -165,18 +172,24 @@ class Estado:
         columnas = {r[1] for r in self.db.execute("PRAGMA table_info(tareas)")}
         if "prueba" not in columnas:              # estado.db de una versión anterior
             self.db.execute("ALTER TABLE tareas ADD COLUMN prueba TEXT DEFAULT ''")
+        if "externo" not in columnas:             # antes se deducía del texto del origen: se marca igual una vez
+            self.db.execute("ALTER TABLE tareas ADD COLUMN externo INTEGER DEFAULT 0")
+            self.db.execute("UPDATE tareas SET externo=1 WHERE " + " OR ".join("substr(origen,1,?)=?"
+                                                                                for _ in ORIGENES_EXTERNOS),
+                            [x for o in ORIGENES_EXTERNOS for x in (len(o), o)])
 
     # ── tareas ──
     def nueva(self, titulo: str, cuerpo: str, prioridad: int = 2, depende: list[str] | None = None,
               profundidad: int = 0, padre: str = "", origen: str = "", estado: str = "PENDIENTE",
-              prueba: str = "") -> str:
-        """`prueba` es el comando propio de la tarea; solo lo llena el planificador, nunca el texto libre."""
+              prueba: str = "", externo: bool = False) -> str:
+        """`prueba` es el comando propio de la tarea; solo lo llena el planificador, nunca el texto libre. `externo`:
+        salió de un issue de GitHub o una página de Notion (texto de terceros); lo pone el código, nunca el origen."""
         n = self.db.execute("SELECT COUNT(*) FROM tareas").fetchone()[0] + 1
         tid = f"T{n:02d}"
         self.db.execute("INSERT INTO tareas (id,titulo,cuerpo,prioridad,estado,depende,profundidad,padre,origen,creado,"
-                        "prueba) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                        "prueba,externo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                         (tid, titulo, cuerpo, prioridad, estado, json.dumps(depende or []), profundidad, padre,
-                         origen, time.time(), prueba))
+                         origen, time.time(), prueba, int(bool(externo))))
         self.evento(tid, "creada", titulo)
         return tid
 
