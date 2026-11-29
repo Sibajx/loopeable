@@ -91,7 +91,7 @@ enough, since the author can edit the issue after it is labeled and the change i
 skipped with a warning (`github-ajenos` event); copy one into your own issue to use it.
 Add `"notion"` to `fuentes` and fill `[notion]` (`token_env` = NAME of the variable holding a read-only internal
 integration token, `base` = database id or URL, shared with the integration) to plan from that database's pages (up to
-30, not archived; title, properties and top-level blocks, cut at 8000 chars; REST API via urllib). Same fingerprint,
+30, not archived; title, properties and top-level blocks, cut at 8000 chars; REST API via urllib, cut off after 60 s in total). Same fingerprint,
 diff and brakes as issues; each task references `Página de Notion: <url>`. The token is removed from the environment at
 start (in Docker, `NOTION_TOKEN` goes in the secrets file and the firewall opens `api.notion.com`).
 From your phone (`[control]`, off by default): approve the plan and answer decisions with a comment on the

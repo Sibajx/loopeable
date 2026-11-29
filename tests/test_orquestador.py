@@ -1667,6 +1667,37 @@ def test_base_de_notion_como_fuente_con_urllib_falso(tmp_path, monkeypatch):
             config.cargar(r)
 
 
+def test_notion_corta_la_lectura_al_pasar_el_tope_de_tiempo(monkeypatch):
+    # E05 (revisión): leer_base corre dentro del bucle asyncio; con la API lenta, 31 llamadas de 30 s lo
+    # congelarían ~15 min. Ninguna llamada espera más allá del tope total y al pasarlo corta con RuntimeError.
+    import io
+    import types
+    from loopeable import notion
+    reloj, timeouts = [1000.0], []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def urlopen(req, timeout=None):
+        timeouts.append(timeout)
+        reloj[0] += min(25, timeout)                    # cada llamada tarda 25 s o hasta su timeout
+        if req.full_url.endswith("/query"):
+            return Resp(json.dumps({"results": [{"object": "page", "id": f"{i:032x}", "properties": {}}
+                                                for i in range(1, 31)]}).encode())
+        return Resp(b'{"results": []}')
+
+    monkeypatch.setattr(notion, "time", types.SimpleNamespace(monotonic=lambda: reloj[0]))
+    monkeypatch.setattr(notion.urllib.request, "urlopen", urlopen)
+    with pytest.raises(RuntimeError, match=f"más de {notion.MAX_SEGUNDOS} s"):
+        notion.leer_base("tok", "0123456789abcdef0123456789abcdef")
+    assert timeouts == [30, 30, 10]                     # 60 s en total: la tercera solo espera lo que queda
+    assert reloj[0] - 1000 == notion.MAX_SEGUNDOS
+
+
 def test_estimado_de_costo_antes_de_aprobar_con_defectos_e_historia(tmp_path, capsys):
     from loopeable.estado import estimar_costo
     e = estimar_costo({}, 2, 5.0)                                         # sin historia: valores por defecto

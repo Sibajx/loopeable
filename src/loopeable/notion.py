@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 
@@ -21,6 +22,8 @@ MAX_PAGINAS = 30
 MAX_BLOQUES = 100
 MAX_TEXTO = 8000
 MAX_RESPUESTA = 5_000_000   # bytes por respuesta: una base enorme no llena la memoria
+TIMEOUT = 30                # segundos por llamada
+MAX_SEGUNDOS = 60           # tope de toda la lectura: corre dentro del bucle asyncio (como gh), no lo congela más
 
 
 def id_base(texto: str) -> str:
@@ -40,13 +43,17 @@ def _motivo(e: Exception) -> str:
     return type(e).__name__
 
 
-def _pedir(token: str, ruta: str, datos: dict | None = None) -> dict:
+def _pedir(token: str, ruta: str, datos: dict | None = None, limite: float | None = None) -> dict:
+    """Una llamada a la API; con `limite` (time.monotonic) el timeout no pasa de ahí."""
+    espera = TIMEOUT if limite is None else min(TIMEOUT, limite - time.monotonic())
+    if espera <= 0:
+        raise RuntimeError(f"tardó más de {MAX_SEGUNDOS} s")
     req = urllib.request.Request(
         API + ruta, data=None if datos is None else json.dumps(datos).encode(),
         method="GET" if datos is None else "POST",
         headers={"Authorization": f"Bearer {token}", "Notion-Version": VERSION, "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with urllib.request.urlopen(req, timeout=espera) as r:
             cuerpo = r.read(MAX_RESPUESTA + 1)
     except Exception as e:
         raise RuntimeError(_motivo(e)) from None
@@ -121,13 +128,15 @@ def texto_pagina(pagina: dict, bloques: list) -> str:
 
 
 def leer_base(token: str, base: str) -> list[dict]:
-    """Las páginas de la base (hasta MAX_PAGINAS, sin las archivadas): [{id, url, texto}]. RuntimeError si falla."""
+    """Las páginas de la base (hasta MAX_PAGINAS, sin las archivadas): [{id, url, texto}]. RuntimeError si falla o
+    si todo junto pasa de MAX_SEGUNDOS (con la API lenta, hasta 31 llamadas de 30 s bloquearían el bucle asyncio)."""
     base = id_base(base)
     if not base:
         raise RuntimeError("[notion] base no es un id de base válido")
     if not token:
         raise RuntimeError("la variable de [notion] token_env no está definida")
-    d = _pedir(token, f"/databases/{base}/query", {"page_size": MAX_PAGINAS})
+    limite = time.monotonic() + MAX_SEGUNDOS
+    d = _pedir(token, f"/databases/{base}/query", {"page_size": MAX_PAGINAS}, limite)
     paginas = []
     for p in (d.get("results") or [])[:MAX_PAGINAS]:
         if not isinstance(p, dict) or p.get("object") != "page" or p.get("archived") or p.get("in_trash"):
@@ -135,7 +144,7 @@ def leer_base(token: str, base: str) -> list[dict]:
         pid = id_base(p.get("id") or "")
         if not pid:
             continue
-        hijos = _pedir(token, f"/blocks/{pid}/children?page_size={MAX_BLOQUES}")
+        hijos = _pedir(token, f"/blocks/{pid}/children?page_size={MAX_BLOQUES}", limite=limite)
         url = str(p.get("url") or "")
         paginas.append({"id": pid, "texto": texto_pagina(p, (hijos.get("results") or [])[:MAX_BLOQUES]),
                         "url": url if re.fullmatch(r"https://(www\.)?notion\.so/[^\s<>]+", url) else ""})

@@ -154,7 +154,7 @@ tuyo. Si `gh` falla o no está, avisa y sigue sin ellos.
 Con `"notion"` en `fuentes` y `[notion]` lleno, las páginas de esa base de datos (hasta 30, sin las archivadas; título,
 propiedades y bloques de primer nivel, recortado a 8000 caracteres) son fuentes igual que los issues: copia en
 `.loopeable/notion/pagina-<id>.md`, huella y diff, `Página de Notion: <url>` en cada tarea, mismos frenos (datos, sin
-WebFetch) y aviso `notion-fallo` si la API falla. Crea una integración interna de Notion con solo «Leer contenido»,
+WebFetch) y aviso `notion-fallo` si la API falla o la lectura pasa de 60 s. Crea una integración interna de Notion con solo «Leer contenido»,
 comparte con ella la base y pon el token en la variable que nombra `token_env` (en Docker, `NOTION_TOKEN` va por el
 archivo de secretos y el firewall abre `api.notion.com`); loopeable la saca del entorno al arrancar, así no llega a los
 agentes. Quien pueda editar la base decide qué entra: usa una base dedicada.
