@@ -245,18 +245,21 @@ class Orquestador:
                     raise Freno(self.sin_saldo)
                 await cond.wait()
             self.reservado += usd_max
-        s = ia.Sesion(
-            rol=rol, prompt=prompt, cwd=cwd, modelo=modelo if modelo is not None else self.M.get(rol, ""),
-            herramientas=herramientas, editar=editar, esquema=esquema,
-            subagentes=roles.subagentes(subagentes, self.M.get("subagentes", ""), herramientas) if subagentes else None,
-            plugins=plugins or [],
-            hook_pre=frenos.hook(cwd, self.cfg["rutas"], lambda h, m, quien: self.est.evento(
-                tid, "negado", f"{rol}{' › subagente ' + quien if quien else ''} · {h}: {m}"), principal=self.raiz,
-                permitidos=permitidos or []),
-            usd_max=usd_max, turnos_max=self.L["turnos_por_sesion"],
-            env={**self.env, **self._tmp(cwd, editar)})
-        t0 = time.monotonic()
         try:
+            # Armar la sesión (hook, subagentes, TMPDIR) también va dentro del try: si lanza, la reserva se libera
+            # igual; si no, quedaría tomada para siempre y otra sesión esperaría en cond.wait() sin fin.
+            s = ia.Sesion(
+                rol=rol, prompt=prompt, cwd=cwd, modelo=modelo if modelo is not None else self.M.get(rol, ""),
+                herramientas=herramientas, editar=editar, esquema=esquema,
+                subagentes=(roles.subagentes(subagentes, self.M.get("subagentes", ""), herramientas)
+                            if subagentes else None),
+                plugins=plugins or [],
+                hook_pre=frenos.hook(cwd, self.cfg["rutas"], lambda h, m, quien: self.est.evento(
+                    tid, "negado", f"{rol}{' › subagente ' + quien if quien else ''} · {h}: {m}"),
+                    principal=self.raiz, permitidos=permitidos or []),
+                usd_max=usd_max, turnos_max=self.L["turnos_por_sesion"],
+                env={**self.env, **self._tmp(cwd, editar)})
+            t0 = time.monotonic()
             r = await ia.correr(s)
             if tid.startswith("T"):                 # antes de liberar la reserva: el gasto nunca queda sin contar
                 self.est.sumar_costo(tid, r.costo)

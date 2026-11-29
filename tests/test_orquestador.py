@@ -325,6 +325,24 @@ def test_minimo_util_cierra_la_corrida_sin_abrir_sesiones_que_no_alcanzan(tmp_pa
     assert estados(orq.est) == {"escribe a.txt uno": "PENDIENTE"} and orq.est.tarea("T01")["intentos"] == 0
 
 
+def test_si_armar_la_sesion_falla_la_reserva_se_libera(tmp_path, monkeypatch):
+    # Q02: la reserva se sumaba antes de armar ia.Sesion (hook, subagentes, TMPDIR) y fuera del try/finally: si eso
+    # lanzaba, quedaba reservada para siempre y una sesión posterior podía esperar en cond.wait() sin fin.
+    from loopeable import frenos
+    r = repo(tmp_path, [{"titulo": "nada"}], limites={"usd": 5})
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    falsa().SESIONES.clear()
+
+    def roto(*a, **k):
+        raise RuntimeError("hook roto")
+
+    monkeypatch.setattr(frenos, "hook", roto)
+    with pytest.raises(RuntimeError, match="hook roto"):
+        asyncio.run(orq.sesion("vigia", "lección", r, "extra", [], False, None))
+    assert orq.reservado == pytest.approx(0)
+    assert not falsa().SESIONES
+
+
 def test_cada_sesion_reserva_su_tope_y_espera_si_no_queda_libre(tmp_path):
     # PENDIENTES §1b: con paralelo N el piso del mínimo dejaba pasarse del restante hasta (N−1)×mínimo
     r = repo(tmp_path, [{"titulo": "nada"}], limites={"usd": 5})
