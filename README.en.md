@@ -60,7 +60,12 @@ CLI: `iniciar` (template; `[modelos]` and `[rutas]` commented out at their defau
 (`arreglar-ci` until the suite passes, `cobertura`, `dependencias` one at a time, `documentar-modulos`,
 `traducir-readme`, `security-suite` to work through its findings) and `loopeable receta <name>` drops
 `.loopeable/bandeja/receta-<name>.md` (never overwriting one) and prints a suggested `loopeable.toml` snippet to merge
-by hand. New information? Drop another `.md` in `.loopeable/bandeja/`: a running `correr` plans it between sessions
+by hand. `loopeable correr --cada 2h` (`30m`, `1h30m`, `1d`; 5 min to 7 days; `--vueltas N` caps the rounds) repeats
+plan+run, each round a fresh run starting that long after the previous one started; `horas` is per round, `usd` is
+project-wide (summed in `estado.db`), so repeating never spends more and a round that runs out of budget ends the
+loop; `loopeable parar` also stops it while waiting. Night mode on a server: `despliegue/loopeable-noche@.timer`
+starts `loopeable@<project>` every night at 23:00 and `horas` ends it (see `despliegue/SERVER.md`).
+New information? Drop another `.md` in `.loopeable/bandeja/`: a running `correr` plans it between sessions
 without restarting (same task and budget caps); otherwise the next run picks it up.
 A repo source such as `PENDIENTES.md` is re-planned from its diff only (last planned copy in `.loopeable/fuentes/`).
 Add `"github"` to `fuentes` to plan from open issues labeled `loopeable` (`gh issue list`, up to 30, bodies cut at

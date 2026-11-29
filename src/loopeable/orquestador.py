@@ -92,6 +92,7 @@ class Orquestador:
         self.perfil_ctx, self.perfil_rev = roles.perfil(cfg["perfil"], raiz)
         self.rama = self.est.meta("rama") or cfg["entrega"]["rama"].format(fecha=time.strftime("%Y-%m-%d_%H%M"))
         self.n_sesion = 0
+        self.callar_vacia = False                   # --cada: sin aviso final si la vuelta no tuvo nada que hacer
         self.corte: str | None = None               # límite de uso o error de la API: frena la corrida entera
         self.sin_saldo: str | None = None           # una sesión no alcanzó su tope útil: no se lanzan más tareas
         self.reservado = 0.0                        # suma de los topes de las sesiones en curso
@@ -1045,7 +1046,8 @@ class Orquestador:
             cuenta[t["estado"]] = cuenta.get(t["estado"], 0) + 1
         res = {"motivo": motivo, "rama": self.rama, "gasto_usd": round(self.est.gasto_total(), 3), "tareas": cuenta,
                "bloqueadas": [t["id"] for t in self.est.bloqueadas_sin_salida()]}
-        if motivo != "esperando aprobación del plan":
+        if motivo != "esperando aprobación del plan" and not (
+                self.callar_vacia and self.n_sesion == 0 and motivo == "sin tareas pendientes"):
             texto = (f"{motivo}\n" + " · ".join(f"{k}: {v}" for k, v in cuenta.items()) +
                      f"\nGasto: {res['gasto_usd']} USD · rama {self.rama}")
             self.avisar("loopeable terminó", texto)

@@ -81,6 +81,7 @@ git add loopeable.toml && git commit -m "loopeable"
 loopeable planear                 # tareas propuestas en .loopeable/TABLERO.md
 loopeable aprobar todas
 loopeable correr                  # horas: en segundo plano, tmux, Docker o server
+loopeable correr --cada 2h        # repite planear+correr cada 2 h hasta `parar` (--vueltas N para acotarlo)
 loopeable estado                  # tablero en texto
 loopeable tablero                 # página con el avance en vivo: http://127.0.0.1:8787 (--puerto N si está ocupado, 0 = uno libre)
 loopeable ver T03                 # detalle, métricas y eventos
@@ -102,6 +103,15 @@ tarea, con su repro como prueba; pega la ruta o las filas al final del archivo).
 motivo (pruebas, revisor, seguridad, sin cambios, sesión falló) con el texto de cada uno, modelos que usó cada rol
 (los que reporta el CLI, con subagentes) y duración (tiempo EN_CURSO y tiempo en sesiones de IA). Salen en
 `loopeable ver T03`, en `loopeable estado --json` (campo `metricas` de cada tarea) y en el tablero web.
+
+**Cada X tiempo** (`loopeable correr --cada 2h`; `30m`, `1h30m`, `1d`; de 5 min a 7 días): cada vuelta es una
+corrida completa (relee `loopeable.toml`, planea lo nuevo de las fuentes y corre) y la siguiente arranca ese tiempo
+después de que empezó la anterior (enseguida, si tardó más). `horas` vale por vuelta; `usd` es del proyecto entero
+(se suma en `estado.db`), así que repetir no gasta más que ese tope: si una vuelta termina sin presupuesto, no
+repite. `loopeable parar` corta también mientras espera (mira `.loopeable/PARAR` cada 5 s) y Ctrl-C igual. Una vuelta
+sin nada que hacer no manda el aviso «loopeable terminó». Entre vueltas el candado se suelta: un `planear` a mano
+cabe ahí. **Modo noche** en un server: `despliegue/loopeable-noche@.timer` lanza `loopeable@<proyecto>` cada noche
+a las 23:00 y `horas` la corta (ver `despliegue/SERVER.md`).
 
 `aprobar`, `reintentar` y `responder` solo tocan tareas en el estado que les toca (PROPUESTA; FALLÓ, ESTANCADA o NO_PUDE; DECISIÓN): un ID que no existe o una tarea HECHA o EN_CURSO se rechaza con su estado y el comando sale con error.
 ¿Llegó más información? Otro `.md` a `.loopeable/bandeja/`: si `correr` está en marcha, entre sesiones lo
@@ -257,7 +267,7 @@ decisión, revisor que rechaza, tope de presupuesto y frenos. No gasta nada.
 ## Lo que sigue
 
 v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 lista (issues de GitHub y base de Notion como fuentes, aprobar y contestar desde el
-celular) · v0.4: recetas listas (`loopeable receta`); falta el modo "cada X tiempo" · banco de pruebas para comparar
+celular) · v0.4 lista (recetas, `correr --cada`, modo noche con timer de systemd) · banco de pruebas para comparar
 modelos.
 
 > ⚠️ loopeable automatiza, no garantiza. Revisa la rama antes de hacer merge, sobre todo si el proyecto tiene pocas

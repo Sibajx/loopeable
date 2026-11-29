@@ -1,0 +1,20 @@
+# Modo noche: arranca loopeable@<proyecto>.service todas las noches; el tope `horas` del toml lo corta en la mañana.
+#   sudo cp despliegue/loopeable@.service despliegue/loopeable-noche@.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now loopeable-noche@security-suite.timer
+#   systemctl list-timers 'loopeable-noche@*'          # cuándo toca la próxima
+#   journalctl -u loopeable@security-suite -f            # ver la corrida de esa noche
+# Si ya está corriendo cuando toca, systemd no lanza otra. Para saltar una noche: `loopeable parar` o
+# `sudo systemctl stop loopeable@security-suite`; para apagar el modo noche: `systemctl disable --now` del timer.
+[Unit]
+Description=loopeable cada noche en %i
+
+[Timer]
+OnCalendar=*-*-* 23:00:00
+Unit=loopeable@%i.service
+# Una noche que se perdió (server apagado) no se recupera de día.
+Persistent=false
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

@@ -4,6 +4,7 @@
   loopeable planear               convierte las fuentes nuevas en tareas (no implementa nada)
   loopeable aprobar todas|T01,T02 aprueba tareas propuestas
   loopeable correr                planea lo nuevo y corre los loops hasta terminar o topar un límite
+  loopeable correr --cada 2h      repite planear+correr cada intervalo hasta `parar` (o sin presupuesto)
   loopeable estado                tablero de tareas (texto)
   loopeable tablero               página local con el avance en vivo (http://127.0.0.1:8787)
   loopeable ver T03               detalle y eventos de una tarea
@@ -108,7 +109,9 @@ def main(argv=None):
     sub.add_parser("iniciar")
     sub.add_parser("planear")
     p = sub.add_parser("aprobar"); p.add_argument("ids", nargs="?", default="todas")
-    sub.add_parser("correr")
+    p = sub.add_parser("correr")
+    p.add_argument("--cada", help="repite cada intervalo (2h, 30m, 1h30m; de 5 min a 7 días) hasta `parar`")
+    p.add_argument("--vueltas", type=int, default=0, help="con --cada: cuántas vueltas como mucho (0 = sin tope)")
     p = sub.add_parser("estado"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("ver"); p.add_argument("id")
     p = sub.add_parser("responder"); p.add_argument("id"); p.add_argument("respuesta")
@@ -121,6 +124,16 @@ def main(argv=None):
     a = ap.parse_args(argv)          # --help sí funciona en Windows; lo demás corta con el aviso
     if aviso := aviso_plataforma():
         sys.exit(aviso)
+    cada = None
+    if a.cmd == "correr":
+        if a.vueltas < 0 or (a.vueltas and not a.cada):
+            sys.exit("--vueltas va con --cada y es un número ≥ 0.")
+        if a.cada:
+            from .cada import intervalo
+            try:
+                cada = intervalo(a.cada)
+            except ValueError as e:
+                sys.exit(str(e))
     raiz = _raiz(a)
     if not raiz.is_dir():  # un -C mal escrito no crea carpeta/.loopeable ni responde «Sin tareas»
         sys.exit(f"{raiz} no existe o no es una carpeta.")
@@ -240,6 +253,18 @@ def main(argv=None):
         finally:
             orq.soltar_candado()
         print((raiz / ".loopeable" / "TABLERO.md").read_text())
+        return
+    if a.cmd == "correr" and cada:
+        from .cada import repetir
+        primera = [orq]
+
+        async def vuelta() -> dict:
+            o = primera.pop() if primera else Orquestador(raiz, config.cargar(raiz))   # relee el toml
+            o.callar_vacia = True           # una vuelta sin sesiones no manda «loopeable terminó» cada 2 h
+            res = await o.correr()
+            print("\n" + json.dumps(res, ensure_ascii=False, indent=2), flush=True)
+            return res
+        asyncio.run(repetir(vuelta, cada, raiz / ".loopeable" / "PARAR", a.vueltas))
         return
     if a.cmd == "correr":
         res = asyncio.run(orq.correr())

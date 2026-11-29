@@ -40,6 +40,25 @@ sesiones en curso. `sudo systemctl stop loopeable@security-suite` pide lo mismo,
 corta como Ctrl-C (las tareas en curso guardan su WIP y vuelven a la cola); al final detiene el contenedor
 siempre, así no queda un loop huérfano trabajando sobre el repo.
 
+## Modo noche (timer de systemd)
+
+```bash
+sudo cp /srv/loopeable/loopeable/despliegue/loopeable-noche@.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now loopeable-noche@security-suite.timer
+systemctl list-timers 'loopeable-noche@*'
+```
+
+Cada noche a las 23:00 (más hasta 5 min al azar) arranca `loopeable@security-suite`, la misma unidad de arriba.
+Pon `horas` en `[limites]` para que termine antes de que empieces a trabajar (p. ej. `horas = 7`); `usd` es del
+proyecto entero, no por noche: súbelo cuando quieras que siga gastando. Si ya está corriendo, systemd no lanza otra;
+una noche perdida (server apagado) no se recupera de día (`Persistent=false`). Cambia la hora con
+`sudo systemctl edit loopeable-noche@security-suite.timer` (`[Timer]`, `OnCalendar=` vacío y luego el nuevo).
+Para apagarlo: `sudo systemctl disable --now loopeable-noche@security-suite.timer`.
+
+Sin timer, `correr --cada 2h` repite dentro del mismo contenedor hasta `parar`; para eso cambia `correr` por
+`correr --cada 2h` en `ExecStart` de una copia de `loopeable@.service`.
+
 ## Verlo desde el celular
 
 - **Avisos:** pon `ntfy_env = "NTFY_URL"` en `[avisos]` y la URL en el archivo de avisos (ver abajo), con

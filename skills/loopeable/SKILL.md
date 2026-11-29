@@ -89,6 +89,7 @@ Una corrida dura horas: **no** la corras en primer plano en esta sesión.
 - ❌ FALLÓ / 🧱 ESTANCADA: lee `.loopeable/sesiones/*-T03-*.md`, explica por qué en dos líneas y ofrece
   `loopeable reintentar T03` (quizá tras ajustar la tarea o el perfil).
 - Parar: `loopeable parar` (termina las sesiones en curso y se detiene limpio).
+- Repetir: `loopeable correr --cada 2h` (planea y corre cada 2 h hasta `parar`; `usd` es del proyecto entero).
 - Al terminar: la rama de integración (`loopeable/<fecha>`) tiene un commit por tarea; `main` no se tocó. Muestra
   `git log --oneline main..<rama>` y `LOOPEABLE-APRENDIZAJES.md`. El merge a main lo decide el usuario.
 
