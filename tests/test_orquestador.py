@@ -405,6 +405,31 @@ def test_con_minimos_en_cero_ninguna_sesion_arranca_con_tope_cero(tmp_path):
     assert len(falsa().SESIONES) == 1 and falsa().SESIONES[0][1].usd_max > 0
 
 
+def test_n_loops_en_paralelo_nunca_reservan_mas_que_el_restante(tmp_path, monkeypatch):
+    # revisión C01 (§1b en una corrida real): 3 loops con el restante justo. Antes cada uno tomaba el mínimo (2) y
+    # juntos reservaban 6 de 5; ahora la suma de topes en curso nunca pasa del restante y el tercero espera.
+    from loopeable import ia
+    r = repo(tmp_path, [{"titulo": f"escribe {n}.txt {n}"} for n in ("a", "b", "c")], paralelo=3)
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    original, vistas, en_curso = ia.correr, [], [0]
+
+    async def correr_lento(s):
+        en_curso[0] += 1
+        vistas.append((orq.reservado, orq.restante(), en_curso[0], s.usd_max))
+        await asyncio.sleep(0.02)                                         # que las sesiones se encimen de verdad
+        try:
+            return await original(s)
+        finally:
+            en_curso[0] -= 1
+
+    monkeypatch.setattr(ia, "correr", correr_lento)
+    asyncio.run(orq.correr())
+    assert all(v == "HECHA" for v in estados(orq.est).values())
+    assert max(n for *_, n, _ in vistas) >= 2                             # hubo sesiones en paralelo
+    for reservado, restante, _, usd_max in vistas:
+        assert 0 < usd_max <= reservado <= restante + 1e-9                # la suma de topes en curso cabe
+
+
 def test_maximum_budget_es_freno_no_intento(tmp_path):
     # la sesión se cortó por el saldo global → Freno: la tarea vuelve a PENDIENTE, no FALLÓ
     r = repo(tmp_path, [{"titulo": "sin-saldo"}], paralelo=1, limites={"usd": 1})   # 0.5 ya no da el mínimo útil
