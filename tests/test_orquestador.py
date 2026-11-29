@@ -954,6 +954,20 @@ def test_retoma_aprobada_aunque_quede_una_mezcla_limpia_encima(tmp_path, monkeyp
     assert sh(r, "git", "show", f"{res['rama']}:b.txt") == "dos\n"
 
 
+def test_dos_respaldos_en_el_mismo_segundo_no_se_pisan(tmp_path, monkeypatch):
+    r = repo(tmp_path, [])
+    wt = tmp_path / "wt"
+    monkeypatch.setattr(git_ops.time, "strftime", lambda *_: "20261129-000000")
+    copias = []
+    for texto in ("uno", "dos"):
+        git_ops.crear_worktree(r, "main", wt, "t--T01")
+        (wt / "x.txt").write_text(texto)
+        git_ops.commit(wt, f"loopeable T01: {texto}")
+        copias.append(git_ops.respaldar(wt, "t--T01", "main"))
+    assert copias == ["t--T01--respaldo-20261129-000000", "t--T01--respaldo-20261129-000000-2"]
+    assert [sh(r, "git", "show", f"{c}:x.txt") for c in copias] == ["uno", "dos"]
+
+
 def test_main_movido_corta_la_corrida_y_no_paga_las_demas(tmp_path, monkeypatch):
     # R05: si main se movía a media corrida, cada tarea pagaba implementador y revisor y fallaba al integrar.
     # Ahora es un freno: la aprobada queda en su rama, las demás no se lanzan, y al reanudar solo se integra.

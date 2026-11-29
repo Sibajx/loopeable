@@ -193,7 +193,7 @@ Perfiles incluidos: `generico`, `python`, `node` (Node.js y TypeScript), `rust`,
 | Freno | Qué pasa |
 |---|---|
 | Tope de USD / horas | Ninguna sesión nueva arranca; las tareas en curso vuelven a pendiente con lo que llevaban en un commit WIP en su rama (`<rama>--Txx`), que se retoma al reanudar; si ya estaba aprobada, solo se integra. Resumen y aviso. |
-| Conflicto, o pruebas que fallan tras mezclar lo ya integrado, que el integrador no resuelve | 🔄 lo aprobado queda en `<rama>--Txx--respaldo-<fecha>` y la tarea vuelve a PENDIENTE para rehacerse de cero sobre la base nueva, una sola vez; si vuelve a chocar, ❌ FALLÓ (`loopeable reintentar` la vuelve a la cola). |
+| Conflicto, o pruebas que fallan tras mezclar lo ya integrado, que el integrador no resuelve | 🔄 lo aprobado queda en `<rama>--Txx--respaldo-<fecha>` (con `-2`, `-3`… si ya existe) y la tarea vuelve a PENDIENTE para rehacerse de cero sobre la base nueva, una sola vez; si vuelve a chocar, ❌ FALLÓ (`loopeable reintentar` la vuelve a la cola). |
 | `loopeable parar` | Igual, a mano. |
 | Límite de uso del plan, 429, 529 (sobrecarga), otro 5xx o sin créditos de API | Igual que el tope, para toda la corrida: no gasta intentos ni pide lecciones. El motivo real (texto del CLI y código HTTP) queda en el resumen, los eventos y el aviso. Reanuda con `loopeable correr` cuando se libere. |
 | `main` o `master` se mueve durante la corrida | Igual que el tope: no se lanza ni integra nada más ni se abre PR. Al reanudar se toma la foto nueva de `main`. |

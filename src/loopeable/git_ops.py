@@ -134,9 +134,14 @@ def guardar_wip(wt: Path, mensaje: str) -> bool:
 
 
 def respaldar(wt: Path, rama: str, base: str) -> str:
-    """Copia `rama` a `<rama>--respaldo-<fecha>` y deja el worktree (y la rama) en base. Devuelve la copia."""
-    copia = f"{rama}--respaldo-{time.strftime('%Y%m%d-%H%M%S')}"
-    git(wt, "branch", "-f", copia, rama)
+    """Copia `rama` a `<rama>--respaldo-<fecha>` (con sufijo -2, -3… si ya existe: dos respaldos en el mismo
+    segundo no se pisan) y deja el worktree (y la rama) en base. Devuelve la copia."""
+    copia = nombre = f"{rama}--respaldo-{time.strftime('%Y%m%d-%H%M%S')}"
+    n = 1
+    while git(wt, "rev-parse", "--verify", "-q", f"refs/heads/{copia}", check=False):
+        n += 1
+        copia = f"{nombre}-{n}"
+    git(wt, "branch", copia, rama)
     git(wt, "merge", "--abort", check=False)
     descartar(wt, base)
     return copia
