@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS sesiones (ts REAL, tarea TEXT, rol TEXT, modelo TEXT,
 # PROPUESTA → (aprobar) → PENDIENTE → EN_CURSO → HECHA | FALLÓ | ESTANCADA | DECISIÓN | NO_PUDE
 TERMINALES = {"HECHA", "FALLÓ", "ESTANCADA", "NO_PUDE"}
 
+# Evento que dejan `reintentar` y `responder`: el reintento automático sobre la base nueva tras un choque al integrar
+# se cuenta desde el último (orquestador.loop_tarea), así cada vuelta manual a la cola trae el suyo.
+REINICIO_MANUAL = "reinicio-manual"
+
 # Origen que pone el código (orquestador._fuentes_github/_fuentes_notion), nunca el planificador: texto de terceros.
 ORIGENES_EXTERNOS = ("GitHub #", "Notion ")
 
@@ -267,8 +271,16 @@ class Estado:
         q = "SELECT * FROM eventos" + (" WHERE tarea=?" if tarea else "") + " ORDER BY ts DESC LIMIT ?"
         return [dict(r) for r in self.db.execute(q, ((tarea, limite) if tarea else (limite,)))]
 
-    def contar_eventos(self, tarea: str, tipo: str) -> int:
-        return self.db.execute("SELECT COUNT(*) FROM eventos WHERE tarea=? AND tipo=?", (tarea, tipo)).fetchone()[0]
+    def contar_eventos(self, tarea: str, tipo: str, desde: str | None = None) -> int:
+        """Eventos `tipo` de la tarea. Con `desde`, solo los posteriores al último evento de ese tipo (por orden de
+        inserción, no por reloj: dos eventos pueden caer en el mismo instante)."""
+        if desde is None:
+            return self.db.execute("SELECT COUNT(*) FROM eventos WHERE tarea=? AND tipo=?",
+                                   (tarea, tipo)).fetchone()[0]
+        return self.db.execute(
+            "SELECT COUNT(*) FROM eventos WHERE tarea=? AND tipo=? AND rowid > "
+            "COALESCE((SELECT MAX(rowid) FROM eventos WHERE tarea=? AND tipo=?), 0)",
+            (tarea, tipo, tarea, desde)).fetchone()[0]
 
     def fuente_vista(self, ruta: str, huella: str) -> bool:
         r = self.db.execute("SELECT huella FROM fuentes WHERE ruta=?", (ruta,)).fetchone()

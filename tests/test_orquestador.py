@@ -2254,3 +2254,29 @@ def test_config_git_plantada_no_arranca_y_frena_la_corrida(tmp_path):
         git_ops.hay_cambios(r)
     orq.soltar_candado()
     assert not testigo.exists()
+
+
+def test_tras_reintentar_o_responder_vuelve_el_reintento_sobre_la_base_nueva(tmp_path, monkeypatch):
+    # Revisión #7: el único reintento sobre la base nueva se contaba en toda la vida de la tarea; tras un
+    # `reintentar` (o `responder`) el siguiente choque iba directo a FALLÓ sin rehacerla.
+    from loopeable.control import responder
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], paralelo=1)
+
+    async def no_integra(self, *a, **k):
+        return False
+
+    monkeypatch.setattr(Orquestador, "_integrar", no_integra)
+    res, est = correr(r)
+    assert estados(est) == {"escribe a.txt uno": "FALLÓ"}
+    assert est.contar_eventos("T01", "reintento-base") == 1
+    main(["-C", str(r), "reintentar", "T01"])
+    antes = len(falsa().LLAMADAS)
+    res, est = correr(r)
+    assert estados(est) == {"escribe a.txt uno": "FALLÓ"}
+    assert [rol for rol, _ in falsa().LLAMADAS[antes:]].count("implementador") == 2   # se rehízo otra vez
+    assert est.contar_eventos("T01", "reintento-base") == 2
+    # `responder` también lo devuelve (aquí, con la tarea puesta en DECISIÓN a mano).
+    est.cambiar("T01", estado="DECISIÓN", nota="¿sigo?")
+    assert est.contar_eventos("T01", "reintento-base", desde="reinicio-manual") == 1
+    assert responder(est, "T01", "sí") is None
+    assert est.contar_eventos("T01", "reintento-base", desde="reinicio-manual") == 0

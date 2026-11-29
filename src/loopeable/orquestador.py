@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import avisos, control, frenos, git_ops, ia, notion, roles
 from .config import ARCHIVO as CONFIG, avisos_plan, entorno_cuenta as config_entorno
-from .estado import Estado, estimar_costo, texto_estimado
+from .estado import REINICIO_MANUAL, Estado, estimar_costo, texto_estimado
 from .verificar import detectar_pruebas, huella, prueba_en_worktree, verificar
 
 APRENDIZAJES = "LOOPEABLE-APRENDIZAJES.md"
@@ -741,10 +741,11 @@ class Orquestador:
                 return "DECISIÓN"
             if not ok:
                 # Lo aprobado queda en un respaldo y la rama vuelve a la base: se rehace de cero sobre la base nueva
-                # en vez de llamar otra vez a un integrador que ya no pudo. Una sola vez por tarea; si vuelve a
-                # chocar, FALLÓ (y `reintentar` queda en tus manos).
+                # en vez de llamar otra vez a un integrador que ya no pudo. Una sola vez; si vuelve a chocar, FALLÓ
+                # (y `reintentar` queda en tus manos). Tras un `reintentar` o un `responder` hay otra vez uno: solo
+                # cuentan los reintentos posteriores al último reinicio manual.
                 copia = git_ops.respaldar(wt, rama_t, self.rama)
-                if not self.est.contar_eventos(tid, "reintento-base"):
+                if not self.est.contar_eventos(tid, "reintento-base", desde=REINICIO_MANUAL):
                     self.log(f"   🔄 {tid} vuelve a pendiente para rehacerse sobre la base nueva (respaldo: {copia})")
                     self.est.evento(tid, "reintento-base", copia)
                     self.est.cambiar(tid, intentos=0, nota=f"se rehace sobre la base nueva: el integrador no resolvió "

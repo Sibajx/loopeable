@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 from . import config
-from .estado import Estado, origen_externo, texto_estimado, texto_metricas
+from .estado import REINICIO_MANUAL, Estado, origen_externo, texto_estimado, texto_metricas
 
 
 AVISO_WINDOWS = ("loopeable no corre en Windows nativo: necesita bash, señales POSIX y git worktrees. "
@@ -267,6 +267,7 @@ def main(argv=None):
         estados = {"FALLÓ", "ESTANCADA", "NO_PUDE"}
         ids, malos = _ids(est, a.ids, estados)
         for i in ids:
+            est.evento(i, REINICIO_MANUAL, "reintentar")   # vuelve a dar el reintento automático sobre la base nueva
             est.cambiar(i, estado="PENDIENTE", intentos=0)
         print(f"De vuelta a la cola: {', '.join(ids) or 'ninguna'}.")
         _rechazos(malos, estados)

@@ -15,7 +15,7 @@ import urllib.request
 from datetime import datetime
 
 from . import avisos
-from .estado import origen_externo
+from .estado import REINICIO_MANUAL, origen_externo
 
 MAX_RESPUESTA = 2000        # caracteres de una respuesta a DECISIÓN
 MAX_UPDATES = 50            # mensajes de Telegram por consulta
@@ -105,6 +105,7 @@ def responder(est, tid: str, respuesta: str) -> str | None:
         est.poner_meta(f"control-{'aprobado' if si else 'rechazado'}:{tid}", pendiente)
         est.poner_meta(f"control-pendiente:{tid}", "")
         est.evento(tid, "control-aprobado" if si else "control-rechazado", f"{respuesta[:200]} · {pendiente[:1000]}")
+    est.evento(tid, REINICIO_MANUAL, "responder")   # vuelve a dar el reintento automático sobre la base nueva
     est.cambiar(tid, cuerpo=t["cuerpo"] + f"\n\nRespuesta del dueño a «{t['nota']}»: {respuesta}",
                 estado="PENDIENTE", nota="", intentos=0)
     return None

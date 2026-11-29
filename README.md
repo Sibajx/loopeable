@@ -227,7 +227,7 @@ Perfiles incluidos: `generico`, `python`, `node` (Node.js y TypeScript), `rust`,
 | Freno | Qué pasa |
 |---|---|
 | Tope de USD / horas | Ninguna sesión nueva arranca; las tareas en curso vuelven a pendiente con lo que llevaban en un commit WIP en su rama (`<rama>--Txx`), que se retoma al reanudar; si ya estaba aprobada, solo se integra. Resumen y aviso. |
-| Conflicto, o pruebas que fallan tras mezclar lo ya integrado, que el integrador no resuelve | 🔄 lo aprobado queda en `<rama>--Txx--respaldo-<fecha>` (con `-2`, `-3`… si ya existe) y la tarea vuelve a PENDIENTE para rehacerse de cero sobre la base nueva, una sola vez; si vuelve a chocar, ❌ FALLÓ (`loopeable reintentar` la vuelve a la cola). |
+| Conflicto, o pruebas que fallan tras mezclar lo ya integrado, que el integrador no resuelve | 🔄 lo aprobado queda en `<rama>--Txx--respaldo-<fecha>` (con `-2`, `-3`… si ya existe) y la tarea vuelve a PENDIENTE para rehacerse de cero sobre la base nueva, una sola vez; si vuelve a chocar, ❌ FALLÓ (`loopeable reintentar` la vuelve a la cola). Tras un `reintentar` o un `responder`, la tarea tiene otra vez ese reintento. |
 | La tarea termina NO_PUDE, FALLÓ o ESTANCADA con trabajo sin integrar | 💾 lo hecho queda en `<rama>--Txx--respaldo-<fecha>` y la rama de la tarea vuelve a la base, así `reintentar` empieza limpio; en DECISIÓN queda como WIP en su rama y se retoma al responder. |
 | El implementador termina sin el JSON (p. ej. con una pregunta) | Con cambios, los juzgan las pruebas y el revisor; sin cambios, ❓ DECISIÓN con su último mensaje como nota. La nota de NO_PUDE o DECISIÓN nunca queda vacía. |
 | `loopeable parar` | Igual, a mano. |
