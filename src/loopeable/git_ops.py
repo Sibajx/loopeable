@@ -20,8 +20,11 @@ class ErrorConfigGit(ErrorGit):
 
 
 # Sin hooks ni fsmonitor del repo: un agente pudo dejar uno en .git/hooks y correría fuera de los frenos al hacer
-# commit, merge o checkout.
-SIN_HOOKS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+# commit, merge o checkout. Tampoco el transporte ext:: (`ext::sh -c …` en la URL de un remoto corre ese comando en el
+# push, si la config local lo habilita con protocol.ext.allow) ni la firma de commits (con gpg.format=ssh, el
+# gpg.ssh.defaultKeyCommand de la config local correría en cada commit y merge). Un -c gana a cualquier config.
+SIN_HOOKS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never",
+             "-c", "commit.gpgSign=false"]
 
 # Claves de config que hacen que git ejecute un comando (o cargue otra config que lo haga). En .git/config las puede
 # plantar un agente desde Bash; un `filter.x.clean` más `* filter=x` en .gitattributes corre en el `git add -A` de
@@ -29,7 +32,13 @@ SIN_HOOKS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
 PELIGROSAS = re.compile(
     r"^(filter\..+\.(clean|smudge|process)|diff\..+\.(textconv|command)|diff\.external|merge\..+\.driver"
     r"|core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor|pager\..+"
-    r"|gpg\.(.+\.)?program|include\.path|includeif\..+|alias\..+|remote\..+\.(uploadpack|receivepack))$")
+    r"|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|include\.path|includeif\..+|alias\..+"
+    r"|remote\..+\.(uploadpack|receivepack))$")
+# Las que solo son peligrosas con cierto valor: habilitar el transporte ext:: (cualquier valor salvo never) o una URL
+# de remoto (o un insteadOf, cuya subsección es la URL nueva) que lo usa.
+PROTOCOLO_EXT = re.compile(r"^protocol\.(ext\.)?allow$")
+URL_EXT = re.compile(r"^remote\..+\.(url|pushurl)$")
+INSTEADOF_EXT = re.compile(r"^url\.ext::.*\.(insteadof|pushinsteadof)$", re.I)
 CREDENCIAL = re.compile(r"^credential\.(.+\.)?helper$")
 # Git LFS con sus valores de siempre (`git lfs install`): llama al binario git-lfs y nada más.
 LFS = {"filter.lfs.clean": "git-lfs clean -- %f", "filter.lfs.smudge": "git-lfs smudge -- %f",
@@ -74,6 +83,13 @@ def _leer_config(cwd: Path, alcance: str) -> list[tuple[str, str]]:
     return [(c, v) for c, _, v in (i.partition("\n") for i in r.stdout.split("\0")) if c]
 
 
+def _peligrosa(clave: str, valor: str) -> bool:
+    v = valor.strip()
+    return bool(PELIGROSAS.match(clave) or (CREDENCIAL.match(clave) and v[:1] in ("!", "/"))
+                or (PROTOCOLO_EXT.match(clave) and v.lower() != "never")
+                or (URL_EXT.match(clave) and v.lower().startswith("ext::")) or INSTEADOF_EXT.match(clave))
+
+
 def config_peligrosa(cwd: Path) -> list[str]:
     """Claves de la config local de cwd (y de su config.worktree, si el repo la usa) que harían correr un comando."""
     claves = _leer_config(cwd, "--local")
@@ -83,7 +99,7 @@ def config_peligrosa(cwd: Path) -> list[str]:
     for clave, valor in claves:
         if LFS.get(clave) == valor:
             continue
-        if PELIGROSAS.match(clave) or (CREDENCIAL.match(clave) and valor.strip()[:1] in ("!", "/")):
+        if _peligrosa(clave, valor):
             malas.append(clave)
     return sorted(set(malas))
 

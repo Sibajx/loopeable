@@ -275,13 +275,14 @@ proyecto, pero no sus hooks: loopeable pasa `--settings '{"disableAllHooks": tru
 cosa. El hook de los frenos es del Agent SDK y sigue. Tampoco carga servidores MCP del repo (`.mcp.json`, `mcpServers`
 de settings, `enableAllProjectMcpServers`): las sesiones corren con `--strict-mcp-config`. Quedan otras claves de
 settings que el CLI respeta (`env`, `apiKeyHelper`); por eso `.claude/` es de solo lectura y un cambio a él no se integra sin tu OK.
-**El git de loopeable:** corre sin hooks ni fsmonitor del repo y sin tu config global ni la del sistema
+**El git de loopeable:** corre sin hooks ni fsmonitor del repo, sin el transporte `ext::`, sin firmar commits y sin tu config global ni la del sistema
 (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`); de ellas solo hereda `safe.directory`, `core.excludesFile`
 y Git LFS con sus valores de siempre, y la identidad de sus commits va en la línea de comandos. El push de `[entrega]
 pr` sí usa tu config (credenciales, SSH). Antes de cada add, commit, merge o checkout revisa la config local del repo
 (`.git/config` y `config.worktree`): si trae una clave que haría correr un comando (`filter.*.clean|smudge|process`,
 `diff.*.textconv|command`, `merge.*.driver`, `core.sshCommand|editor|pager|askPass`, `credential.helper` con `!`,
-`include.path`, `includeIf`, `alias.*`…), no arranca o frena la corrida con la lista y cómo borrarlas. Un alias o un
+`gpg.ssh.defaultKeyCommand`, `protocol.ext.allow`, una URL de remoto o un `insteadOf` con `ext::`, `include.path`,
+`includeIf`, `alias.*`…), no arranca o frena la corrida con la lista y cómo borrarlas. Un alias o un
 editor tuyo en la config local también lo frena: muévelo a tu config global.
 Desde Bash, una ruta fuera del proyecto (absoluta, con `~`, `$HOME`, `$XDG_CONFIG_HOME` o `..`, también pegada a una
 opción como `-C/home/x`, dentro de `$(…)` o de `bash -c "…"`) se niega aunque el archivo no exista; solo pasan las

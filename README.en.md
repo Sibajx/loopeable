@@ -182,13 +182,15 @@ hook belongs to the Agent SDK and keeps running. Nor does it load the repo's MCP
 `mcpServers`, `enableAllProjectMcpServers`): sessions run with `--strict-mcp-config`. Other settings keys the CLI
 honours remain (`env`, `apiKeyHelper`); that is why `.claude/` is read-only and a change to it is not integrated
 without your OK.
-**loopeable's own git:** runs without the repo's hooks or fsmonitor and without your global or system config
+**loopeable's own git:** runs without the repo's hooks or fsmonitor, without the `ext::` transport, without signing
+commits and without your global or system config
 (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`); from those it only inherits `safe.directory`,
 `core.excludesFile` and Git LFS with its standard values, and its commit identity goes on the command line. The
 `[entrega] pr` push does use your config (credentials, SSH). Before every add, commit, merge or checkout it checks the
 repo's local config (`.git/config` and `config.worktree`): if it has a key that would run a command
 (`filter.*.clean|smudge|process`, `diff.*.textconv|command`, `merge.*.driver`, `core.sshCommand|editor|pager|askPass`,
-`credential.helper` with `!`, `include.path`, `includeIf`, `alias.*`…), it won't start, or it stops the run, with the
+`credential.helper` with `!`, `gpg.ssh.defaultKeyCommand`, `protocol.ext.allow`, a remote URL or `insteadOf` with
+`ext::`, `include.path`, `includeIf`, `alias.*`…), it won't start, or it stops the run, with the
 list and how to remove them. Your own alias or editor in the local config stops it too: move it to your global config.
 From Bash, a path outside the project (absolute, with `~`, `$HOME`, `$XDG_CONFIG_HOME` or `..`, also glued to an
 option like `-C/home/x`, inside `$(…)` or `bash -c "…"`) is denied even if the file doesn't exist; only system paths

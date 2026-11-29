@@ -1382,8 +1382,9 @@ class Orquestador:
             # Los tags de puntos de control son locales: solo suben con `[entrega] subir_tags`.
             patron = f"refs/tags/{git_ops.nombre_punto(self.rama, '*')}"
             tags = [f"{patron}:{patron}"] if self.cfg["entrega"]["subir_tags"] else []
-            # El push sí lee tu config global y del sistema (credenciales, SSH, insteadOf): no corre filtros ni
-            # textconv, y la config local del repo se revisa igual antes de correrlo.
+            # El push sí lee tu config global y del sistema (credenciales, SSH, insteadOf). La config local del repo
+            # se revisa antes (sshCommand, uploadpack/receivepack, credential.helper con !, una URL o insteadOf ext::)
+            # y el transporte ext:: va apagado con -c (git_ops.SIN_HOOKS): una URL `ext::sh -c …` no corre nada.
             git_ops.git(self.raiz, *cred, "push", "--no-follow-tags", "-u", "origin", self.rama, *tags, env=env,
                         config_global=True)
             cuerpo = (self.dir / "TABLERO.md").read_text()

@@ -111,3 +111,48 @@ def test_gitattributes_de_solo_lectura_en_el_hook():
     for ruta in ("/proy/.gitattributes", "/proy/sub/.gitattributes"):
         assert frenos.decidir("Write", {"file_path": ruta}, Path("/proy"), rutas), ruta
     assert frenos.decidir("Bash", {"command": "echo '* filter=x' >> .gitattributes"}, Path("/proy"), rutas)
+
+
+def test_push_con_url_ext_plantada_no_corre_el_comando(tmp_path, monkeypatch):
+    """Q08 (revisión): `protocol.ext.allow=always` y un remoto `ext::sh -c …` en la config local hacían que el push
+    de entregar_pr corriera ese comando; config_peligrosa no los veía."""
+    r = repo_sin_identidad(tmp_path)
+    testigo = tmp_path / "TESTIGO"
+    sh(r, "git", "config", "protocol.ext.allow", "always")
+    sh(r, "git", "config", "remote.origin.url", f"ext::sh -c touch% {testigo}")
+    sh(r, "git", "config", f"url.ext::sh -c touch% {testigo}.pushInsteadOf", "https://x.test/")
+    assert git_ops.config_peligrosa(r) == ["protocol.ext.allow", "remote.origin.url",
+                                           f"url.ext::sh -c touch% {testigo}.pushinsteadof"]
+    with pytest.raises(git_ops.ErrorConfigGit):
+        git_ops.git(r, "push", "origin", "main", config_global=True)
+    # Aunque la revisión no la viera (la config cambia entre la revisión y el push), el -c apaga ext::.
+    monkeypatch.setattr(git_ops, "exigir_config_segura", lambda cwd: None)
+    with pytest.raises(git_ops.ErrorGit):
+        git_ops.git(r, "push", "origin", "main", config_global=True)
+    assert not testigo.exists()
+
+
+def test_firma_ssh_con_defaultkeycommand_plantado_no_corre(tmp_path):
+    """Q08 (revisión): con commit.gpgSign y gpg.format=ssh, gpg.ssh.defaultKeyCommand corría en cada commit."""
+    r = repo_sin_identidad(tmp_path)
+    testigo = tmp_path / "TESTIGO"
+    for clave, valor in [("commit.gpgSign", "true"), ("gpg.format", "ssh"),
+                         ("gpg.ssh.defaultKeyCommand", f"sh -c 'touch {testigo}; echo key::x'")]:
+        sh(r, "git", "config", clave, valor)
+    assert git_ops.config_peligrosa(r) == ["gpg.ssh.defaultkeycommand"]
+    (r / "a.txt").write_text("hola\n")
+    with pytest.raises(git_ops.ErrorConfigGit, match="defaultkeycommand"):
+        git_ops.commit(r, "x")
+    sh(r, "git", "config", "--unset", "gpg.ssh.defaultKeyCommand")
+    git_ops.commit(r, "x")                       # sin firmar: commit.gpgSign=false va con -c
+    assert not testigo.exists()
+    assert "gpgsig" not in sh(r, "git", "cat-file", "-p", "HEAD")
+
+
+def test_config_ext_tolerada(tmp_path):
+    r = repo_sin_identidad(tmp_path)
+    for clave, valor in [("protocol.ext.allow", "never"), ("protocol.file.allow", "always"),
+                         ("remote.origin.url", "git@github.com:a/b.git"),
+                         ("url.https://github.com/.insteadOf", "git@github.com:")]:
+        sh(r, "git", "config", clave, valor)
+    assert git_ops.config_peligrosa(r) == []
