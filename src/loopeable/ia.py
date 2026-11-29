@@ -84,10 +84,16 @@ def opciones_sdk(s: Sesion, stderr=None):
     herramientas = list(s.herramientas)
     if s.subagentes and "Task" not in herramientas:
         herramientas.append("Task")
+    if s.plugins and "Skill" not in herramientas:
+        herramientas.append("Skill")
+    # tools= es lo que el agente ve; sin él ve todas y gasta turnos en lo que el hook le niega.
+    # StructuredOutput va aparte por si el CLI la filtra con --tools (es como entrega la salida estructurada).
+    vistas = herramientas + (["StructuredOutput"] if s.esquema and "StructuredOutput" not in herramientas else [])
     opciones = ClaudeAgentOptions(
         cwd=str(s.cwd),
         model=s.modelo or None,
         system_prompt={"type": "preset", "preset": "claude_code", "append": s.sistema} if s.sistema else None,
+        tools=vistas,
         allowed_tools=herramientas,
         # Lo que no está en allowed_tools se niega en vez de preguntar: nadie va a contestar.
         permission_mode="dontAsk",

@@ -118,6 +118,8 @@ y al primer intento; rama `loopeable-auto-28nov`. Revisor completo de T01: 0.72 
       el hook corre antes). Sigue sin verse un subagente intentando algo prohibido. Propuesta sin probar: pasar
       también `tools=` en `opciones_sdk` para que cada rol ni vea lo que no puede usar (ojo: comprobar en real que
       `StructuredOutput` y `Skill` de los plugins siguen disponibles).
+      → hecho el 29-nov (A02): `opciones_sdk` pasa `tools=` igual que `allowed_tools` (+ `Skill` con plugins,
+      + `StructuredOutput` con esquema). Falta la prueba real.
       Nota de 1e: Durante la sesión del revisor de T03 hubo un `negado` de `git` en Bash, y
       el revisor no tiene Bash: lo intentó un subagente o el propio revisor (con `dontAsk` el hook corre antes del
       permiso). Probable, no probado: falta registrar en el evento `negado` quién lo pidió.

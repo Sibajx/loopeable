@@ -60,3 +60,17 @@ def test_error_del_api_registra_el_motivo_real_y_es_limite(monkeypatch):
     r = asyncio.run(ia.correr(ia.Sesion(rol="implementador", prompt="x", cwd=Path("/tmp"))))
     assert r.error == "API Error: Claude AI usage limit reached (HTTP 429)"
     assert r.limite and not r.tope and r.reanuda == 1764460800
+
+
+def test_cada_rol_solo_ve_sus_herramientas():
+    s = ia.Sesion(rol="revisor", prompt="x", cwd=Path("/tmp"), herramientas=roles.LECTURA,
+                  esquema=roles.ESQUEMA_REVISION, subagentes=roles.subagentes(roles.PARA_REVISAR, ""))
+    o = ia.opciones_sdk(s)
+    assert "Bash" not in o.tools and "Edit" not in o.tools
+    assert set(o.allowed_tools) == {"Read", "Grep", "Glob", "Task"}
+    assert set(o.tools) == set(o.allowed_tools) | {"StructuredOutput"}
+    con_plugins = ia.opciones_sdk(ia.Sesion(rol="implementador", prompt="x", cwd=Path("/tmp"),
+                                            herramientas=roles.TRABAJO, plugins=["/tmp/plugin"]))
+    assert "Skill" in con_plugins.tools and "Skill" in con_plugins.allowed_tools
+    assert "StructuredOutput" not in con_plugins.tools and "Task" not in con_plugins.tools
+    assert roles.LECTURA == ["Read", "Grep", "Glob"]       # no se modificó la lista del rol
