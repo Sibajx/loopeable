@@ -133,7 +133,9 @@ motivo en el JSON final y se sigue con el siguiente; antes de empezar se revisa 
 `aprobar`, `reintentar` y `responder` solo tocan tareas en el estado que les toca (PROPUESTA; FALLÓ, ESTANCADA o NO_PUDE; DECISIÓN): un ID que no existe o una tarea HECHA o EN_CURSO se rechaza con su estado y el comando sale con error.
 ¿Llegó más información? Otro `.md` a `.loopeable/bandeja/`: si `correr` está en marcha, entre sesiones lo
 planea sin reiniciar (con el mismo tope de tareas y de saldo; con `aprobar_plan` las tareas nuevas esperan tu
-`aprobar` y las demás siguen); si no, en el próximo `loopeable correr`. Solo procesa lo nuevo.
+`aprobar` y las demás siguen); si no, en el próximo `loopeable correr`. Solo procesa lo nuevo. A media corrida
+solo se replanean la bandeja, los issues y Notion: una fuente del repo cambia con las tareas que se integran (un
+`[x]` en `PENDIENTES.md`) y se replanea en la próxima corrida.
 Una fuente del repo (p. ej. `PENDIENTES.md` en `fuentes`) guarda lo último planeado en `.loopeable/fuentes/`; si
 cambia, el planificador recibe solo el diff y las tareas que ya existen, y si solo se quitaron,
 movieron o repitieron líneas (o se añadieron en blanco) no se abre sesión.

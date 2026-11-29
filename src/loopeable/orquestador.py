@@ -454,19 +454,25 @@ class Orquestador:
         """Dónde queda lo último planeado de una fuente del repo (.loopeable/fuentes/)."""
         return self.dir / "fuentes" / f"{hashlib.sha1(str(p).encode()).hexdigest()[:10]}-{p.name}"
 
-    def fuentes_por_planear(self) -> list[Path]:
-        """Fuentes nuevas o cambiadas desde el último plan (sin las vacías ni las que ya fallaron en esta corrida)."""
+    def fuentes_por_planear(self, en_marcha: bool = False) -> list[Path]:
+        """Fuentes nuevas o cambiadas desde el último plan (sin las vacías ni las que ya fallaron en esta corrida).
+        Con `en_marcha` (a media corrida) solo las de .loopeable/ (bandeja, issues, Notion): la raíz está en la rama
+        de integración y cada tarea se integra ahí, así que una fuente del repo cambia con el trabajo de la propia
+        corrida (un `[x]` en PENDIENTES.md) y replanearla pagaría al planificador por lo que loopeable acaba de
+        hacer. Esas se planean en la próxima corrida, como antes."""
         r = []
         for p in self._fuentes():
+            if en_marcha and not p.is_relative_to(self.dir):
+                continue
             texto = p.read_text()
             h = hashlib.sha1(texto.encode()).hexdigest()
             if texto.strip() and not self.est.fuente_vista(str(p), h) and (str(p), h) not in self._plan_fallido:
                 r.append(p)
         return r
 
-    async def planear(self) -> list[str]:
+    async def planear(self, en_marcha: bool = False) -> list[str]:
         nuevas = []
-        for p in self.fuentes_por_planear():
+        for p in self.fuentes_por_planear(en_marcha):
             texto = p.read_text()
             h = hashlib.sha1(texto.encode()).hexdigest()
             # Una fuente del repo (no la bandeja, que se procesa una vez) guarda lo último planeado: si cambia,
@@ -1008,14 +1014,14 @@ class Orquestador:
         motivo = None
         while True:
             motivo = self.freno() or self.sin_saldo     # sin saldo: las en curso terminan, no se lanzan más
-            if not motivo and self.fuentes_por_planear():
-                # Replaneación a media corrida: lo nuevo de la bandeja (o una fuente que cambió) se planea entre
-                # sesiones, con el mismo tope de tareas, la reserva de saldo de sesion() y el candado ya tomado.
-                # Las tareas en curso siguen mientras tanto.
+            if not motivo and self.fuentes_por_planear(en_marcha=True):
+                # Replaneación a media corrida: lo nuevo de la bandeja, issues o Notion se planea entre sesiones,
+                # con el mismo tope de tareas, la reserva de saldo de sesion() y el candado ya tomado. Las tareas
+                # en curso siguen mientras tanto. Las fuentes del repo esperan a la próxima corrida.
                 self.log("📥 Llegó algo nuevo a las fuentes: replaneo sin parar la corrida")
                 nuevas = []
                 try:
-                    nuevas = await self.planear()
+                    nuevas = await self.planear(en_marcha=True)
                 except Freno as f:
                     motivo = str(f)
                 propuestas = [t for tid in nuevas if (t := self.est.tarea(tid))["estado"] == "PROPUESTA"]

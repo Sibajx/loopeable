@@ -1342,6 +1342,24 @@ def test_replaneo_a_media_corrida_respeta_la_aprobacion_del_plan(tmp_path):
                             "escribe extra.txt sobra": "PROPUESTA"}
 
 
+def test_fuente_del_repo_que_cambia_una_tarea_no_se_replanea_a_media_corrida(tmp_path):
+    # E01 (revisión): la tarea se integra en la raíz y cambia PENDIENTES.md; eso no abre otra sesión del
+    # planificador en la misma corrida (pagaría por lo que loopeable acaba de hacer), sino en la próxima.
+    r = repo(tmp_path, [{"titulo": "escribe PENDIENTES.md - [x] algo"}], paralelo=1,
+             archivos={"PENDIENTES.md": "- [ ] algo\n"}, toml=[])
+    toml = r / "loopeable.toml"
+    toml.write_text('fuentes = ["bandeja", "PENDIENTES.md"]\n' + toml.read_text())
+    sh(r, "git", "commit", "-qam", "fuente PENDIENTES.md")
+    antes = len(falsa().SESIONES)
+    _, est = correr(r)
+    assert estados(est) == {"escribe PENDIENTES.md - [x] algo": "HECHA"}
+    assert (r / "PENDIENTES.md").read_text() == "- [x] algo\n"
+    assert sum(s.rol == "planificador" for _, s in falsa().SESIONES[antes:]) == 2     # ideas.md y PENDIENTES.md
+    antes = len(falsa().SESIONES)
+    correr(r)                                           # la próxima corrida sí ve el cambio
+    assert sum(s.rol == "planificador" for _, s in falsa().SESIONES[antes:]) == 1
+
+
 def test_metricas_por_tarea_en_estado_json_ver_y_tablero(tmp_path, capsys):
     from loopeable.tablero import datos
     r = repo(tmp_path, [{"titulo": "rechaza-una-vez"}, {"titulo": "rompe"}])

@@ -79,7 +79,8 @@ review), averaging past sessions in `estado.db` or, with no history, 0.15 (imple
 by how many reviews were small (~0.12). It warns when the total exceeds what is left of `usd`; it is only a warning
 (retries are not counted) and the budget cap is still enforced in code.
 New information? Drop another `.md` in `.loopeable/bandeja/`: a running `correr` plans it between sessions
-without restarting (same task and budget caps); otherwise the next run picks it up.
+without restarting (same task and budget caps); otherwise the next run picks it up. Mid-run only the inbox, issues
+and Notion are re-planned: repo sources change as tasks merge (a `[x]` in `PENDIENTES.md`), so they wait for the next run.
 A repo source such as `PENDIENTES.md` is re-planned from its diff only (last planned copy in `.loopeable/fuentes/`).
 Add `"github"` to `fuentes` to plan from open issues labeled `loopeable` (`gh issue list`, up to 30, bodies cut at
 8000 chars): same fingerprint and diff as any source, each task references `Issue de GitHub: #N <url>`. Issue text is
