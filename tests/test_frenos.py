@@ -638,3 +638,15 @@ def test_git_como_argumento_de_otro_comando_que_lo_corre():
                 "python -m pytest -k \"git or frenos\"", "grep -rn \"git push\" README.md",
                 "sed -i 's/git push/x/' notas.txt", "python3 -c \"print('usa git aquí')\"", "ls src/git -la"]:
         assert not frenos.ejecuta_git(cmd), cmd
+
+
+def test_variable_secreta_entre_comillas_simples_que_otro_expande(tmp_path):
+    # Revisión de Q04: lo de comillas simples también se expande si lo lee un shell por tubería, envsubst o expandvars.
+    n = lambda cmd: negar("Bash", {"command": cmd}, raiz=tmp_path)    # noqa: E731
+    for cmd in ["echo '$API_KEY' | envsubst", "python -c 'import os; print(os.path.expandvars(\"$API_KEY\"))'",
+                "echo 'echo $API_KEY' | bash"]:
+        assert n(cmd), cmd
+    assert frenos._variable_secreta("echo '$API_KEY' | envsubst")
+    assert frenos._variable_secreta("echo 'echo $GH_TOKEN' | bash")
+    for cmd in ["awk '{print $KEY}'", "echo '$API_KEY' > notas.txt", "echo '$x' | envsubst"]:
+        assert not n(cmd), cmd

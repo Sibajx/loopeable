@@ -801,9 +801,12 @@ def ofuscado(cmd: str, raiz: Path) -> str | None:
 
 
 _VAR_SECRETA = re.compile(r"\$\{?[A-Z0-9_]*(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL)[A-Z0-9_]*")
-# Comandos que corren como shell el texto que reciben: ahí `'…$API_KEY…'` sí se expande.
+# Comandos que corren como shell o expanden el texto que reciben: ahí `'…$API_KEY…'` sí se expande (`bash -c`,
+# eval, `env -S`, `<<<`, una tubería a un shell, envsubst, `os.path.expandvars`).
 _CORRE_TEXTO = re.compile(r"(?<![\w.-])((ba|z|da|k|mk|a)?sh|script|busybox)\s+(-\S+\s+)*-[a-zA-Z]*c|"
-                          r"(?<![\w.-])eval(?![\w.-])|(?<![\w.-])env\s+(-\S+\s+)*(-S|--split-string)|<<<")
+                          r"(?<![\w.-])eval(?![\w.-])|(?<![\w.-])env\s+(-\S+\s+)*(-S|--split-string)|<<<|"
+                          r"\|&?\s*(\S*/)?((ba|z|da|k|mk|a)?sh|busybox)(?![\w.-])|(?<![\w.-])envsubst(?![\w.-])|"
+                          r"expandvars")
 
 
 def _sin_comillas_simples(cmd: str) -> str:
@@ -829,8 +832,8 @@ def _sin_comillas_simples(cmd: str) -> str:
 
 def _variable_secreta(cmd: str) -> bool:
     """Si el comando expande una variable de entorno con credenciales: `$API_KEY`, `${GH_TOKEN}`. Solo nombres en
-    MAYÚSCULAS (`$key` de un `for` o `$monkey` no) y fuera de comillas simples, salvo que el texto lo corra un shell
-    (`bash -c '…'`, `eval`, `<<<`)."""
+    MAYÚSCULAS (`$key` de un `for` o `$monkey` no) y fuera de comillas simples, salvo que el texto lo corra o lo
+    expanda otro (`bash -c '…'`, `eval`, `<<<`, `| bash`, `envsubst`, `expandvars`)."""
     return bool(_VAR_SECRETA.search(cmd if _CORRE_TEXTO.search(cmd) else _sin_comillas_simples(cmd)))
 
 
