@@ -103,6 +103,46 @@ def test_estancada_decision_sin_cambios_y_revisor(tmp_path):
     assert t2["estado"] == "PENDIENTE" and "Mercado Pago" in t2["cuerpo"]
 
 
+def test_bloqueadas_sin_salida_es_transitiva_y_ve_ciclos_e_inexistentes(tmp_path):
+    est = Estado(tmp_path / "est")
+    a = est.nueva("a", "", estado="DECISIÓN")
+    b = est.nueva("b", "", depende=[a])
+    c = est.nueva("c", "", depende=[b])                    # espera a `a` de forma indirecta
+    d = est.nueva("d", "")
+    e = est.nueva("e", "", depende=[d])
+    est.cambiar(d, depende=[e])                            # ciclo d ↔ e
+    f = est.nueva("f", "", depende=["T99"])                # no existe
+    g = est.nueva("g", "", depende=[f])
+    h = est.nueva("h", "", estado="HECHA")
+    i = est.nueva("i", "", depende=[h])
+    j = est.nueva("j", "", depende=[i])                    # se puede correr cuando acabe i
+    assert {t["id"] for t in est.bloqueadas_sin_salida()} == {b, c, d, e, f, g}
+    assert j not in {t["id"] for t in est.bloqueadas_sin_salida()}
+    assert est.depende_de(c, a) and not est.depende_de(a, c)
+
+
+def test_plan_descarta_dependencias_en_ciclo_o_inexistentes(tmp_path):
+    r = repo(tmp_path, [
+        {"titulo": "escribe a.txt uno", "depende_de": ["escribe b.txt dos"]},
+        {"titulo": "escribe b.txt dos", "depende_de": ["escribe a.txt uno"]},   # cerraría el ciclo
+        {"titulo": "escribe c.txt tres", "depende_de": ["T99"]},                # no existe
+    ])
+    res, est = correr(r)
+    assert all(v == "HECHA" for v in estados(est).values()), estados(est)
+    descartadas = [e for t in est.todas() for e in est.eventos(t["id"]) if e["tipo"] == "dependencia-descartada"]
+    assert sorted(e["texto"].split(":", 1)[1].strip() for e in descartadas) == ["cerraría un ciclo", "no existe"]
+    assert res["motivo"] == "sin tareas pendientes" and res["bloqueadas"] == []
+
+
+def test_corrida_con_bloqueadas_lo_dice_en_el_motivo(tmp_path):
+    r = repo(tmp_path, [{"titulo": "pregunta"}, {"titulo": "escribe b.txt dos", "depende_de": ["pregunta"]},
+                        {"titulo": "escribe c.txt tres", "depende_de": ["escribe b.txt dos"]}])
+    res, est = correr(r)
+    ids = {t["titulo"]: t["id"] for t in est.todas()}
+    assert res["bloqueadas"] == [ids["escribe b.txt dos"], ids["escribe c.txt tres"]]
+    assert res["motivo"].startswith("sin tareas que se puedan correr")
+
+
 def test_plan_espera_aprobacion(tmp_path):
     r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], aprobar=True)
     res, est = correr(r)

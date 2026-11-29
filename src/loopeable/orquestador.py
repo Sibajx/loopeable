@@ -13,7 +13,6 @@ import asyncio
 import fcntl
 import hashlib
 import os
-import re
 import shutil
 import subprocess
 import time
@@ -245,10 +244,24 @@ class Orquestador:
                     estado="DECISIÓN" if t.get("decision") else estado_inicial, prueba=prueba)
                 if t.get("decision"):
                     self.est.cambiar(por_titulo[t["titulo"]], nota=t["decision"])
+            ids = {t["id"] for t in self.est.todas()}
             for t in r.datos.get("tareas", []):
-                if t["titulo"] in por_titulo:
-                    deps = [por_titulo.get(d, d) for d in t.get("depende_de", []) if por_titulo.get(d, d) != por_titulo[t["titulo"]]]
-                    self.est.cambiar(por_titulo[t["titulo"]], depende=[d for d in deps if re.fullmatch(r"T\d+", d)])
+                if t["titulo"] not in por_titulo:
+                    continue
+                tid, deps = por_titulo[t["titulo"]], []
+                for d in t.get("depende_de", []):
+                    d = por_titulo.get(d, d)
+                    if d == tid or d in deps:
+                        continue
+                    # Una dependencia que no existe o que cierra un ciclo dejaría la tarea PENDIENTE para siempre.
+                    motivo = ("no existe" if d not in ids else
+                              "cerraría un ciclo" if self.est.depende_de(d, tid) else None)
+                    if motivo:
+                        self.log(f"   ⚠️  {tid} ya no depende de «{d}»: {motivo}")
+                        self.est.evento(tid, "dependencia-descartada", f"{d}: {motivo}")
+                    else:
+                        deps.append(d)
+                self.est.cambiar(tid, depende=deps)
             for d in r.datos.get("descartado", []):
                 self.est.evento("plan", "descartado", d)
             self.est.marcar_fuente(str(p), h)
@@ -579,6 +592,9 @@ class Orquestador:
         if suciedad:
             self.log("⚠️  El árbol quedó con cambios sin commit (la próxima corrida no arrancará hasta que los "
                      "resuelvas):\n   " + "\n   ".join(suciedad[:20]))
+        if not motivo and (bloqueadas := self.est.bloqueadas_sin_salida()):
+            motivo = (f"sin tareas que se puedan correr: {', '.join(t['id'] for t in bloqueadas)} esperan algo que no "
+                      "se va a hacer (falló, espera tu DECISIÓN o no existe)")
         return self.resumen(motivo or "sin tareas pendientes")
 
     def resumen(self, motivo: str) -> dict:

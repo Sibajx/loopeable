@@ -112,6 +112,7 @@ Perfiles incluidos: `generico`, `python`, `security-suite`, `firmware-esp32`. Un
 | Ruta prohibida / solo lectura | La herramienta se niega con el motivo; el agente sigue o pide DECISIÓN. |
 | Cualquier `git`, `sudo`, despliegues, publicar paquetes, leer `.env` o variables con credenciales, leer fuera del proyecto, `curl \| sh` | Negados siempre a los agentes. loopeable además comprueba que `main` no se movió antes de integrar y de abrir el PR. |
 | Algo que solo tú decides | ❓ DECISIÓN: la tarea espera, las demás siguen, te llega un aviso. |
+| Dependencia que no existe o que cerraría un ciclo | El plan la descarta con un evento `dependencia-descartada`. Si al final quedan tareas que esperan, aunque sea de forma indirecta, a una que falló o pide DECISIÓN, el resumen las lista en `bloqueadas` y el motivo lo dice. |
 
 **Corre los agentes dentro de Docker** si el proyecto tiene algo valioso cerca: los agentes tienen Bash.
 `docker/` trae una imagen que solo ve el proyecto montado, corre sin privilegios y, con el firewall, solo sale a

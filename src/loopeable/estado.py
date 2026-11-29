@@ -75,9 +75,31 @@ class Estado:
         return sorted(ts, key=lambda t: (t["prioridad"], t["id"]))
 
     def bloqueadas_sin_salida(self) -> list[dict]:
-        """PENDIENTES que dependen de algo que ya no se va a hacer."""
-        muertas = {t["id"] for t in self.todas() if t["estado"] in TERMINALES - {"HECHA"} or t["estado"] == "DECISIÓN"}
-        return [t for t in self.todas() if t["estado"] == "PENDIENTE" and any(d in muertas for d in t["depende"])]
+        """PENDIENTES que ya no pueden llegar a correr: dependen, aunque sea de forma indirecta, de algo terminado sin
+        hacer, en DECISIÓN, que no existe o que cierra un ciclo. Punto fijo: crece desde lo que sí puede acabar."""
+        ts = self.todas()
+        posibles = {t["id"] for t in ts if t["estado"] in ("HECHA", "EN_CURSO", "PROPUESTA")}
+        pendientes = [t for t in ts if t["estado"] == "PENDIENTE"]
+        crece = True
+        while crece:
+            nuevas = {t["id"] for t in pendientes if t["id"] not in posibles and all(d in posibles for d in t["depende"])}
+            posibles |= nuevas
+            crece = bool(nuevas)
+        return [t for t in pendientes if t["id"] not in posibles]
+
+    def depende_de(self, desde: str, hasta: str) -> bool:
+        """¿`desde` depende, directa o indirectamente, de `hasta`?"""
+        deps = {t["id"]: t["depende"] for t in self.todas()}
+        vistas, pila = set(), [desde]
+        while pila:
+            tid = pila.pop()
+            for d in deps.get(tid, []):
+                if d == hasta:
+                    return True
+                if d not in vistas:
+                    vistas.add(d)
+                    pila.append(d)
+        return False
 
     # ── eventos, fuentes, meta ──
     def evento(self, tarea: str, tipo: str, texto: str = ""):
