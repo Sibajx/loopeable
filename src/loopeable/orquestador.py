@@ -872,17 +872,21 @@ class Orquestador:
             self._guardar_wip(tid, wt, "Ctrl-C")
             raise
         finally:
-            if resultado not in ("PENDIENTE",) and (historia or resultado != "HECHA"):
-                try:
-                    await self._leccion(t, historia, resultado)
-                except Exception as e:             # una lección perdida no tumba la corrida
-                    self.est.evento(tid, "leccion-fallo", str(e))
-            if resultado in ("DECISIÓN", "NO_PUDE", "FALLÓ", "ESTANCADA"):
-                self._rescatar(tid, wt, rama_t, resultado)
-            async with self.lock:
-                git_ops.quitar_worktree(self.raiz, wt)
-                if resultado == "HECHA":
-                    git_ops.git(self.raiz, "branch", "-D", rama_t, check=False)
+            # El rescate va antes de la lección (síncrono, no se puede cortar) y la limpieza en su propio finally:
+            # un Ctrl-C durante la sesión de la lección no se salta ni guardar lo hecho ni quitar el worktree.
+            try:
+                if resultado in ("DECISIÓN", "NO_PUDE", "FALLÓ", "ESTANCADA"):
+                    self._rescatar(tid, wt, rama_t, resultado)
+                if resultado not in ("PENDIENTE",) and (historia or resultado != "HECHA"):
+                    try:
+                        await self._leccion(t, historia, resultado)
+                    except Exception as e:             # una lección perdida no tumba la corrida
+                        self.est.evento(tid, "leccion-fallo", str(e))
+            finally:
+                async with self.lock:
+                    git_ops.quitar_worktree(self.raiz, wt)
+                    if resultado == "HECHA":
+                        git_ops.git(self.raiz, "branch", "-D", rama_t, check=False)
 
     def _tmp(self, cwd: Path, editar: bool, tid: str) -> dict:
         """Temporales (logs de pruebas, capturas) dentro del proyecto: fuera, el freno no deja leerlos. La carpeta

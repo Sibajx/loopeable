@@ -2280,3 +2280,39 @@ def test_tras_reintentar_o_responder_vuelve_el_reintento_sobre_la_base_nueva(tmp
     assert est.contar_eventos("T01", "reintento-base", desde="reinicio-manual") == 1
     assert responder(est, "T01", "sí") is None
     assert est.contar_eventos("T01", "reintento-base", desde="reinicio-manual") == 0
+
+
+def test_ctrl_c_durante_la_leccion_rescata_y_quita_el_worktree(tmp_path, monkeypatch):
+    # Revisión #8: un Ctrl-C (CancelledError) durante await self._leccion(...) en el finally de loop_tarea se saltaba
+    # _rescatar y quitar_worktree: lo hecho de una NO_PUDE se perdía y el worktree quedaba colgado.
+    from loopeable import ia
+    original, en_leccion = ia.correr, asyncio.Event()
+
+    async def falsa(s):
+        if s.rol == "implementador":
+            (Path(s.cwd) / "a.txt").write_text("casi listo\n")
+            return ia.Resultado(texto="", datos={"estado": "NO_PUDE", "nota": "faltó algo"}, costo=0.1)
+        return await original(s)
+
+    async def leccion_lenta(self, *a, **k):
+        en_leccion.set()
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(ia, "correr", falsa)
+    monkeypatch.setattr(Orquestador, "_leccion", leccion_lenta)
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], paralelo=1)
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+
+    async def principal():
+        tarea = asyncio.create_task(orq.correr())
+        await asyncio.wait_for(en_leccion.wait(), 10)
+        otras = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        for t in otras:                                   # lo mismo que hace asyncio.run tras un Ctrl-C
+            t.cancel()
+        await asyncio.gather(*otras, return_exceptions=True)
+        assert tarea.cancelled()
+
+    asyncio.run(principal())
+    assert sh(r, "git", "worktree", "list").count("\n") == 1                         # worktree quitado
+    copias = [b.strip(" *+") for b in sh(r, "git", "branch").splitlines() if "--respaldo-" in b]
+    assert copias and sh(r, "git", "show", f"{copias[0]}:a.txt") == "casi listo\n"  # lo hecho, rescatado
