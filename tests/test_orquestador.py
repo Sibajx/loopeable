@@ -2438,3 +2438,39 @@ def test_red_lenta_no_frena_el_bucle_asyncio(tmp_path, monkeypatch):
         return fuentes
     fuentes = asyncio.run(todo())
     assert [p.name for p in fuentes] == ["ideas.md"]
+
+
+def test_config_git_plantada_a_media_tarea_la_devuelve_a_pendiente_sin_perder_lo_hecho(tmp_path, monkeypatch):
+    # Q08 (revisión): con un filtro plantado mientras la tarea esperaba al revisor, git_ops.commit lanzaba
+    # ErrorConfigGit: la tarea quedaba FALLÓ, se pagaba una lección, quitar_worktree volvía a lanzar en el finally y
+    # al reanudar crear_worktree borraba lo hecho sin commit.
+    from loopeable import ia
+    original = ia.correr
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}], paralelo=1)
+    testigo = tmp_path / "TESTIGO"
+
+    async def con_filtro(s):
+        if s.rol == "revisor":
+            sh(r, "git", "config", "filter.x.clean", f"touch {testigo}; cat")
+            (Path(s.cwd) / ".gitattributes").write_text("* filter=x\n")
+        return await original(s)
+
+    monkeypatch.setattr(ia, "correr", con_filtro)
+    antes = len(falsa().SESIONES)
+    res, est = correr(r)
+    assert "filter.x.clean" in res["motivo"]
+    assert estados(est) == {"escribe a.txt uno": "PENDIENTE"}
+    assert est.todas()[0]["intentos"] == 0
+    assert [s.rol for _, s in falsa().SESIONES[antes:]].count("vigia") == 0     # sin lección
+    wt = r / ".loopeable" / "worktrees" / "T01"
+    assert (wt / "a.txt").read_text() == "uno\n"            # el worktree se queda con lo hecho
+    assert not testigo.exists()
+
+    monkeypatch.setattr(ia, "correr", original)
+    sh(r, "git", "config", "--unset", "filter.x.clean")
+    (wt / ".gitattributes").unlink()
+    res, est = correr(r)
+    assert estados(est) == {"escribe a.txt uno": "HECHA"}
+    assert any(e["tipo"] == "wip" for e in est.eventos("T01"))
+    assert sh(r, "git", "show", f"{res['rama']}:a.txt") == "uno\n"
+    assert not testigo.exists()

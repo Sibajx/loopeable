@@ -238,6 +238,16 @@ def crear_worktree(raiz: Path, base: str, ruta: Path, rama: str) -> bool:
     return retomar
 
 
+def es_worktree(ruta: Path, rama: str) -> bool:
+    """Si `ruta` es la raíz de un worktree en `rama`. Una carpeta suelta bajo el repo no cuenta: un `git -C` ahí
+    correría en el repo que la contiene."""
+    if not (ruta / ".git").is_file():
+        return False
+    raiz = git(ruta, "rev-parse", "--show-toplevel", check=False)
+    return bool(raiz) and Path(raiz).resolve() == ruta.resolve() and git(ruta, "branch", "--show-current",
+                                                                          check=False) == rama
+
+
 def guardar_wip(wt: Path, mensaje: str) -> bool:
     """Commit de lo que haya sin commit en el worktree (antes aborta un merge a medias). True si había algo."""
     git(wt, "merge", "--abort", check=False)

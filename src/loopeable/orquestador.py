@@ -240,6 +240,16 @@ class Orquestador:
             return self.corte
         return None
 
+    def _freno_config(self, tid: str, e: git_ops.ErrorConfigGit) -> str:
+        """Una config de git plantada (ErrorConfigGit) a media tarea es un Freno de la corrida entera, no un fracaso
+        de la tarea: vuelve a PENDIENTE con todos sus intentos, sin lección ni WIP (correr git ahí ejecutaría lo
+        plantado). Su worktree se queda con lo sin commit y se guarda como WIP al reanudar, ya sin esa config."""
+        self.corte = self.corte or str(e)
+        self.log(f"⏸️  {tid} vuelve a pendiente: {e}")
+        self.est.evento(tid, "freno", str(e)[:1000])
+        self.est.cambiar(tid, intentos=0)
+        return "PENDIENTE"
+
     def _fuera_de_rama(self, actual: str) -> str:
         return (f"la raíz está en {actual or 'HEAD suelto'} y no en {self.rama}: alguien cambió de rama a media "
                 f"corrida; vuelve con `git checkout {self.rama}` y reanuda con `loopeable correr`")
@@ -714,20 +724,28 @@ class Orquestador:
         prueba_propia = [prueba] if prueba else []
         wt = self.dir / "worktrees" / tid
         rama_t = f"{self.rama}--{tid}"
-        async with self.lock:
-            retomada = git_ops.crear_worktree(self.raiz, self.rama, wt, rama_t)
-            retro = ""
-            if self.est.meta(f"control-rechazado:{tid}"):
-                # No aprobaste sus cambios a archivos de control: lo hecho pasa a un respaldo y se rehace de cero,
-                # con tu respuesta en el cuerpo de la tarea.
-                self.est.poner_meta(f"control-rechazado:{tid}", "")
-                if retomada:
-                    copia = git_ops.respaldar(wt, rama_t, self.rama)
-                    self.est.evento(tid, "respaldo", f"no aprobaste sus archivos de control: quedó en {copia}")
-                    retomada = False
-                retro = ("El dueño no aprobó integrar tus cambios a archivos de control (loopeable.toml, .claude/, "
-                         ".github/, CLAUDE.md…); su respuesta está al final de la tarea. Rehazla sin tocarlos.")
-            aprobada, retro = self._retomar(tid, wt, rama_t) if retomada else (False, retro)
+        try:
+            async with self.lock:
+                # Un worktree que quedó de una corrida anterior (una config de git plantada no dejó guardar ni quitar
+                # nada, o el proceso murió) se guarda como WIP antes de recrearlo: crear_worktree lo borraría.
+                if git_ops.es_worktree(wt, rama_t):
+                    self._guardar_wip(tid, wt, "lo que quedó sin commit en su worktree")
+                retomada = git_ops.crear_worktree(self.raiz, self.rama, wt, rama_t)
+                retro = ""
+                if self.est.meta(f"control-rechazado:{tid}"):
+                    # No aprobaste sus cambios a archivos de control: lo hecho pasa a un respaldo y se rehace de
+                    # cero, con tu respuesta en el cuerpo de la tarea.
+                    self.est.poner_meta(f"control-rechazado:{tid}", "")
+                    if retomada:
+                        copia = git_ops.respaldar(wt, rama_t, self.rama)
+                        self.est.evento(tid, "respaldo", f"no aprobaste sus archivos de control: quedó en {copia}")
+                        retomada = False
+                    retro = ("El dueño no aprobó integrar tus cambios a archivos de control (loopeable.toml, "
+                             ".claude/, .github/, CLAUDE.md…); su respuesta está al final de la tarea. Rehazla sin "
+                             "tocarlos.")
+                aprobada, retro = self._retomar(tid, wt, rama_t) if retomada else (False, retro)
+        except git_ops.ErrorConfigGit as e:
+            return self._freno_config(tid, e)
         base = git_ops.git(wt, "rev-parse", "HEAD")
 
         def comandos_ahora() -> list[str]:
@@ -867,6 +885,9 @@ class Orquestador:
                 return resultado
             self.est.cambiar(tid, nota="; ".join(historia)[-1000:])
             return resultado
+        except git_ops.ErrorConfigGit as e:
+            resultado = self._freno_config(tid, e)
+            return resultado
         except Freno as f:
             self.log(f"⏸️  {tid} vuelve a pendiente: {f}")
             self.est.evento(tid, "freno", str(f))
@@ -895,9 +916,14 @@ class Orquestador:
                         self.est.evento(tid, "leccion-fallo", str(e))
             finally:
                 async with self.lock:
-                    git_ops.quitar_worktree(self.raiz, wt)
-                    if resultado == "HECHA":
-                        git_ops.git(self.raiz, "branch", "-D", rama_t, check=False)
+                    try:
+                        git_ops.quitar_worktree(self.raiz, wt)
+                        if resultado == "HECHA":
+                            git_ops.git(self.raiz, "branch", "-D", rama_t, check=False)
+                    except git_ops.ErrorConfigGit as e:
+                        # El worktree se queda con lo sin commit: se guarda como WIP al reanudar (ver arriba).
+                        self.corte = self.corte or str(e)
+                        self.est.evento(tid, "worktree-queda", str(e)[:500])
 
     def _tmp(self, cwd: Path, editar: bool, tid: str) -> dict:
         """Temporales (logs de pruebas, capturas) dentro del proyecto: fuera, el freno no deja leerlos. La carpeta
@@ -1083,6 +1109,8 @@ class Orquestador:
                                  self.rama)
             except git_ops.ErrorProtegidas as e:
                 raise Freno(str(e)) from e         # lo aprobado sigue en su rama y se integra al reanudar
+            except git_ops.ErrorConfigGit:
+                raise                              # Freno de la corrida (loop_tarea); sucio() también lanzaría
             except git_ops.ErrorRamaRaiz as e:
                 # Alguien cambió de rama la raíz entre el último freno() y el merge: no es culpa de la tarea (no
                 # cuenta como FALLÓ ni pide lección). Se frena la corrida; lo aprobado se integra al reanudar.
@@ -1318,7 +1346,10 @@ class Orquestador:
         self.tablero()
         if motivo:
             self.log(f"⏹️  {motivo}")
-        suciedad = git_ops.git(self.raiz, "status", "--porcelain", "--untracked-files=normal").splitlines()
+        try:
+            suciedad = git_ops.git(self.raiz, "status", "--porcelain", "--untracked-files=normal").splitlines()
+        except git_ops.ErrorConfigGit:           # ya es el motivo del corte: status correría lo plantado
+            suciedad = []
         if suciedad:
             self.log("⚠️  El árbol quedó con cambios sin commit (en la próxima corrida los agentes no los verán):"
                      "\n   " + "\n   ".join(suciedad[:20]))

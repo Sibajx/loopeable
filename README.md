@@ -282,7 +282,8 @@ pr` sí usa tu config (credenciales, SSH). Antes de cada add, commit, merge o ch
 (`.git/config` y `config.worktree`): si trae una clave que haría correr un comando (`filter.*.clean|smudge|process`,
 `diff.*.textconv|command`, `merge.*.driver`, `core.sshCommand|editor|pager|askPass`, `credential.helper` con `!`,
 `gpg.ssh.defaultKeyCommand`, `core.fsmonitor` con una ruta, `protocol.ext.allow`, una URL de remoto o un `insteadOf` con `ext::`, `include.path`,
-`includeIf`, `alias.*`…), no arranca o frena la corrida con la lista y cómo borrarlas. Un alias o un
+`includeIf`, `alias.*`…), no arranca o frena la corrida con la lista y cómo borrarlas (las tareas en curso vuelven a pendiente y lo que
+llevaban sin commit se guarda al reanudar). Un alias o un
 editor tuyo en la config local también lo frena: muévelo a tu config global.
 Desde Bash, una ruta fuera del proyecto (absoluta, con `~`, `$HOME`, `$XDG_CONFIG_HOME` o `..`, también pegada a una
 opción como `-C/home/x`, dentro de `$(…)` o de `bash -c "…"`) se niega aunque el archivo no exista; solo pasan las
