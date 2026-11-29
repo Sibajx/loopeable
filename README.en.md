@@ -156,7 +156,8 @@ browser. Not tested on Windows; WSL2 is a regular Linux.
 The tool brakes are a `PreToolUse` hook (`frenos.py`) running in loopeable's process, not in the model: an agent
 can't turn it off or talk it down. It applies to every role and to their subagents (`Task` tool): confirmed in a
 real run on 29 Nov, when an implementer's tester subagent had `git status` and `cat .env` denied. If the hook
-itself fails, the action is denied.
+itself fails, the action is denied. Events in `estado.db` (deny reasons, commands, outputs) are stored with
+known token shapes masked (`sk-ant-…`, `ghp_…`, `github_pat_…`, `xoxb-…`, `bot<id>:…`, `Bearer …` → `[REDACTADO]`).
 
 **What it covers:** honest mistakes by an agent working in good faith — a habitual `git push`, `cat .env` to "check
 the config", editing `loopeable.toml`, `CLAUDE.md`, `.claude/` or `.github/workflows/`, reading outside the project,

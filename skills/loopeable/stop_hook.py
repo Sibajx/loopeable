@@ -23,7 +23,8 @@ ESPERA_PIPE = 2    # segundos para leer lo que quede tras matar el grupo por tie
 # Igual que verificar.CREDENCIAL de loopeable: variables que no ve el comando (lo escribió o lo cambia el modelo).
 CREDENCIAL = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|SSH_AUTH_SOCK", re.I)
 # Tokens con forma conocida (Anthropic, GitHub, Slack, bot de Telegram, Bearer): se tapan en la salida que vuelve
-# al modelo y queda solo el prefijo (grupo 1). Este script va suelto, sin loopeable: la lista vive aquí.
+# al modelo y queda solo el prefijo (grupo 1). Copia de loopeable/redactar.py (este script va suelto); una prueba
+# exige que sean iguales.
 PATRONES = [re.compile(p, f) for p, f in (
     (r"(sk-ant-)[A-Za-z0-9_-]{8,}", 0),
     (r"\b(gh[pousr]_)[A-Za-z0-9]{20,}", 0),

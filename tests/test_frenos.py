@@ -536,3 +536,20 @@ def test_solo_lectura_en_subcarpetas():
     # un proyecto que vive bajo una carpeta .claude/ o .github/ no queda entero de solo lectura
     for raiz in [Path("/home/u/.claude/skills/p"), Path("/home/u/.github/workflows/p")]:
         assert not frenos.decidir("Write", {"file_path": str(raiz / "src/a.py")}, raiz, RUTAS)
+
+
+def test_los_eventos_de_negado_no_guardan_tokens(tmp_path):
+    # Q13 (seguridad BAJO 13): el motivo de una negación (y cualquier evento con un comando) se guardaba tal cual en
+    # estado.db y salía en `loopeable estado`. Estado.evento pasa todo por redactar(), la misma que el hook Stop.
+    from loopeable.estado import Estado
+    from loopeable.redactar import redactar
+    est = Estado(tmp_path / "estado")
+    token = "sk-ant-api03-" + "x" * 40
+    h = frenos.hook(Path("/proy"), RUTAS, lambda herr, motivo, quien: est.evento("T01", "negado", f"{herr}: {motivo}"))
+    r = asyncio.run(h({"tool_name": "Read", "tool_input": {"file_path": f"/tmp/{token}.txt"}}, None, None))
+    assert r["hookSpecificOutput"]["permissionDecision"] == "deny"
+    est.evento("T01", "prueba-bloqueada", "curl -H 'Authorization: Bearer abc.def-123456' https://x  ghp_" + "Z" * 36)
+    textos = [e["texto"] for e in est.eventos("T01")]
+    assert len(textos) == 2 and not any(token in t or "abc.def-123456" in t or "Z" * 36 in t for t in textos)
+    assert any("sk-ant-[REDACTADO]" in t for t in textos) and any("Bearer [REDACTADO]" in t for t in textos)
+    assert redactar("xoxp-1234567890-abc y bot12345:" + "A" * 35) == "xoxp-[REDACTADO] y bot12345:[REDACTADO]"

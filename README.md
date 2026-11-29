@@ -252,7 +252,9 @@ Perfiles incluidos: `generico`, `python`, `node` (Node.js y TypeScript), `rust`,
 Los frenos de la tabla de arriba que niegan herramientas son un hook `PreToolUse` (`frenos.py`) que corre en el
 proceso de loopeable, no en el modelo: el agente no lo puede apagar ni convencer. Aplica a cada rol y también a sus
 subagentes (herramienta `Task`): confirmado en real el 29-nov, un subagente probador del implementador tuvo
-`git status` y `cat .env` negados. Si el hook falla, niega la acción.
+`git status` y `cat .env` negados. Si el hook falla, niega la acción. Los eventos de `estado.db` (motivos de
+negación, comandos, salidas) se guardan con los tokens de forma conocida tapados (`sk-ant-…`, `ghp_…`,
+`github_pat_…`, `xoxb-…`, `bot<id>:…`, `Bearer …` → prefijo + `[REDACTADO]`).
 
 **Qué protege:** los errores honestos de un agente que trabaja de buena fe. Un `git push` por costumbre, un
 `cat .env` para "revisar la config", editar `loopeable.toml`, `CLAUDE.md`, `.claude/` o `.github/workflows/`, leer

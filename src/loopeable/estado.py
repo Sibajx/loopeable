@@ -7,6 +7,8 @@ import sqlite3
 import time
 from pathlib import Path
 
+from .redactar import redactar
+
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS tareas (
   id TEXT PRIMARY KEY, titulo TEXT, cuerpo TEXT, prioridad INTEGER, estado TEXT,
@@ -265,7 +267,8 @@ class Estado:
 
     # ── eventos, fuentes, meta ──
     def evento(self, tarea: str, tipo: str, texto: str = ""):
-        self.db.execute("INSERT INTO eventos VALUES (?,?,?,?)", (time.time(), tarea, tipo, texto[:4000]))
+        """Los eventos guardan comandos, motivos de negación y salidas: los tokens con forma conocida se tapan."""
+        self.db.execute("INSERT INTO eventos VALUES (?,?,?,?)", (time.time(), tarea, tipo, redactar(texto)[:4000]))
 
     def eventos(self, tarea: str | None = None, limite: int = 50) -> list[dict]:
         q = "SELECT * FROM eventos" + (" WHERE tarea=?" if tarea else "") + " ORDER BY ts DESC LIMIT ?"

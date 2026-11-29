@@ -96,3 +96,9 @@ def test_sin_credenciales_en_el_entorno_y_tokens_tapados_en_la_salida(tmp_path):
         assert t not in razon, t
         assert t[:4] in razon                             # queda el prefijo, para saber qué se tapó
     assert razon.count("[REDACTADO]") == len(tokens)
+
+
+def test_patrones_del_hook_iguales_a_los_de_loopeable():
+    # El hook va suelto y lleva su copia de los patrones de loopeable/redactar.py: no pueden separarse.
+    from loopeable import redactar
+    assert [(p.pattern, p.flags) for p in stop_hook.PATRONES] == [(p.pattern, p.flags) for p in redactar.PATRONES]
