@@ -88,6 +88,14 @@ class Freno(Exception):
     nuevas: list[str] = []      # desde planear(): las tareas que ya creó antes del Freno (para avisarlas igual)
 
 
+class ControlSinAprobar(Exception):
+    """La tarea cambia archivos de control (git_ops.es_control) sin el OK del dueño: no se integra, pasa a DECISIÓN
+    y lo aprobado queda en su rama hasta que respondas."""
+    def __init__(self, archivos: dict[str, str]):
+        super().__init__(", ".join(archivos))
+        self.archivos = archivos
+
+
 class Orquestador:
     def __init__(self, raiz: Path, cfg: dict, log=print):
         self.raiz, self.cfg, self.log = Path(raiz).resolve(), cfg, log
@@ -634,7 +642,18 @@ class Orquestador:
         rama_t = f"{self.rama}--{tid}"
         async with self.lock:
             retomada = git_ops.crear_worktree(self.raiz, self.rama, wt, rama_t)
-            aprobada, retro = self._retomar(tid, wt, rama_t) if retomada else (False, "")
+            retro = ""
+            if self.est.meta(f"control-rechazado:{tid}"):
+                # No aprobaste sus cambios a archivos de control: lo hecho pasa a un respaldo y se rehace de cero,
+                # con tu respuesta en el cuerpo de la tarea.
+                self.est.poner_meta(f"control-rechazado:{tid}", "")
+                if retomada:
+                    copia = git_ops.respaldar(wt, rama_t, self.rama)
+                    self.est.evento(tid, "respaldo", f"no aprobaste sus archivos de control: quedó en {copia}")
+                    retomada = False
+                retro = ("El dueño no aprobó integrar tus cambios a archivos de control (loopeable.toml, .claude/, "
+                         ".github/, CLAUDE.md…); su respuesta está al final de la tarea. Rehazla sin tocarlos.")
+            aprobada, retro = self._retomar(tid, wt, rama_t) if retomada else (False, retro)
         base = git_ops.git(wt, "rev-parse", "HEAD")
 
         def comandos_ahora() -> list[str]:
@@ -645,7 +664,19 @@ class Orquestador:
         self.log(f"🔁 {tid} · {t['titulo']}")
 
         async def integrar(intento: int) -> str:
-            if not await self._integrar(t, wt, rama_t, comandos_ahora()):
+            try:
+                ok = await self._integrar(t, wt, rama_t, comandos_ahora())
+            except ControlSinAprobar as c:
+                lista = ", ".join(c.archivos)
+                self.log(f"   🛑 {tid} cambia archivos de control ({lista}): no la integro sin tu OK")
+                self.est.poner_meta(f"control-pendiente:{tid}", json.dumps(c.archivos, sort_keys=True))
+                self.est.evento(tid, "control", lista[:1000])
+                self.est.cambiar(tid, nota=(
+                    f"cambia archivos de control ({lista[:600]}): no se integra sin tu OK. Para integrarla igual: "
+                    f"loopeable responder {tid} \"ok\". Cualquier otra respuesta la rehace de cero con tu "
+                    f"indicación; o haz tú esos cambios a mano. Lo aprobado quedó en su rama {rama_t}"))
+                return "DECISIÓN"
+            if not ok:
                 # Lo aprobado queda en un respaldo y la rama vuelve a la base: se rehace de cero sobre la base nueva
                 # en vez de llamar otra vez a un integrador que ya no pudo. Una sola vez por tarea; si vuelve a
                 # chocar, FALLÓ (y `reintentar` queda en tus manos).
@@ -959,6 +990,11 @@ class Orquestador:
                     return False
                 if conflictos or git_ops.hay_cambios(wt):
                     git_ops.commit(wt, f"loopeable {t['id']}: integra la rama de integración")
+            # Lo que el merge traería a la raíz: la rama de la tarea ya contiene a la de integración.
+            control = git_ops.cambios_control(wt, self.rama)
+            aprobado = self.est.meta(f"control-aprobado:{t['id']}")
+            if control and (not aprobado or json.loads(aprobado) != control):
+                raise ControlSinAprobar(control)
             try:
                 git_ops.integrar(self.raiz, rama_t, f"loopeable {t['id']}: {t['titulo']}", self.protegidas,
                                  self.rama)
@@ -977,12 +1013,23 @@ class Orquestador:
                 self.corte = (f"no pude integrar {t['id']}: choca con tus cambios sin commit en la raíz; haz commit "
                               f"o guárdalos (`git stash`) y reanuda con `loopeable correr` ({str(e)[:300]})")
                 raise Freno(self.corte) from e
+            if control:                            # aprobado: queda registrado para la entrega (entregar_pr)
+                self.est.poner_meta("control-integrado", json.dumps({**self._control_integrado(), **control}))
+                self.est.poner_meta(f"control-aprobado:{t['id']}", "")
+                self.est.evento(t["id"], "control-integrado", ", ".join(control)[:1000])
             try:
                 punto = git_ops.marcar_punto(self.raiz, self.rama, t["id"])
                 self.est.evento(t["id"], "punto", punto)
             except git_ops.ErrorGit as e:          # sin punto de control se puede seguir: solo se avisa
                 self.log(f"   ⚠️  no pude crear el punto de control de {t['id']}: {str(e)[:200]}")
             return True
+
+    def _control_integrado(self) -> dict[str, str]:
+        """{ruta: blob} de los archivos de control que aprobaste integrar."""
+        try:
+            return json.loads(self.est.meta("control-integrado") or "{}")
+        except ValueError:
+            return {}
 
     # ───────────────────── control desde el celular ─────────────────────
 
@@ -1211,8 +1258,12 @@ class Orquestador:
         """Push de la rama de integración (nunca main) y PR en borrador. Es lo único que sale de tu máquina."""
         try:
             git_ops.exigir_intactas(self.raiz, self.protegidas)
+            malos = git_ops.control_sin_aprobar(self.raiz, self.rama, self._control_integrado())
         except git_ops.ErrorGit as e:
             return f"no subo nada: {e}"
+        if malos:
+            return (f"no subo nada: {self.rama} trae cambios de loopeable a archivos de control que no aprobaste "
+                    f"({', '.join(malos)[:600]}); revísalos y súbela tú")
         if not shutil.which("gh"):
             return "no hay `gh`: sube la rama a mano"
         env = avisos.entorno_gh()

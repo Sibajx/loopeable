@@ -70,14 +70,31 @@ def aprobar(est, texto: str, hasta: float) -> tuple[list[str], list[str]]:
     return ids, malos
 
 
+# Una respuesta hecha solo de estas palabras aprueba integrar archivos de control («ok», «sí, intégralo igual»).
+AFIRMATIVAS = {"ok", "okay", "si", "sí", "yes", "dale", "va", "adelante", "aprobado", "apruebo", "apruebalo",
+               "apruébalo", "integra", "integralo", "intégralo", "integrar", "igual"}
+
+
+def afirmativa(texto: str) -> bool:
+    palabras = re.findall(r"\w+", texto.lower())
+    return bool(palabras) and all(p in AFIRMATIVAS for p in palabras)
+
+
 def responder(est, tid: str, respuesta: str) -> str | None:
-    """DECISIÓN → PENDIENTE con la respuesta en el cuerpo. None si salió; si no, el motivo."""
+    """DECISIÓN → PENDIENTE con la respuesta en el cuerpo. None si salió; si no, el motivo. Si la DECISIÓN era por
+    archivos de control (orquestador._integrar), una respuesta afirmativa guarda la aprobación de ese contenido
+    exacto; cualquier otra la rechaza y la tarea se rehace de cero con tu respuesta."""
     try:
         t = est.tarea(tid)
     except KeyError:
         return f"{tid} no existe"
     if t["estado"] != "DECISIÓN":
         return f"{tid} está {t['estado']}, no espera una decisión"
+    if pendiente := est.meta(f"control-pendiente:{tid}"):
+        si = afirmativa(respuesta)
+        est.poner_meta(f"control-{'aprobado' if si else 'rechazado'}:{tid}", pendiente)
+        est.poner_meta(f"control-pendiente:{tid}", "")
+        est.evento(tid, "control-aprobado" if si else "control-rechazado", f"{respuesta[:200]} · {pendiente[:1000]}")
     est.cambiar(tid, cuerpo=t["cuerpo"] + f"\n\nRespuesta del dueño a «{t['nota']}»: {respuesta}",
                 estado="PENDIENTE", nota="", intentos=0)
     return None

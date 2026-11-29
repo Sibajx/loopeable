@@ -257,3 +257,39 @@ def marcar_punto(raiz: Path, rama: str, tid: str) -> str:
     nombre = nombre_punto(rama, tid)
     git(raiz, "tag", "-f", nombre, f"refs/heads/{rama}")
     return nombre
+
+
+# Archivos de control: configuran a loopeable, al SDK (lo que carga cada sesión), a git o al CI. Un agente que los
+# cambie se daría permisos o instrucciones, o correría código fuera de los frenos (un hook, un workflow), así que
+# una tarea que los toca no se integra sin el OK del dueño. Por nombre en cualquier nivel; las carpetas, también
+# cualquier carpeta que empiece con `.git` (.github/, .githooks/, .gitlab/).
+CONTROL_ARCHIVOS = {"loopeable.toml", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".gitattributes",
+                    ".gitmodules", ".gitlab-ci.yml", ".lfsconfig"}
+CONTROL_CARPETAS = {".claude", ".husky", ".loopeable"}
+
+
+def es_control(ruta: str) -> bool:
+    *carpetas, nombre = ruta.split("/")
+    return nombre in CONTROL_ARCHIVOS or any(c in CONTROL_CARPETAS or c.startswith(".git") for c in carpetas)
+
+
+def cambios_control(cwd: Path, desde: str, hasta: str = "HEAD") -> dict[str, str]:
+    """{ruta: blob en `hasta`, o "borrado"} de los archivos de control que cambian de `desde` a `hasta`. El blob ata
+    una aprobación al contenido: si después cambia, hay que aprobar otra vez."""
+    rutas = git(cwd, "diff", "--name-only", "--no-renames", "-z", desde, hasta).split("\0")
+    return {r: git(cwd, "rev-parse", "-q", "--verify", f"{hasta}:{r}", check=False) or "borrado"
+            for r in rutas if r and es_control(r)}
+
+
+ARBOL_VACIO = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+AUTOR = "loopeable@localhost"
+
+
+def control_sin_aprobar(raiz: Path, rama: str, aprobados: dict[str, str], ramas=PROTEGIDAS) -> list[str]:
+    """Archivos de control que `rama` cambia respecto de donde partió (main/master; sin ellas, desde cero) con un
+    contenido que no aprobó nadie y cuyo último cambio es un commit de loopeable. Los que cambiaste tú pasan."""
+    bases = [b for r in ramas if (b := git(raiz, "merge-base", f"refs/heads/{r}", rama, check=False))]
+    base = bases[0] if bases else ARBOL_VACIO
+    rango = f"{base}..{rama}" if bases else rama
+    return [r for r, blob in cambios_control(raiz, base, rama).items()
+            if aprobados.get(r) != blob and git(raiz, "log", "-1", "--format=%ae", rango, "--", r) == AUTOR]

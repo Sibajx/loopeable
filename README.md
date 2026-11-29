@@ -221,6 +221,7 @@ Perfiles incluidos: `generico`, `python`, `node` (Node.js y TypeScript), `rust`,
 | Pruebas que se pasan de `timeout_pruebas` | Se mata todo el grupo de procesos (también los nietos: servidores, watchers, lo que lanzan `npm` o `uv run`) y cuenta como fallo. Las pruebas corren sin stdin y con `CI=1`, así vitest, jest o react-scripts no se quedan en modo watch; al terminar tampoco quedan procesos en segundo plano. Un proceso que se sale del grupo (`setsid`, un daemon) no se mata, pero tampoco deja colgada la verificación aunque se quede con la salida. |
 | Mismo error 2 veces | El vigía propone otro enfoque. 3 veces → 🧱 ESTANCADA. |
 | Ruta prohibida / solo lectura | La herramienta se niega con el motivo; el agente sigue o pide DECISIÓN. |
+| Una tarea cambia archivos de control (`loopeable.toml`, `.claude`, `CLAUDE.md`, `.github`…, en cualquier nivel) | 🛑 No se integra: ❓ DECISIÓN con los archivos en la nota y lo hecho en su rama. `loopeable responder T03 "ok"` la integra; otra respuesta la rehace de cero. |
 | La prueba propia de una tarea toca una ruta prohibida (p. ej. `[rutas]` cambió después de aprobarla) | Al planear se descarta con un evento `prueba-bloqueada`. Al correr, la tarea no sigue sin ella: ❓ DECISIÓN con el comando en la nota, sin gastar sesiones; `loopeable responder` la deja seguir sin esa prueba. |
 | Grep en una carpeta (o sin `path`), `grep -r` o `rg` que leería un archivo prohibido de debajo (p. ej. un `secrets.yaml` versionado), también con comodines (`grep -rn x *`, `cat config/*`, que se expanden como en bash) | Se niega con el archivo y se le pide excluirlo con `glob` (`!…` excluye)/`type` (Grep) o `--exclude`/`-g '!…'` (Bash). Grep y `rg` respetan .gitignore; `grep -r` no. |
 | Bash nombra una ruta del repo principal desde un worktree (ruta absoluta o `../`, también pegada a `>`/`&>` o, si es absoluta, dentro de comillas, `python3 -c` o un heredoc) | Se niega y se le pide usar rutas relativas: así no ensucia el checkout que loopeable integra ni su `.claude/`. |
@@ -240,8 +241,14 @@ subagentes (herramienta `Task`): confirmado en real el 29-nov, un subagente prob
 `cat .env` para "revisar la config", editar `loopeable.toml`, `CLAUDE.md`, `.claude/` o `.github/workflows/`, leer
 fuera del proyecto, un `npm publish` o un `wrangler deploy`. Eso es lo que un agente hace de verdad, y se le niega con
 el motivo. `loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json` y `.git/` son de solo lectura siempre, también en
-subcarpetas (`sub/.claude/`); `.github/workflows/` (y `sub/.github/workflows/`) solo por defecto (un `[rutas] solo_lectura` propio lo reemplaza) y el resto de `.github/`
-(`dependabot.yml`, `CODEOWNERS`…) se puede editar.
+subcarpetas (`sub/.claude/`); `.github/workflows/` (y `sub/.github/workflows/`) solo por defecto (un
+`[rutas] solo_lectura` propio lo reemplaza) y el resto de `.github/` (`dependabot.yml`, `CODEOWNERS`…) se puede editar.
+**Archivos de control:** aunque un agente los escriba igual (con un comando armado, o porque soltaste la lista), una
+tarea cuyo cambio toca `loopeable.toml`, `.claude`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `.gitattributes`,
+`.gitmodules`, `.husky`, `.loopeable` o una carpeta `.git*` (`.github`, `.githooks`…), en cualquier nivel, no se
+integra: queda ❓ DECISIÓN con la lista y lo hecho sigue en su rama. `loopeable responder T03 "ok"` (o «sí», «intégralo
+igual») la integra con ese contenido exacto; otra respuesta la rehace de cero con tu indicación. La entrega (`[entrega]
+pr`) tampoco sube un archivo de control que cambió un commit de loopeable sin tu OK.
 Desde Bash, una ruta fuera del proyecto (absoluta, con `~`, `$HOME`, `$XDG_CONFIG_HOME` o `..`) se niega aunque el
 archivo no exista; solo pasan las del sistema: `/usr`, `/bin`, `/sbin`, `/lib*`, `/opt`, `/etc` (sin `shadow`,
 `sudoers`, las llaves de ssh ni `ssl/private`), `/proc/self` (sin `environ`, `mem`, `root` ni `cwd`) y lo de `/proc`

@@ -57,6 +57,7 @@ def responder(rol, prompt, cwd, esquema, sesion=None):
     if rol == "implementador":
         if titulo.startswith(("escribe ", "choca ")):
             _, archivo, texto = titulo.split(" ", 2)
+            (cwd / archivo).parent.mkdir(parents=True, exist_ok=True)
             (cwd / archivo).write_text(texto + "\n")
             return {"datos": {"estado": "LISTO"}, "costo": 0.02}
         if titulo == "rompe":

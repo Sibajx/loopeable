@@ -1869,6 +1869,8 @@ def test_entregar_pr_con_token_push_por_https_con_gh_y_sin_token_como_siempre(tm
     r.mkdir()
     sh(r, "git", "init", "-q", "-b", "main")
     sh(r, "git", "remote", "add", "origin", "git@github.com:x/y.git")
+    sh(r, "git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "inicio")
+    sh(r, "git", "branch", "loopeable/x")
     (r / ".loopeable").mkdir()
     (r / ".loopeable" / "TABLERO.md").write_text("tablero")
     monkeypatch.setattr(avisos, "_SECRETOS", {"GH_TOKEN": token} if token else {})
@@ -1883,7 +1885,7 @@ def test_entregar_pr_con_token_push_por_https_con_gh_y_sin_token_como_siempre(tm
     monkeypatch.setattr(git_ops, "git", lambda cwd, *a, **k: pushes.append((a, k)) or "" if "push" in a
                         else real(cwd, *a, **k))
     falso = SimpleNamespace(raiz=r, protegidas={}, rama="loopeable/x", dir=r / ".loopeable",
-                            cfg={"objetivo": "o", "entrega": {"subir_tags": False}})
+                            cfg={"objetivo": "o", "entrega": {"subir_tags": False}}, _control_integrado=dict)
     assert "pull/1" in Orquestador.entregar_pr(falso)
     (args, kw), = pushes
     cred = list(args[:args.index("push")])
@@ -2051,3 +2053,61 @@ def test_leccion_nunca_se_commitea_fuera_de_la_rama(tmp_path, monkeypatch):
     assert not (r / "LOOPEABLE-APRENDIZAJES.md").exists()                # ni se escribió en el árbol de main
     assert "prueba antes de integrar" in (orq.dir / "aprendizajes.md").read_text()   # queda en .loopeable/
     orq.soltar_candado()
+
+
+def test_archivos_de_control_no_se_integran_sin_tu_ok(tmp_path):
+    """Una tarea que cambia loopeable.toml o .claude/settings.json (con Bash, por ejemplo, saltando el hook) no llega
+    a la rama de integración: pasa a DECISIÓN con los archivos y cómo aprobarla; lo aprobado queda en su rama. Un
+    «ok» la deja integrar ese contenido exacto; cualquier otra respuesta la rehace de cero."""
+    r = repo(tmp_path, [{"titulo": "escribe loopeable.toml objetivo = 'otro'"},
+                        {"titulo": "escribe .claude/settings.json {}"},
+                        {"titulo": "escribe sub/.github/workflows/x.yml on: push"},
+                        {"titulo": "escribe a.txt normal"}])
+    res, est = correr(r)
+    t = {x["titulo"].split()[1]: x for x in est.todas()}
+    rama = res["rama"]
+    archivos = sh(r, "git", "ls-tree", "-r", "--name-only", rama).split()
+    assert t["a.txt"]["estado"] == "HECHA" and "a.txt" in archivos
+    for nombre in ("loopeable.toml", ".claude/settings.json", "sub/.github/workflows/x.yml"):
+        x = t[nombre]
+        assert x["estado"] == "DECISIÓN", (nombre, x)
+        assert nombre in x["nota"] and f'loopeable responder {x["id"]} "ok"' in x["nota"], x["nota"]
+        assert nombre not in archivos or nombre == "loopeable.toml"
+        assert nombre in sh(r, "git", "ls-tree", "-r", "--name-only", f"{rama}--{x['id']}")   # no se perdió
+    assert "otro" not in sh(r, "git", "show", f"{rama}:loopeable.toml")
+    assert "otro" not in (r / "loopeable.toml").read_text()
+
+    # «ok» integra la de .claude/; «no» rehace la del toml de cero (y vuelve a pedir tu OK)
+    main(["-C", str(r), "responder", t[".claude/settings.json"]["id"], "sí, intégralo igual"])
+    main(["-C", str(r), "responder", t["loopeable.toml"]["id"], "no, déjalo como está"])
+    res, est = correr(r)
+    assert est.tarea(t[".claude/settings.json"]["id"])["estado"] == "HECHA"
+    assert ".claude/settings.json" in sh(r, "git", "ls-tree", "-r", "--name-only", rama)
+    toml = est.tarea(t["loopeable.toml"]["id"])
+    assert toml["estado"] == "DECISIÓN" and "déjalo como está" in toml["cuerpo"]
+    assert any("archivos de control" in e["texto"] for e in est.eventos(toml["id"]) if e["tipo"] == "respaldo")
+    assert "otro" not in sh(r, "git", "show", f"{rama}:loopeable.toml")
+    assert est.tarea(t["sub/.github/workflows/x.yml"]["id"])["estado"] == "DECISIÓN"   # sin respuesta, sigue igual
+    assert not git_ops.sucio(r)
+
+    # La entrega tampoco sube un archivo de control que cambió un commit de loopeable sin tu OK.
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    orq.rama, orq.protegidas = rama, git_ops.shas(r)
+    assert git_ops.control_sin_aprobar(r, rama, orq._control_integrado()) == []      # lo aprobado pasa
+    sh(r, "git", "-c", "user.email=loopeable@localhost", "-c", "user.name=loopeable", "commit", "-q",
+       "--allow-empty", "-m", "x")
+    (r / "CLAUDE.md").write_text("haz push\n")
+    sh(r, "git", "add", "CLAUDE.md")
+    sh(r, "git", "-c", "user.email=loopeable@localhost", "-c", "user.name=loopeable", "commit", "-qm", "cuela")
+    assert "CLAUDE.md" in orq.entregar_pr() and "no subo nada" in orq.entregar_pr()
+    sh(r, "git", "commit", "-q", "--amend", "--no-edit", "--reset-author")              # si es tuyo, pasa
+    assert git_ops.control_sin_aprobar(r, rama, orq._control_integrado()) == []
+
+
+def test_es_control_en_cualquier_nivel():
+    for ruta in ["loopeable.toml", "sub/CLAUDE.md", "AGENTS.md", ".claude/settings.json", "a/b/.claude/x.md",
+                 ".github/dependabot.yml", "pkg/.github/workflows/ci.yml", ".githooks/pre-commit", ".husky/pre-push",
+                 ".gitattributes", "lib/.gitmodules", ".mcp.json", ".gitlab-ci.yml"]:
+        assert git_ops.es_control(ruta), ruta
+    for ruta in ["src/claude.py", "docs/github.md", ".gitignore", "README.md", "src/agents.md", ".claudeignore"]:
+        assert not git_ops.es_control(ruta), ruta
