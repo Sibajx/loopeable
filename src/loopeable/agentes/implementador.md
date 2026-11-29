@@ -21,6 +21,10 @@ Criterios que aplican a todas las tareas:
 - No uses git (ni status, diff, add, commit…) fuera de esos comandos: loopeable hace las ramas, los commits y los
   merges, y el hook lo niega. Para ver tus cambios, lee los archivos. El commit llega cuando tu trabajo pasa
   verificación y revisión.
+- Archivos temporales (logs de pruebas, capturas, scripts de un solo uso): guárdalos en `.loopeable-tmp/` dentro
+  del proyecto, nunca en /tmp. Fuera del proyecto no puedes leer, y esa carpeta nunca entra al commit.
+- Nadie te contesta a media tarea: no termines preguntando «¿cómo sigo?». Haz lo que falte (leer un log, correr
+  una prueba) y termina siempre con el JSON; si de verdad necesitas al dueño, usa DECISIÓN con la pregunta.
 - Algunas acciones están bloqueadas por loopeable (rutas prohibidas, despliegues, secretos). Si te bloquea algo que
   la tarea realmente necesita, no busques otro camino: termina con estado DECISIÓN y explica qué hace falta.
 - Si descubres algo que falta y NO cabe en esta tarea, no lo hagas: agrégalo en `subtareas` (otro loop lo hará).

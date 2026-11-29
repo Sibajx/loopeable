@@ -1879,3 +1879,83 @@ def test_entregar_pr_con_token_push_por_https_con_gh_y_sin_token_como_siempre(tm
     assert real(r, *cred, "remote", "get-url", "--push", "origin") == "https://github.com/x/y.git"
     assert subprocess.run(["git", "-C", str(r), "config", "--get-regexp", "^url\\."],
                           capture_output=True).returncode == 1          # la config del repo no cambia
+
+
+def _implementador_sin_json(monkeypatch, escribir: bool):
+    # Como T34 en ArtesaNFC: el implementador deja trabajo hecho y termina con una pregunta, sin el JSON.
+    from loopeable import ia
+    original, vistos = ia.correr, []
+
+    async def falsa(s):
+        vistos.append(s.rol)
+        if s.rol == "implementador":
+            vistos.append(s.env.get("TMPDIR", ""))
+            if escribir:
+                (Path(s.cwd) / "a.txt").write_text("casi listo\n")
+            return ia.Resultado(texto="Me detengo hasta que me digas cómo seguir.", datos=None, costo=0.1)
+        return await original(s)
+
+    monkeypatch.setattr(ia, "correr", falsa)
+    return vistos
+
+
+def test_sin_json_y_sin_cambios_pasa_a_decision_con_la_pregunta(tmp_path, monkeypatch):
+    # C04: antes quedaba NO_PUDE con la nota vacía.
+    _implementador_sin_json(monkeypatch, escribir=False)
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    _, est = correr(r)
+    t = est.todas()[0]
+    assert t["estado"] == "DECISIÓN"
+    assert "cómo seguir" in t["nota"]
+
+
+def test_sin_json_con_cambios_lo_juzgan_pruebas_y_revisor(tmp_path, monkeypatch):
+    vistos = _implementador_sin_json(monkeypatch, escribir=True)
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    _, est = correr(r)
+    assert est.todas()[0]["estado"] == "HECHA"
+    assert "revisor" in vistos
+    assert (r / "a.txt").read_text() == "casi listo\n"
+
+
+def test_tmpdir_dentro_del_worktree_y_fuera_del_commit(tmp_path, monkeypatch):
+    # C05: el freno no deja leer /tmp; los temporales van a .loopeable-tmp/ del worktree y nunca se commitean.
+    from loopeable import ia
+    original, tmpdirs = ia.correr, []
+
+    async def falsa(s):
+        if s.rol == "implementador":
+            tmpdirs.append(s.env.get("TMPDIR", ""))
+            Path(s.env["TMPDIR"], "captura.png").write_bytes(b"png")
+        return await original(s)
+
+    monkeypatch.setattr(ia, "correr", falsa)
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    _, est = correr(r)
+    assert est.todas()[0]["estado"] == "HECHA"
+    assert tmpdirs and tmpdirs[0].endswith(".loopeable-tmp")
+    assert ".loopeable-tmp" not in sh(r, "git", "log", "--all", "--name-only", "--format=")
+
+
+def test_no_pude_guarda_lo_hecho_en_una_rama_de_rescate(tmp_path, monkeypatch):
+    # C03: antes, NO_PUDE o FALLÓ borraban el worktree con todo lo hecho (T34: 5.44 USD perdidos).
+    from loopeable import ia
+    original = ia.correr
+
+    async def falsa(s):
+        if s.rol == "implementador":
+            (Path(s.cwd) / "a.txt").write_text("casi listo\n")
+            return ia.Resultado(texto="", datos={"estado": "NO_PUDE", "nota": "faltó algo"}, costo=0.1)
+        return await original(s)
+
+    monkeypatch.setattr(ia, "correr", falsa)
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    _, est = correr(r)
+    t = est.todas()[0]
+    assert t["estado"] == "NO_PUDE"
+    assert "faltó algo" in t["nota"] and "--respaldo-" in t["nota"]
+    copia = [b.strip(" *+") for b in sh(r, "git", "branch").splitlines() if "--respaldo-" in b][0]
+    assert sh(r, "git", "show", f"{copia}:a.txt") == "casi listo\n"
+    for b in sh(r, "git", "branch").splitlines():          # la rama de la tarea volvió a la base: reintentar es limpio
+        if b.strip(" *+").endswith("--T01"):
+            assert "a.txt" not in sh(r, "git", "ls-tree", "--name-only", b.strip(" *+"))

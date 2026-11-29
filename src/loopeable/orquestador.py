@@ -244,7 +244,7 @@ class Orquestador:
                 tid, "negado", f"{rol}{' › subagente ' + quien if quien else ''} · {h}: {m}"), principal=self.raiz,
                 permitidos=permitidos or []),
             usd_max=usd_max, turnos_max=self.L["turnos_por_sesion"],
-            env=self.env)
+            env={**self.env, **self._tmp(cwd, editar)})
         t0 = time.monotonic()
         try:
             r = await ia.correr(s)
@@ -673,9 +673,19 @@ class Orquestador:
                     continue
                 d = r.datos if isinstance(r.datos, dict) else {}
                 self._subtareas(t, d.get("subtareas") or [])
-                estado = d.get("estado", "NO_PUDE")
+                estado = d.get("estado")
+                if estado is None:
+                    # Sin JSON (terminó con una pregunta o un «dime cómo seguir»): con cambios, deciden las pruebas
+                    # y el revisor; sin cambios, es una pregunta para el dueño. Antes caía en NO_PUDE con nota vacía.
+                    final = (r.texto or "").strip()[-1000:]
+                    self.est.evento(tid, "sin-json", final[:300] or "(sin texto)")
+                    estado = "LISTO" if git_ops.hay_cambios(wt) else "DECISIÓN"
+                    d = {"nota": "el implementador terminó sin el JSON y sin cambios; su último mensaje: "
+                                 + (final or "(vacío)")}
                 if estado in ("DECISIÓN", "NO_PUDE"):
-                    self.est.cambiar(tid, nota=d.get("nota", "")[:1000])
+                    nota = (d.get("nota") or "").strip() or ((r.texto or "").strip()[-1000:]) or \
+                        f"el implementador respondió {estado} sin explicar por qué"
+                    self.est.cambiar(tid, nota=nota[:1000])
                     resultado = estado
                     return estado
                 if not git_ops.hay_cambios(wt):
@@ -758,10 +768,39 @@ class Orquestador:
                     await self._leccion(t, historia, resultado)
                 except Exception as e:             # una lección perdida no tumba la corrida
                     self.est.evento(tid, "leccion-fallo", str(e))
+            if resultado in ("DECISIÓN", "NO_PUDE", "FALLÓ", "ESTANCADA"):
+                self._rescatar(tid, wt, rama_t, resultado)
             async with self.lock:
                 git_ops.quitar_worktree(self.raiz, wt)
                 if resultado == "HECHA":
                     git_ops.git(self.raiz, "branch", "-D", rama_t, check=False)
+
+    @staticmethod
+    def _tmp(cwd: Path, editar: bool) -> dict:
+        """Temporales (logs de pruebas, capturas) dentro del proyecto: fuera, el freno no deja leerlos. La carpeta
+        está en EXCLUIR, así que nunca entra a un commit."""
+        if not editar:
+            return {}
+        d = Path(cwd) / git_ops.TMP
+        d.mkdir(exist_ok=True)
+        return {"TMPDIR": str(d)}
+
+    def _rescatar(self, tid: str, wt: Path, rama_t: str, resultado: str):
+        """La tarea terminó sin integrarse: lo hecho no se tira con el worktree. En DECISIÓN queda como WIP en su
+        rama y se retoma tras la respuesta; en NO_PUDE, FALLÓ o ESTANCADA pasa a una rama de rescate y la de la
+        tarea vuelve a la base, así `reintentar` empieza limpio sin perder nada."""
+        try:
+            if not git_ops.guardar_wip(wt, f"loopeable {tid} WIP: {resultado}"):
+                return
+            if resultado == "DECISIÓN":
+                donde = f"en su rama {rama_t} (se retoma al responder)"
+            else:
+                donde = f"en la rama {git_ops.respaldar(wt, rama_t, self.rama)}"
+            self.est.evento(tid, "rescate", f"trabajo sin integrar guardado {donde}")
+            nota = (self.est.tarea(tid).get("nota") or "").strip()
+            self.est.cambiar(tid, nota=(f"{nota} · " if nota else "") + f"lo hecho quedó {donde}")
+        except Exception as e:                     # un rescate fallido no tumba la corrida
+            self.est.evento(tid, "rescate-fallo", str(e)[:500])
 
     def _guardar_wip(self, tid: str, wt: Path, motivo: str):
         """Freno o Ctrl-C a media tarea: lo hecho queda en un commit WIP en la rama de la tarea y se retoma al
