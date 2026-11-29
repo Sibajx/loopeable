@@ -119,7 +119,8 @@ un Ctrl-C o SIGTERM, y tiempo en sesiones de IA). Salen en
 `loopeable ver T03`, en `loopeable estado --json` (campo `metricas` de cada tarea) y en el tablero web.
 
 **Cada X tiempo** (`loopeable correr --cada 2h`; `30m`, `1h30m`, `1d`; de 5 min a 7 días): cada vuelta es una
-corrida completa (relee `loopeable.toml`, planea lo nuevo de las fuentes y corre) y la siguiente arranca ese tiempo
+corrida completa (planea lo nuevo de las fuentes y corre; si `loopeable.toml` cambió desde la primera vuelta, no lo
+relee: avisa y para, para que revises el cambio y lances `--cada` otra vez) y la siguiente arranca ese tiempo
 después de que empezó la anterior (enseguida, si tardó más). `horas` vale por vuelta; `usd` es del proyecto entero
 (se suma en `estado.db`), así que repetir no gasta más que ese tope: si una vuelta termina sin presupuesto o sin
 saldo para el mínimo de una tarea, no repite. `loopeable parar` corta también mientras espera (mira

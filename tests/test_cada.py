@@ -150,3 +150,29 @@ def test_timer_de_modo_noche_lanza_el_servicio_y_no_recupera_noches():
     assert "Unit=loopeable@%i.service" in timer and (dep / "loopeable@.service").exists()
     assert "Persistent=false" in timer and "OnCalendar=" in timer and "WantedBy=timers.target" in timer
     assert "loopeable-noche@.timer" in (dep / "SERVER.md").read_text()
+
+
+def test_toml_cambiado_entre_vueltas_avisa_y_no_repite(tmp_path):
+    # seguridad ALTO 2: cada vuelta releía loopeable.toml, así que un cambio que se coló al árbol (un merge, un
+    # agente con un comando armado) mandaba en la vuelta siguiente: límites, rutas, pruebas. Ahora avisa y para.
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    avisos, creados, logs = [], [], []
+
+    def crear():
+        o = Orquestador(r, config.cargar(r), log=lambda *_: None)
+        o.avisar = lambda titulo, texto, urgente=False: avisos.append((titulo, urgente))
+        creados.append(o)
+        return o
+
+    def gancho(t):
+        if t >= 300:                                      # durante la primera espera
+            (r / config.ARCHIVO).write_text((r / config.ARCHIVO).read_text().replace("usd = 5", "usd = 500"))
+
+    reloj = Reloj(gancho)
+    vuelta = cada.vuelta_de(r, crear, crear(), mostrar=logs.append)
+    res = asyncio.run(cada.repetir(vuelta, 600, r / ".loopeable" / "PARAR", vueltas=3, dormir=reloj.dormir,
+                                   reloj=reloj, log=logs.append))
+    assert len(res) == 2 and res[1]["motivo"].startswith(cada.TOML_CAMBIO)
+    assert len(creados) == 1                              # la segunda vuelta no armó otro orquestador
+    assert ("loopeable: --cada se detuvo", True) in avisos
+    assert any("No repito" in str(l) and cada.TOML_CAMBIO in str(l) for l in logs)

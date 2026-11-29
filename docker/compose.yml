@@ -11,6 +11,9 @@ services:
     cap_add: [NET_ADMIN, NET_RAW]   # solo para el firewall
     init: true                      # tini como PID 1: reenvía SIGTERM a loopeable y recoge procesos huérfanos
     volumes:
+      # loopeable.toml no se monta aparte de solo lectura: si no existe, Docker crearía una carpeta con ese nombre en
+      # tu repo (y `iniciar` no podría escribirlo), y un merge aprobado que lo cambia fallaría al reemplazarlo. Lo
+      # cuidan los frenos (solo lectura), la puerta de archivos de control al integrar y `--cada`, que para si cambió.
       - ${PROYECTO:?define PROYECTO con la ruta del repo}:/trabajo
     environment:
       LOOPEABLE_FIREWALL: "1"

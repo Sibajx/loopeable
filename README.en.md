@@ -66,7 +66,8 @@ CLI: `iniciar` (template; `[modelos]` and `[rutas]` commented out at their defau
 their path, since agents can't read outside the project, and set `seguridad` to your suite clone or the gate stays off) and `loopeable receta <name>` drops
 `.loopeable/bandeja/receta-<name>.md` (never overwriting one) and prints a suggested `loopeable.toml` snippet to merge
 by hand. `loopeable correr --cada 2h` (`30m`, `1h30m`, `1d`; 5 min to 7 days; `--vueltas N` caps the rounds) repeats
-plan+run, each round a fresh run starting that long after the previous one started; `horas` is per round, `usd` is
+plan+run, each round a fresh run starting that long after the previous one started (if `loopeable.toml` changed
+since the first round it is not reloaded: it notifies and stops, so you review the change and relaunch `--cada`); `horas` is per round, `usd` is
 project-wide (summed in `estado.db`), so repeating never spends more and a round that runs out of budget (or of balance for a task's
 minimum) ends the loop; `loopeable parar` also stops it while waiting. Night mode on a server: `despliegue/loopeable-noche@.timer`
 starts `loopeable@<project>` every night at 23:00 and `horas` ends it (see `despliegue/SERVER.md`).

@@ -286,16 +286,9 @@ def main(argv=None):
             print(texto_estimado(orq.estimado(porhacer), porhacer))
         return
     if a.cmd == "correr" and cada:
-        from .cada import repetir
-        primera, anterior = [orq], [None]
-
-        async def vuelta() -> dict:
-            o = primera.pop() if primera else Orquestador(raiz, config.cargar(raiz))   # relee el toml
-            o.callar_vacia = True           # una vuelta sin sesiones no manda «loopeable terminó» cada 2 h
-            o.anterior = anterior[0]        # ni repite el de la anterior si nada cambió
-            res = anterior[0] = await o.correr()
-            print("\n" + json.dumps(res, ensure_ascii=False, indent=2), flush=True)
-            return res
+        from .cada import repetir, vuelta_de
+        vuelta = vuelta_de(raiz, lambda: Orquestador(raiz, config.cargar(raiz)), orq,
+                           lambda texto: print(texto, flush=True))
         asyncio.run(repetir(vuelta, cada, raiz / ".loopeable" / "PARAR", a.vueltas))
         return
     if a.cmd == "correr":
