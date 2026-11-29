@@ -98,6 +98,11 @@ def test_sin_config_global_ni_del_sistema_y_commit_con_identidad_propia(tmp_path
     glob.write_text(f'[filter "x"]\n\tclean = "touch {testigo}; cat"\n[safe]\n\tdirectory = /algun/lado\n'
                     '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n')
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(glob))
+    # heredadas() también lee la config del sistema: el runner de GitHub trae safe.directory=* y git-lfs en
+    # /etc/gitconfig. Se apunta a un archivo vacío para que la prueba no dependa de la máquina.
+    sistema = tmp_path / "gitconfig-sistema"
+    sistema.write_text("")
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(sistema))
     (r / ".gitattributes").write_text("* filter=x\n")
     (r / "a.txt").write_text("hola\n")
     git_ops.commit(r, "x")
