@@ -1956,6 +1956,29 @@ def test_tmpdir_dentro_del_worktree_y_fuera_del_commit(tmp_path, monkeypatch):
     assert ".loopeable-tmp" not in sh(r, "git", "log", "--all", "--name-only", "--format=")
 
 
+def test_tmp_con_un_archivo_del_mismo_nombre_no_tumba_la_sesion(tmp_path, monkeypatch):
+    # Q02: _tmp hacía mkdir de <worktree>/.loopeable-tmp y lanzaba si ahí había un ARCHIVO; EXCLUIR solo tenía el
+    # patrón con barra (carpetas), así que ese archivo además podía entrar a un commit con `git add -A`.
+    from loopeable import ia
+    envs = []
+
+    async def falsa_ia(s):
+        envs.append(s.env)
+        return ia.Resultado(texto="ok", datos=None, costo=0.01)
+
+    monkeypatch.setattr(ia, "correr", falsa_ia)
+    r = repo(tmp_path, [{"titulo": "nada"}])
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    (r / git_ops.TMP).write_text("no soy carpeta\n")
+    asyncio.run(orq.sesion("vigia", "lección", r, "extra", [], True, None))
+    assert envs and envs[0].get("TMPDIR") == orq.env.get("TMPDIR")      # sin TMPDIR propio: el de siempre
+    assert (r / git_ops.TMP).is_file()                                    # no lo toca
+    assert any(e["tipo"] == "tmp" and git_ops.TMP in e["texto"] for e in orq.est.eventos("extra"))
+    assert orq.reservado == pytest.approx(0)
+    git_ops.excluir_carpeta_estado(r)
+    assert git_ops.TMP not in sh(r, "git", "status", "--porcelain", "--untracked-files=all")
+
+
 def test_no_pude_guarda_lo_hecho_en_una_rama_de_rescate(tmp_path, monkeypatch):
     # C03: antes, NO_PUDE o FALLÓ borraban el worktree con todo lo hecho (T34: 5.44 USD perdidos).
     from loopeable import ia

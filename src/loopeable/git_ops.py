@@ -38,7 +38,7 @@ def subcarpeta(raiz: Path) -> str:
 # loopeable, la basura que dejan las pruebas y los builds, y secretos (los commits salen con `git add -A`).
 # Llaves SSH por nombre y no `id_*`: eso dejaría fuera, sin aviso, archivos como id_utils.py.
 TMP = ".loopeable-tmp"
-EXCLUIR = [".loopeable/", f"{TMP}/", "__pycache__/", "*.pyc", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/",
+EXCLUIR = [".loopeable/", f"{TMP}/", TMP, "__pycache__/", "*.pyc", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/",
            "node_modules/", ".venv/", "dist/", "build/", "*.egg-info/", ".pio/",
            ".env*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*"]
 

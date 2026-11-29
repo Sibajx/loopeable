@@ -131,6 +131,8 @@ cambié o decidí, para revisarla en la mañana.
 
 - Q02a (revisión de código #3, MEDIA): `Orquestador.sesion` sumaba la reserva del tope antes de armar `ia.Sesion` (`frenos.hook`, `roles.subagentes`, `_tmp`) y fuera del `try/finally` que la libera: si armarla lanzaba, la reserva quedaba tomada y una sesión posterior podía esperar en `cond.wait()` para siempre. Ahora la sesión se arma dentro del `try`. Prueba nueva con `frenos.hook` que lanza: falla sin el arreglo. Suite: 345 pasan y 1 se salta.
 
+- Q02b (misma revisión): `_tmp` hacía `mkdir` de `<worktree>/.loopeable-tmp` y lanzaba si ahí había un ARCHIVO con ese nombre (tumbaba la sesión), y EXCLUIR solo tenía `.loopeable-tmp/` (que en git solo cubre carpetas), así que ese archivo podía entrar a un commit con `git add -A`. Ahora EXCLUIR también tiene `.loopeable-tmp` sin barra, y `_tmp` (ya no estático) atrapa el `OSError`: la sesión sigue sin TMPDIR propio y queda un evento `tmp` en la tarea. DECISIÓN TOMADA: no borrar ni renombrar el archivo que ocupa el nombre (podría ser del usuario); solo se registra y la sesión usa el TMPDIR heredado. Prueba nueva (archivo `.loopeable-tmp` en el cwd de la sesión): falla sin el arreglo. Suite: 346 pasan y 1 se salta.
+
 ## Lo que queda abierto
 
 Estado al cierre: suite completa en verde (336 pasan, 1 se salta). Nada se mezcló a `main` ni se subió.

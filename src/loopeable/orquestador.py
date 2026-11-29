@@ -258,7 +258,7 @@ class Orquestador:
                     tid, "negado", f"{rol}{' › subagente ' + quien if quien else ''} · {h}: {m}"),
                     principal=self.raiz, permitidos=permitidos or []),
                 usd_max=usd_max, turnos_max=self.L["turnos_por_sesion"],
-                env={**self.env, **self._tmp(cwd, editar)})
+                env={**self.env, **self._tmp(cwd, editar, tid)})
             t0 = time.monotonic()
             r = await ia.correr(s)
             if tid.startswith("T"):                 # antes de liberar la reserva: el gasto nunca queda sin contar
@@ -789,14 +789,18 @@ class Orquestador:
                 if resultado == "HECHA":
                     git_ops.git(self.raiz, "branch", "-D", rama_t, check=False)
 
-    @staticmethod
-    def _tmp(cwd: Path, editar: bool) -> dict:
+    def _tmp(self, cwd: Path, editar: bool, tid: str) -> dict:
         """Temporales (logs de pruebas, capturas) dentro del proyecto: fuera, el freno no deja leerlos. La carpeta
-        está en EXCLUIR, así que nunca entra a un commit."""
+        está en EXCLUIR, así que nunca entra a un commit. Si ese nombre ya lo ocupa un archivo (o no se puede crear),
+        la sesión sigue sin TMPDIR propio y queda un evento: no vale tumbar la sesión por los temporales."""
         if not editar:
             return {}
         d = Path(cwd) / git_ops.TMP
-        d.mkdir(exist_ok=True)
+        try:
+            d.mkdir(exist_ok=True)
+        except OSError as e:
+            self.est.evento(tid, "tmp", f"sin TMPDIR propio: no se pudo crear {git_ops.TMP}/ ({e.strerror or e})")
+            return {}
         return {"TMPDIR": str(d)}
 
     def _rescatar(self, tid: str, wt: Path, rama_t: str, resultado: str):
