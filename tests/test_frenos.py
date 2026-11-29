@@ -304,6 +304,21 @@ def test_rg_con_valor_pegado_a_la_opcion(tmp_path):
         assert bash(cmd), cmd
 
 
+def test_pwd_en_bash_es_la_raiz(tmp_path):
+    # `$PWD`, `${PWD}`, `$(pwd)` y `` `pwd` `` son la raíz: buscar ahí es buscar en `.`.
+    raiz = tmp_path / "proy"
+    (raiz / "config").mkdir(parents=True)
+    (raiz / "src").mkdir()
+    (raiz / "config/secrets.yaml").write_text("password: x\n")
+    (raiz / "src/app.py").write_text("password = None\n")
+    bash = lambda c: negar("Bash", {"command": c}, raiz=raiz)        # noqa: E731
+    for cmd in ["grep -r password $PWD", 'grep -r password "$(pwd)"', "grep -r password $(pwd)/config",
+                "rg password ${PWD}", "grep -r password `pwd`", "cat $PWD/config/secrets.yaml", "cat $PWD/config/*"]:
+        assert bash(cmd), cmd
+    for cmd in ["grep -r password $PWD/src", 'rg password "$(pwd)/src"', "echo $PWDX"]:
+        assert not bash(cmd), cmd
+
+
 def test_comandos_de_verificacion_pasan_tal_cual(tmp_path):
     # los chequeos de sintaxis detectados usan `git ls-files`: el implementador debe poder correrlos como se le dieron
     from loopeable.verificar import detectar_pruebas

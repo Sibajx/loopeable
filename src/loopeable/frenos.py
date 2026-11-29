@@ -118,6 +118,12 @@ def _ejemplo(patron: str) -> str:
     return Path(patron.replace("**/", "")).name.replace("*", "x").replace("?", "x")
 
 
+def _variables(texto: str, raiz: Path) -> str:
+    """`$HOME`/`${HOME}` → `~` y `$PWD`/`${PWD}`/`$(pwd)`/`` `pwd` `` → la raíz (el cwd de Bash al empezar)."""
+    texto = re.sub(r"\$(\{HOME\}|HOME(?!\w))", "~", texto)
+    return re.sub(r"\$(\{PWD\}|PWD(?!\w))|\$\(\s*pwd\s*\)|`\s*pwd\s*`", lambda _: str(raiz), texto)
+
+
 def _sin_comillas(cmd: str) -> set[str]:
     """Las palabras con comodín que el shell expandiría: sin comillas ni `\\` (`grep '.*' x` no se expande)."""
     try:
@@ -130,7 +136,7 @@ def _sin_comillas(cmd: str) -> set[str]:
 def _expandir(palabra: str, raiz: Path) -> list[str]:
     """Lo que el shell pone en lugar de una palabra con comodines (`config/*` → sus archivos), relativo a la raíz.
     Sin coincidencias, bash la deja literal."""
-    p = os.path.expanduser(palabra.replace("$HOME", "~"))
+    p = os.path.expanduser(_variables(palabra, raiz))
     try:
         hallados = sorted(_glob.glob(p if os.path.isabs(p) else str(raiz / p)))
     except (OSError, ValueError, re.error):
@@ -238,6 +244,7 @@ _CON_VALOR = {"-e", "-f", "-m", "-A", "-B", "-C", "-d", "-D", "-g", "-t", "-T", 
 def busqueda_recursiva_prohibida(cmd: str, raiz: Path, prohibidas: list[str]) -> str | None:
     """Motivo si un `grep -r`/`rg`/`ag` del comando leería un archivo prohibido de las carpetas que recorre
     (nombrar `.` o `config` no nombra al archivo, así que el filtro por palabras no lo ve)."""
+    cmd = _variables(cmd, raiz)                          # antes de partir: `$(pwd)` lleva paréntesis
     try:
         lx = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()")
         lx.whitespace_split = True
@@ -308,7 +315,7 @@ def busqueda_recursiva_prohibida(cmd: str, raiz: Path, prohibidas: list[str]) ->
         for carpeta in (sueltos if hay_e else sueltos[1:]) or ["."]:
             # `grep -rn x *` o `config/*`: la carpeta llega sin expandir; cada resultado se mira según lo que sea
             # (los archivos sueltos ya los revisa comando_bloqueado).
-            for ruta in _expandir(carpeta, raiz) if carpeta in expandibles else [carpeta.replace("$HOME", "~")]:
+            for ruta in _expandir(carpeta, raiz) if carpeta in expandibles else [carpeta]:
                 if f := prohibido_en_busqueda(ruta, raiz, prohibidas, incluir, excluir, tipo, gitignore,
                                            excluir_dirs, excluir_carpetas=not es_grep):
                     return (f"la búsqueda recursiva en {carpeta} lee un archivo prohibido ({f}): exclúyelo con "
@@ -377,7 +384,7 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
                     for x in _expandir(t, raiz):
                         if x != t and not os.path.isdir(x) and _coincide(x, raiz, prohibidas):
                             return f"el comando toca una ruta prohibida ({w} → {_rel(x, raiz) or x})"
-            ruta = t.replace("$HOME", "~")
+            ruta = _variables(t, raiz)
             if not (con_ruta or _existe(ruta, raiz)):
                 continue
             if ruta_bloqueada(ruta, raiz, [], prohibidas, escribir=False):
@@ -388,7 +395,7 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
             # Cada trozo entre redirecciones (hi>/r/x, &>/r/x, >|/r/x, cat<<EOF>/r/x) y tras = (--salida=/r/x).
             for t in (t for t in re.split(r"[<>|&]+", w) if t):
                 for ruta in [t] + ([t.split("=", 1)[1]] if "=" in t else []):
-                    ruta = ruta.replace("$HOME", "~")
+                    ruta = _variables(ruta, raiz)
                     if ("/" in ruta or ruta.startswith((".", "~"))) and _rel(ruta, raiz) is None \
                             and _rel(str(_resolver(ruta, raiz)), principal) is not None:
                         return (f"el comando toca la carpeta principal del repo, no tu worktree ({w}): "

@@ -235,6 +235,10 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       > D07: sección «Seguridad» en README.md y README.en.md (qué protege, qué no, Docker con firewall).
       > R08: cubre las rutas del principal nombradas desde un worktree, absolutas en cualquier parte del texto;
       > no una relativa (`../`) dentro de una cadena o un script, ni escribir fuera del repo.
+      > R10: Grep en carpetas, `grep -r` y `rg` no leen archivos prohibidos de debajo; los comodines sin comillas se
+      > expanden contra la raíz y `$PWD`/`$(pwd)` son la raíz. No se ven: `find … | xargs grep`, `find -exec`, un
+      > script, un `cd sub && grep x *` (se expande contra la raíz, no contra `sub`), otras variables o `$(…)`
+      > distintas de `pwd`, ni comodines de bash fuera de `*?[` (llaves, `**` con globstar, extglob).
 - [x] Las lecciones se commitean en la rama de integración; si nunca se hace merge, no llegan a la siguiente rama.
       Considerar guardarlas también en `.loopeable/` o en el perfil.
       > D08: también se acumulan en `.loopeable/aprendizajes.md`; los prompts unen ambas sin repetir.
