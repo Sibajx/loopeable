@@ -34,15 +34,18 @@ def es_tope(*textos: str) -> bool:
     return "maximum budget" in t or "budget limit reached" in t or "error_max_budget" in t
 
 
+_CUENTA = ("usage limit", "credit balance")
 _LIMITE = ("usage limit", "rate limit", "rate_limit", "overloaded", "too many requests", "credit balance")
 
 
 def es_limite(*textos: str, status: int | None = None) -> bool:
     """¿La sesión la cortó la cuenta o la API y no el agente? Límite de uso del plan, 429, 529 (sobrecarga), otro
-    5xx o sin créditos de API. Reintentar enseguida falla igual: es Freno, no un intento fallido."""
-    if status is not None and (status == 429 or status >= 500):
-        return True
+    5xx o sin créditos de API. Reintentar enseguida falla igual: es Freno, no un intento fallido.
+    Con status manda el código: otro 4xx (400 «prompt is too long», 413…) es de la tarea, salvo que el texto diga
+    que es de la cuenta (sin créditos llega como 400)."""
     t = " ".join(textos).lower()
+    if status is not None:
+        return status == 429 or status >= 500 or any(p in t for p in _CUENTA)
     return any(p in t for p in _LIMITE) or bool(re.search(r"api error:?\s*(429|5\d\d)\b", t))
 
 
@@ -130,6 +133,7 @@ async def correr(s: Sesion) -> Resultado:
     opciones = opciones_sdk(s, stderr=lambda linea: salida_err.append(linea))
     r = Resultado()
     rechazado = False                     # el CLI avisó que el límite de uso se agotó
+    status = None                         # código HTTP del fallo del API, si el CLI lo dijo
     try:
         async for msg in query(prompt=s.prompt, options=opciones):
             if isinstance(msg, RateLimitEvent) and msg.rate_limit_info.status == "rejected":
@@ -147,14 +151,16 @@ async def correr(s: Sesion) -> Resultado:
                     if msg.api_error_status:
                         r.error += f" (HTTP {msg.api_error_status})"
                     r.tope = msg.subtype == "error_max_budget_usd"
-                    r.limite = es_limite(status=msg.api_error_status)
+                    status = msg.api_error_status
     except Exception as e:  # el CLI se cayó, límite de uso, red…
         r.error = "; ".join(x for x in (r.error, f"{type(e).__name__}: {e}") if x)
-        r.limite = r.limite or getattr(e, "terminal_reason", None) == "api_error" or \
-            es_limite(status=getattr(e, "api_error_status", None))
+        # Tras un ResultMessage con is_error el CLI siempre lanza ResultError: terminal_reason "api_error" solo
+        # cuenta si no hay código HTTP (red, timeout); con código decide es_limite (un 400 no frena la corrida).
+        status = status if status is not None else getattr(e, "api_error_status", None)
+        r.limite = status is None and getattr(e, "terminal_reason", None) == "api_error"
     cola = "\n".join(l.rstrip() for l in salida_err[-5:])
     if r.error and cola:
         r.error += f"\n{cola}"
     r.tope = r.tope or es_tope(r.error, cola)
-    r.limite = bool(r.error) and not r.tope and (r.limite or rechazado or es_limite(r.error, cola))
+    r.limite = bool(r.error) and not r.tope and (r.limite or rechazado or es_limite(r.error, cola, status=status))
     return r

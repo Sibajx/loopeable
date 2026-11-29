@@ -83,3 +83,44 @@ def test_cada_rol_solo_ve_sus_herramientas():
     assert "Skill" in con_plugins.tools and "Skill" in con_plugins.allowed_tools
     assert "StructuredOutput" not in con_plugins.tools and "Task" not in con_plugins.tools
     assert roles.LECTURA == ["Read", "Grep", "Glob"]       # no se modificó la lista del rol
+
+
+def _correr_con(monkeypatch, *mensajes, error=None):
+    """Corre ia.correr con un query simulado que entrega `mensajes` y luego lanza `error` (como el CLI real)."""
+    import asyncio
+
+    import claude_agent_sdk
+
+    async def query(prompt, options):
+        for m in mensajes:
+            yield m
+        if error:
+            raise error
+
+    monkeypatch.delenv("LOOPEABLE_IA_FALSA", raising=False)
+    monkeypatch.setattr(ia, "_falsa", None)
+    monkeypatch.setattr(claude_agent_sdk, "query", query)
+    return asyncio.run(ia.correr(ia.Sesion(rol="implementador", prompt="x", cwd=Path("/tmp"))))
+
+
+def _fallo_api(status, texto):
+    from claude_agent_sdk import ResultMessage
+    from claude_agent_sdk._errors import ResultError
+    datos = {"subtype": "success", "is_error": True, "result": texto, "api_error_status": status,
+             "terminal_reason": "api_error"}
+    return (ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=True, num_turns=1,
+                          session_id="s", result=texto, api_error_status=status),
+            ResultError("Claude Code returned an error result", data=datos, exit_code=1))
+
+
+def test_un_400_de_la_tarea_no_es_limite_aunque_llegue_resulterror_api_error(monkeypatch):
+    # Antes terminal_reason "api_error" del ResultError marcaba límite: Freno, la tarea volvía a PENDIENTE y la cola
+    # quedaba bloqueada en ella para siempre. Un 400 es de la tarea: intento fallido.
+    msg, err = _fallo_api(400, "API Error: 400 prompt is too long")
+    r = _correr_con(monkeypatch, msg, error=err)
+    assert "(HTTP 400)" in r.error and not r.limite
+    msg, err = _fallo_api(529, "API Error: 529 overloaded")
+    assert _correr_con(monkeypatch, msg, error=err).limite
+    from claude_agent_sdk._errors import ResultError
+    sin_codigo = ResultError("timeout", data={"terminal_reason": "api_error"}, exit_code=1)
+    assert _correr_con(monkeypatch, error=sin_codigo).limite      # sin código HTTP (red, timeout): sí frena
