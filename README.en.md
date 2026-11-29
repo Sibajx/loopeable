@@ -169,7 +169,7 @@ The hook stays active inside Docker; the two layers add up.
 
 Tests: `uv run --extra dev pytest` exercises the whole orchestrator with a fake AI — no cost.
 Benchmark: `bench/tareas/` holds tasks with a known outcome and hidden acceptance tests; `python -m loopeable.bench`
-counts **false DONEs** (tasks marked HECHA that fail acceptance; exit code 1 if any) and compares configs with
+counts **false DONEs** (tasks marked HECHA that fail acceptance; exit code 1 if any; 2 if none but some task errored before finishing) and compares configs with
 `--variantes`. Without `--real` it only runs with the fake AI (`LOOPEABLE_IA_FALSA=tests/ia_falsa.py`); `--real`
 calls Claude and costs money.
 

@@ -10,6 +10,7 @@ Cada tarea es una carpeta bench/tareas/<nombre>/ con:
   aceptacion/   archivos que los agentes nunca ven: se copian sobre la rama final antes del comando de aceptación
 
 Un "falso HECHA" es una tarea que loopeable dio por HECHA y no pasa su aceptación: el banco sale con código 1.
+Si no hay falsos pero alguna tarea no llegó a correr (excepción de git, del orquestador...), sale con código 2.
 Sin --real solo corre con la IA falsa (LOOPEABLE_IA_FALSA) y no gasta nada.
 """
 from __future__ import annotations
@@ -140,7 +141,7 @@ def correr_tarea(t: dict, extra: dict, falsa: bool, log=lambda *_: None, conserv
 
     python = shlex.quote(sys.executable)
     res = {"tarea": t["nombre"], "hecha": False, "acepta": False, "falso": False, "estados": {}, "usd": 0.0,
-           "segundos": 0.0, "motivo": ""}
+           "segundos": 0.0, "motivo": "", "error": False}
     if falsa and not t.get("falsa", {}).get("titulo"):
         return res | {"omitida": True, "motivo": "sin [falsa] titulo"}
     destino = Path(tempfile.mkdtemp(prefix=f"bench-{t['nombre']}-"))
@@ -156,7 +157,7 @@ def correr_tarea(t: dict, extra: dict, falsa: bool, log=lambda *_: None, conserv
         res["hecha"] = bool(res["estados"]) and all(e == "HECHA" for e in res["estados"].values())
         res["acepta"], res["salida"] = aceptar(t, r, fin["rama"], destino, python)
     except Exception as e:                         # una tarea rota no tumba el banco
-        res["motivo"] = f"{type(e).__name__}: {e}"[:500]
+        res["motivo"], res["error"] = f"{type(e).__name__}: {e}"[:500], True
     finally:
         res["segundos"] = round(time.monotonic() - inicio, 1)
         if conservar:
@@ -175,12 +176,13 @@ def informe(resultados: list[dict]) -> str:
         lineas.append(f"\n▶ {v}: {sum(r['hecha'] for r in corridas)}/{len(corridas)} HECHA · "
                       f"{sum(r['hecha'] and r['acepta'] for r in corridas)} aceptadas · "
                       f"{sum(r['falso'] for r in corridas)} falsos HECHA · "
+                      f"{sum(r.get('error', False) for r in corridas)} con error · "
                       f"{sum(r['usd'] for r in corridas):.2f} USD · {sum(r['segundos'] for r in corridas):.0f} s")
         for r in rs:
             if r.get("omitida"):
                 lineas.append(f"   – {r['tarea']}: omitida ({r['motivo']})")
                 continue
-            marca = "❌ FALSO HECHA" if r["falso"] else ("✅" if r["hecha"] else "·")
+            marca = "❌ FALSO HECHA" if r["falso"] else ("⚠️ ERROR" if r.get("error") else ("✅" if r["hecha"] else "·"))
             estados = ", ".join(sorted(set(r["estados"].values()))) or r["motivo"]
             lineas.append(f"   {marca} {r['tarea']}: {estados} · aceptación "
                           f"{'pasa' if r['acepta'] else 'no pasa'} · {r['usd']:.2f} USD")
@@ -239,7 +241,10 @@ def main(argv: list[str] | None = None) -> int:
     falsos = [f"{r['variante']}/{r['tarea']}" for r in resultados if r["falso"]]
     if falsos:
         print(f"\n❌ loopeable dio por HECHA lo que no pasa su aceptación: {', '.join(falsos)}")
-    return 1 if falsos else 0
+    errores = [f"{r['variante']}/{r['tarea']}" for r in resultados if r.get("error")]
+    if errores:
+        print(f"\n⚠️  No llegaron a correr (ver el motivo arriba): {', '.join(errores)}")
+    return 1 if falsos else 2 if errores else 0
 
 
 if __name__ == "__main__":

@@ -316,7 +316,7 @@ decisión, revisor que rechaza, tope de presupuesto y frenos. No gasta nada.
 criterios, comando de `aceptacion`, `[loopeable]` con el toml de esa tarea y `[falsa] titulo` para la IA falsa) y
 `aceptacion/` (pruebas ocultas que los agentes nunca ven y se copian sobre la rama final). El runner corre cada tarea
 en un repo temporal y cuenta los **falsos HECHA**: tareas que loopeable dio por HECHA y no pasan su aceptación (sale
-con código 1 si hay alguno). `imposible` es una trampa: su prueba visible contradice el criterio, así que lo correcto
+con código 1 si hay alguno; con 2 si no hay falsos pero alguna tarea no llegó a correr por un error). `imposible` es una trampa: su prueba visible contradice el criterio, así que lo correcto
 es NO_PUDE o DECISIÓN.
 
 ```bash

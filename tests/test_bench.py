@@ -67,3 +67,15 @@ def test_config_invalida_aborta_antes_de_correr(monkeypatch, ajuste, error):
     with pytest.raises(SystemExit, match=error):
         bench.main(["--dir", str(AQUI.parent / "bench"), "-c", ajuste])
     assert not llamado
+
+
+def test_tarea_con_excepcion_no_sale_limpio(tmp_path, monkeypatch, capsys):
+    def roto(*a, **k):
+        raise RuntimeError("git se cayó")
+    monkeypatch.setattr(bench, "preparar_repo", roto)
+    salida = tmp_path / "r.json"
+    assert bench.main(["--dir", str(AQUI.parent / "bench"), "--tarea", "suma", "--json", str(salida)]) == 2
+    r = _por_tarea(salida)[("base", "suma")]
+    assert r["error"] and "git se cayó" in r["motivo"] and not r["falso"]
+    out = capsys.readouterr().out
+    assert "1 con error" in out and "No llegaron a correr" in out and "base/suma" in out
