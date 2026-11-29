@@ -98,8 +98,8 @@ loopeable receta                  # recetas listas; `loopeable receta cobertura`
 de implementador + revisión), con el promedio de las sesiones anteriores guardadas en `estado.db` (sin las que
 fallaron) o, para el rol sin historia, 0.15 (implementador) + 0.50 (revisión completa), y dice cuál salió por defecto;
 la revisión se pondera por cuántas fueron chicas (~0.12). Con `[puertas] seguridad` encendida suma también esa sesión
-(0.50 sin historia; usa el modelo del revisor). Integrador y vigía no entran. Si el
-total supera lo que queda de `usd`, avisa. Es solo un aviso: los reintentos no entran y el tope en código sigue
+(0.50 sin historia; usa el modelo del revisor). Integrador y vigía no entran. Si lo que queda por hacer (las nuevas
+más las ya aprobadas o en curso, que gastan el mismo saldo) supera lo que queda de `usd`, avisa. Es solo un aviso: los reintentos no entran y el tope en código sigue
 mandando.
 **Recetas listas** (`src/loopeable/recetas/*.md`): `loopeable receta` las lista y `loopeable receta <nombre>` deja
 `.loopeable/bandeja/receta-<nombre>.md` (no pisa una que ya esté) e imprime un trozo de `loopeable.toml` sugerido,

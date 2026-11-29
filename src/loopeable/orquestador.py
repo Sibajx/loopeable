@@ -144,10 +144,15 @@ class Orquestador:
     def restante(self) -> float:
         return self.L["usd"] - self.est.gasto_total()
 
+    def por_hacer(self) -> int:
+        return sum(t["estado"] in ("PROPUESTA", "PENDIENTE", "EN_CURSO") for t in self.est.todas())
+
     def estimado(self, tareas: int) -> dict:
-        """Costo estimado de `tareas` con los costos históricos de estado.db, frente a lo que queda del tope."""
+        """Costo estimado de `tareas` nuevas y de todo lo que queda por hacer, con los costos históricos de estado.db,
+        frente a lo que queda del tope. Sin restar `reservado`: las tareas en curso ya cuentan una vuelta entera y su
+        reserva es el tope de esa misma sesión, no un gasto aparte."""
         return estimar_costo(self.est.costos_historicos(), tareas, self.restante(),
-                             seguridad=bool(self.cfg["puertas"]["seguridad"]))
+                             seguridad=bool(self.cfg["puertas"]["seguridad"]), porhacer=self.por_hacer())
 
     def minimo_sesion(self, tid: str = "", rol: str = "") -> float:
         """Tope mínimo útil de una sesión: usd_minimo_sesion, fraccion_util_sesion × usd_por_sesion y lo más caro

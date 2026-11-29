@@ -1751,6 +1751,27 @@ def test_estimado_suma_la_puerta_de_seguridad_si_esta_encendida(tmp_path):
     assert "seguridad" in orq.estimado(1)["partes"]
 
 
+def test_estimado_compara_todo_lo_que_queda_por_hacer_no_solo_lo_nuevo(tmp_path):
+    from loopeable.estado import estimar_costo, texto_estimado
+    e = estimar_costo({}, 1, 1.0, porhacer=4)                             # 3 aprobadas + 1 nueva, 1 USD
+    assert (e["total"], e["total_porhacer"], e["supera"]) == (0.65, 2.6, True)
+    assert "quedan 4 por hacer: ~2.60 USD" in texto_estimado(e, 1)
+    assert "por hacer" not in texto_estimado(estimar_costo({}, 2, 5.0, porhacer=2), 2)
+    # El caso de la revisión por correr(): 3 PENDIENTE aprobadas (~1.95) y llega 1 PROPUESTA (~0.65) con ~1 USD.
+    r = repo(tmp_path, [{"titulo": f"escribe f{i}.txt x"} for i in range(3)], aprobar=True, limites={"usd": 1})
+    asyncio.run(Orquestador(r, config.cargar(r), log=lambda *_: None).correr())
+    main(["-C", str(r), "aprobar", "todas"])
+    (r / ".loopeable" / "bandeja" / "mas.md").write_text(
+        'Más\n```json\n{"tareas": [{"titulo": "escribe g.txt y", "prioridad": 2, "descripcion": "d", '
+        '"criterios": ["c"]}]}\n```\n')
+    lineas = []
+    orq = Orquestador(r, config.cargar(r), log=lineas.append)
+    assert asyncio.run(orq.correr())["motivo"] == "esperando aprobación del plan"
+    plan = "\n".join(lineas)
+    assert "~0.65 USD (1 × ~0.65" in plan and "quedan 4 por hacer: ~2.60 USD" in plan
+    assert "⚠️  Lo que queda por hacer (~2.60 USD) supera" in plan        # antes: 0.65 < 1 y no avisaba
+
+
 def test_costos_historicos_separa_revisor_chico_y_completo_y_deja_fuera_cero_y_error(tmp_path):
     # Los textos son los que escribe sesion(): costo, etiqueta del revisor, «topó» y «error: …».
     est = Estado(tmp_path / ".loopeable")

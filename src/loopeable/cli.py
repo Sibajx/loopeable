@@ -280,7 +280,7 @@ def main(argv=None):
         finally:
             orq.soltar_candado()
         print((raiz / ".loopeable" / "TABLERO.md").read_text())
-        porhacer = sum(t["estado"] in ("PROPUESTA", "PENDIENTE") for t in orq.est.todas())
+        porhacer = orq.por_hacer()
         if porhacer:
             print(texto_estimado(orq.estimado(porhacer), porhacer))
         return

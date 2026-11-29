@@ -94,11 +94,14 @@ def calcular_metricas(tarea: dict, sesiones: list[dict], eventos: list[dict], ah
 COSTO_DEFECTO = {"implementador": 0.15, "revisor chico": 0.12, "revisor completo": 0.5, "seguridad": 0.5}
 
 
-def estimar_costo(historico: dict[str, list[float]], tareas: int, restante: float, seguridad: bool = False) -> dict:
+def estimar_costo(historico: dict[str, list[float]], tareas: int, restante: float, seguridad: bool = False,
+                  porhacer: int = 0) -> dict:
     """Estimado de una vuelta por tarea: implementador + revisión (+ puerta de seguridad si está encendida). Cada rol
     usa el promedio de `historico` (costos de sesiones pasadas) o COSTO_DEFECTO. La revisión se pondera por cuántas
     fueron chicas o completas; sin historia, completa (el estimado avisa, mejor que sobre). Los reintentos, el
-    integrador y el vigía no entran (dependen de cómo vaya la corrida): el tope en código sigue mandando."""
+    integrador y el vigía no entran (dependen de cómo vaya la corrida): el tope en código sigue mandando.
+    `tareas` son las nuevas por aprobar; `porhacer`, todas las que faltan (nuevas + aprobadas + en curso), que gastan
+    el mismo saldo: el aviso de que supera el tope compara ese total."""
     prom = {r: (sum(historico[r]) / len(historico[r]) if historico.get(r) else c) for r, c in COSTO_DEFECTO.items()}
     chicas, completas = len(historico.get("revisor chico", [])), len(historico.get("revisor completo", []))
     p_chica = chicas / (chicas + completas) if chicas + completas else 0.0
@@ -109,9 +112,11 @@ def estimar_costo(historico: dict[str, list[float]], tareas: int, restante: floa
     hay = {"implementador": bool(historico.get("implementador")), "revisión": bool(chicas + completas),
            "seguridad": bool(historico.get("seguridad"))}
     por_tarea = round(sum(partes.values()), 2)
-    total = round(por_tarea * tareas, 2)
+    porhacer = max(porhacer, tareas)
+    total, total_porhacer = round(por_tarea * tareas, 2), round(por_tarea * porhacer, 2)
     return {"por_tarea": por_tarea, "total": total, "partes": {r: round(v, 2) for r, v in partes.items()},
-            "defecto": [r for r in partes if not hay[r]], "restante": round(restante, 2), "supera": total > restante}
+            "defecto": [r for r in partes if not hay[r]], "porhacer": porhacer, "total_porhacer": total_porhacer,
+            "restante": round(restante, 2), "supera": total_porhacer > restante}
 
 
 def _fuente_costos(e: dict) -> str:
@@ -126,10 +131,14 @@ def _fuente_costos(e: dict) -> str:
 def texto_estimado(e: dict, tareas: int) -> str:
     partes = " + ".join(f"{r} {v:.2f}" for r, v in e["partes"].items())
     L = (f"💵 Estimado: ~{e['total']:.2f} USD ({tareas} × ~{e['por_tarea']:.2f}: {partes}; {_fuente_costos(e)}"
-         f", una vuelta por tarea, sin reintentos ni conflictos). Quedan {max(0.0, e['restante']):.2f} USD del tope.")
+         f", una vuelta por tarea, sin reintentos ni conflictos).")
+    if e["porhacer"] > tareas:
+        L += (f" Con las ya aprobadas quedan {e['porhacer']} por hacer: ~{e['total_porhacer']:.2f} USD.")
+    L += f" Quedan {max(0.0, e['restante']):.2f} USD del tope."
     if e["supera"]:
-        L += (f"\n⚠️  El estimado supera lo que queda del tope ({max(0.0, e['restante']):.2f} USD): aprueba menos "
-              "tareas o sube [limites] usd; si no, la corrida frenará a medias.")
+        L += (f"\n⚠️  Lo que queda por hacer (~{e['total_porhacer']:.2f} USD) supera lo que queda del tope "
+              f"({max(0.0, e['restante']):.2f} USD): aprueba menos tareas o sube [limites] usd; si no, la corrida "
+              "frenará a medias.")
     return L
 
 

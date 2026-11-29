@@ -287,6 +287,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       >     `python -m loopeable.bench` (falsos HECHA, variantes, `--real` explícito). Sin correr con Claude real.
       > [x] E10 (29-nov): estimado de costo del plan antes de aprobar (por tarea y total, con costos históricos de
       >     estado.db o por defecto) en `planear` y en el aviso de aprobación; avisa si supera lo que queda de `usd`.
+      >     Revisión: compara todo lo por hacer (nuevas + aprobadas + en curso), suma la puerta de seguridad y dice
+      >     qué rol salió por defecto.
       > [x] E11 (29-nov): puntos de control: tag ligero local `loopeable/<rama>/<Txx>` tras integrar cada tarea;
       >     solo se sube con `[entrega] subir_tags = true`.
       > [x] E12 (29-nov): varios repos en una corrida: `-C a -C b correr` o `--grupo grupo.toml`, en serie, cada

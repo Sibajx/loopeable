@@ -76,11 +76,13 @@ another, each with its own `loopeable.toml`, lock, `estado.db` and `[limites]`; 
 the whole invocation: each project starts with its `usd` or what is left of the global cap, whichever is lower, and
 once it runs out the rest are skipped. A project that fails to start is reported in the final JSON and the next one
 runs. Not yet combined with `--cada`; several `-C` only work with `correr`.
-Cost estimate: `planear` and the "plan ready to approve" notice show ~USD per task and in total (one implementer pass +
-review), averaging past sessions in `estado.db` (failed ones excluded) or, for a role with no history, 0.15
-(implementer) + 0.50 (full review), saying which one used the default; review is weighted by how many were small (~0.12). With `[puertas] seguridad` on it
-also adds that session (0.50 with no history; it uses the reviewer model). Integrator and watcher are not counted. It warns when the total exceeds what is left of `usd`; it is only a warning
-(retries are not counted) and the budget cap is still enforced in code.
+Cost estimate: `planear` and the "plan ready to approve" notice show ~USD per task and in total (one implementer pass
+plus review), averaging past sessions in `estado.db` (failed ones excluded) or, for a role with no history, 0.15
+(implementer) + 0.50 (full review), saying which one used the default; review is weighted by how many were small
+(~0.12). With `[puertas] seguridad` on it also adds that session (0.50 with no history; it uses the reviewer model).
+Integrator and watcher are not counted. It warns when all the work still to do (new tasks plus approved or running
+ones, which spend the same budget) exceeds what is left of `usd`; it is only a warning (retries are not counted) and
+the budget cap is still enforced in code.
 New information? Drop another `.md` in `.loopeable/bandeja/`: a running `correr` plans it between sessions
 without restarting (same task and budget caps); otherwise the next run picks it up. Mid-run only the inbox, issues
 and Notion are re-planned: repo sources change as tasks merge (a `[x]` in `PENDIENTES.md`), so they wait for the next run.
