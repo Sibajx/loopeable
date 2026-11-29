@@ -2175,6 +2175,32 @@ def test_leccion_nunca_se_commitea_fuera_de_la_rama(tmp_path, monkeypatch):
     orq.soltar_candado()
 
 
+def test_leccion_saltada_fuera_de_rama_entra_con_la_siguiente(tmp_path, monkeypatch):
+    """Una lección que se saltó porque la raíz estaba fuera de la rama entra al repo con la próxima que sí se
+    escribe en la rama de integración (no solo queda en .loopeable/)."""
+    from loopeable import ia
+    r = repo(tmp_path, [])
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    orq.preparar()
+    rama = orq.rama
+    lecciones = iter(["PRIMERA leccion de prueba", "SEGUNDA leccion de prueba"])
+
+    async def vigia(self, rol, *a, **k):
+        leccion = next(lecciones)
+        if leccion.startswith("PRIMERA"):
+            sh(r, "git", "checkout", "-q", "main")
+        return ia.Resultado(datos={"leccion": leccion})
+
+    monkeypatch.setattr(Orquestador, "sesion", vigia)
+    asyncio.run(orq._leccion({"id": "T01", "titulo": "x", "cuerpo": "y"}, [], "FALLÓ"))
+    sh(r, "git", "checkout", "-q", rama)
+    asyncio.run(orq._leccion({"id": "T02", "titulo": "x", "cuerpo": "y"}, [], "HECHA"))
+    en_repo = sh(r, "git", "show", f"{rama}:LOOPEABLE-APRENDIZAJES.md")
+    assert "PRIMERA leccion" in en_repo and "SEGUNDA leccion" in en_repo, en_repo
+    assert en_repo.index("PRIMERA") < en_repo.index("SEGUNDA")
+    orq.soltar_candado()
+
+
 def test_archivos_de_control_no_se_integran_sin_tu_ok(tmp_path):
     """Una tarea que cambia loopeable.toml o .claude/settings.json (con Bash, por ejemplo, saltando el hook) no llega
     a la rama de integración: pasa a DECISIÓN con los archivos y cómo aprobarla; lo aprobado queda en su rama. Un

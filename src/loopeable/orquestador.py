@@ -123,6 +123,7 @@ class Orquestador:
         self.anterior: dict | None = None           # --cada: resultado de la vuelta anterior (callar la repetida)
         self.corte: str | None = None               # límite de uso o error de la API: frena la corrida entera
         self.en_rama = False                        # preparar() ya dejó la raíz en self.rama: freno() lo vigila
+        self.lecciones_saltadas: list[str] = []     # lecciones no commiteadas por estar la raíz fuera de self.rama
         self.sin_saldo: str | None = None           # una sesión no alcanzó su tope útil: no se lanzan más tareas
                                                     # (las ya en curso siguen con su propio mínimo)
         self.reservado = 0.0                        # suma de los topes de las sesiones en curso
@@ -999,12 +1000,17 @@ class Orquestador:
             self.dir.mkdir(parents=True, exist_ok=True)
             (self.dir / ACUMULADAS).write_text(CABECERA_APRENDIZAJES + "".join(l + "\n" for l in todas) + linea)
             # Nunca en otra rama: si alguien hizo checkout (main) a media corrida, el commit caería ahí. La lección
-            # ya quedó en .loopeable/ y entra al repo con la próxima que se escriba en la rama de integración.
+            # ya quedó en .loopeable/ y se guarda aparte para entrar al repo con la próxima que se escriba en la rama
+            # de integración en esta corrida (si no hay otra, solo queda en .loopeable/).
             if (actual := git_ops.rama_actual(self.raiz)) != self.rama:
+                self.lecciones_saltadas.append(linea)
                 self.est.evento(t["id"], "leccion-fuera-de-rama", self._fuera_de_rama(actual))
                 return
+            en_repo = {clave_leccion(l) for l in del_repo.splitlines()}
+            saltadas = "".join(l for l in self.lecciones_saltadas if clave_leccion(l) not in en_repo)
             p = self.raiz / APRENDIZAJES
-            p.write_text((del_repo or CABECERA_APRENDIZAJES) + linea)
+            p.write_text((del_repo or CABECERA_APRENDIZAJES) + saltadas + linea)
+            self.lecciones_saltadas.clear()
             git_ops.git(self.raiz, "add", APRENDIZAJES)
             git_ops.git(self.raiz, "-c", "user.name=loopeable", "-c", "user.email=loopeable@localhost",
                         "commit", "-q", "-m", f"loopeable: lección de {t['id']}", "--", APRENDIZAJES)
