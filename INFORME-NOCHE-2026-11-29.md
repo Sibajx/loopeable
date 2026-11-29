@@ -239,6 +239,11 @@ cambié o decidí, para revisarla en la mañana.
 
 ## Lo que queda abierto
 
+**Sin probar con Claude real (decidí no gastar más esta noche; ya iban 13.56 USD de 25 en la corrida de la suite):**
+- H01 con la suite: `loopeable reintentar` sobre el clon de security-suite para ver si T01/T03/T05 convergen. Unos 10 USD.
+- `[puertas] seguridad` con un clon real de la suite. `ejemplos/security-suite/loopeable.toml` sí lo revisé: carga con `config.cargar` y sus pruebas de `[hecho]` (con `$(git ls-files …)`) siguen funcionando. Los frenos las rechazarían como prueba propia de una tarea, pero las de `[hecho]` las corre loopeable fuera del hook y el implementador las tiene permitidas tal cual.
+- Docker completo: hace falta tu token. Windows: no lo puedo probar.
+
 Estado al cierre: suite completa en verde (426 pasan, 1 se salta, con H01; eran 336 antes de la segunda tanda). Nada se mezcló a `main` ni se subió.
 
 **No probado contra el servicio real** (todo pasa con la IA falsa o con `gh`/HTTP simulados; aquí no había
