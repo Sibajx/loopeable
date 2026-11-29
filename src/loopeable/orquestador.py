@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 from . import avisos, frenos, git_ops, ia, roles
-from .config import avisos_plan, entorno_cuenta as config_entorno
+from .config import ARCHIVO as CONFIG, avisos_plan, entorno_cuenta as config_entorno
 from .estado import Estado
 from .verificar import detectar_pruebas, huella, prueba_en_worktree, verificar
 
@@ -254,10 +254,34 @@ class Orquestador:
             raise SystemExit(f".loopeable/ está versionado en {', '.join(versionado)}: al cambiar de rama git pisaría "
                              "o borraría .loopeable/estado.db (tareas, gasto, rama). Sácalo de git en esa rama sin "
                              "borrar tus archivos: `git rm -r --cached .loopeable && git commit -m \"saca .loopeable\"`.")
-        if git_ops.sucio(self.raiz):
-            raise SystemExit("Hay cambios sin commit. Haz commit (incluido loopeable.toml) antes de correr loopeable.")
+        sucios = git_ops.cambios_sin_commit(self.raiz)
+        if indice := git_ops.en_indice(sucios):        # el merge de cada tarea y el commit de lecciones los tomarían
+            raise SystemExit("Hay cambios en el índice (git add) o un merge a medias: los merges y commits de "
+                             "loopeable en la raíz los meterían a la rama de integración o fallarían:\n   " +
+                             "\n   ".join(indice[:20]) + "\nHaz commit o sácalos del índice con `git restore "
+                             "--staged <archivo>` (siguen en tu árbol) y vuelve a correr.")
         self.protegidas = git_ops.shas(self.raiz)       # main/master tal como estaban: se comprueban al integrar
-        git_ops.preparar_rama(self.raiz, self.rama)
+        try:
+            git_ops.preparar_rama(self.raiz, self.rama)  # lo sin commit viaja con el checkout a la rama
+        except git_ops.ErrorGit as e:
+            raise SystemExit(f"No pude pasar a la rama {self.rama} con tus cambios sin commit (chocan con ella): haz "
+                             f"commit o guárdalos (`git stash`) y vuelve a correr.\n{e}") from None
+        rutas = [git_ops.ruta_porcelain(l) for l in sucios]
+        if rutas == [CONFIG] and self.rama not in git_ops.PROTEGIDAS and \
+                git_ops.git(self.raiz, "branch", "--show-current") == self.rama:
+            # Solo cambió loopeable.toml: se commitea en la rama de integración (nunca en main) y el árbol queda limpio.
+            git_ops.git(self.raiz, "add", "--", CONFIG)
+            git_ops.git(self.raiz, "-c", "user.name=loopeable", "-c", "user.email=loopeable@localhost",
+                        "commit", "-q", "-m", f"loopeable: {CONFIG}", "--", CONFIG)
+            self.log(f"📝 {CONFIG} sin commit: lo commiteé en {self.rama} (no en tu rama de trabajo)")
+        elif rutas:
+            # Cada tarea sale de un commit de la rama de integración: lo sin commit no lo ve ningún agente. Se queda
+            # en la raíz; si una tarea toca uno de estos archivos, git no integra y la corrida se frena (_integrar).
+            self.log(f"⚠️  {len(rutas)} archivo(s) sin commit que los agentes NO verán (cada tarea parte del último "
+                     f"commit de {self.rama}); siguen en tu árbol:\n   " + "\n   ".join(rutas[:20]) +
+                     ("\n   …" if len(rutas) > 20 else "") + "\n   Si deben verlos, para (Ctrl-C), haz commit y "
+                     "vuelve a correr.")
+            self.est.evento("corrida", "arbol-sucio", ", ".join(rutas)[:1000])
         self.est.poner_meta("rama", self.rama)
         for t in self.est.todas():                     # una corrida anterior se cortó a la mitad
             if t["estado"] == "EN_CURSO":
@@ -593,7 +617,7 @@ class Orquestador:
             p.write_text(previo + f"- {leccion}  _({t['id']}, {time.strftime('%Y-%m-%d')})_\n")
             git_ops.git(self.raiz, "add", APRENDIZAJES)
             git_ops.git(self.raiz, "-c", "user.name=loopeable", "-c", "user.email=loopeable@localhost",
-                        "commit", "-q", "-m", f"loopeable: lección de {t['id']}")
+                        "commit", "-q", "-m", f"loopeable: lección de {t['id']}", "--", APRENDIZAJES)
 
     async def _puerta_seguridad(self, t: dict, wt: Path, base: str) -> str:
         ruta = self.cfg["puertas"]["seguridad"]
@@ -649,6 +673,14 @@ class Orquestador:
                                  self.rama)
             except git_ops.ErrorProtegidas as e:
                 raise Freno(str(e)) from e         # lo aprobado sigue en su rama y se integra al reanudar
+            except git_ops.ErrorGit as e:
+                if not git_ops.sucio(self.raiz):
+                    raise
+                # git no pisa cambios sin commit: el merge no hizo nada. Se frena la corrida entera (si no, la tarea
+                # volvería a la cola y chocaría otra vez); lo aprobado sigue en su rama y se integra al reanudar.
+                self.corte = (f"no pude integrar {t['id']}: choca con tus cambios sin commit en la raíz; haz commit "
+                              f"o guárdalos (`git stash`) y reanuda con `loopeable correr` ({str(e)[:300]})")
+                raise Freno(self.corte) from e
             return True
 
     # ───────────────────── el loop que orquesta ─────────────────────
@@ -714,8 +746,8 @@ class Orquestador:
             self.log(f"⏹️  {motivo}")
         suciedad = git_ops.git(self.raiz, "status", "--porcelain", "--untracked-files=normal").splitlines()
         if suciedad:
-            self.log("⚠️  El árbol quedó con cambios sin commit (la próxima corrida no arrancará hasta que los "
-                     "resuelvas):\n   " + "\n   ".join(suciedad[:20]))
+            self.log("⚠️  El árbol quedó con cambios sin commit (en la próxima corrida los agentes no los verán):"
+                     "\n   " + "\n   ".join(suciedad[:20]))
         if not motivo and (bloqueadas := self.est.bloqueadas_sin_salida()):
             motivo = (f"sin tareas que se puedan correr: {', '.join(t['id'] for t in bloqueadas)} esperan algo que no "
                       "se va a hacer (falló, espera tu DECISIÓN o no existe)")

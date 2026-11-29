@@ -159,6 +159,12 @@ loopeable correr && git log --oneline --all
 Si `.loopeable/` quedó versionado, loopeable no arranca: al cambiar de rama git pisaría o borraría
 `.loopeable/estado.db`. Sácalo de git en esa rama con `git rm -r --cached .loopeable && git commit`.
 
+Con cambios sin commit arranca, pero avisa qué archivos no verán los agentes: cada tarea parte del último commit de
+la rama de integración. Esos cambios siguen en tu árbol; si una tarea toca uno, git no integra encima y la corrida
+se frena (lo aprobado se integra al reanudar, tras tu commit o `git stash`). Si lo único sin commit es
+`loopeable.toml`, lo commitea en la rama de integración (nunca en `main`). Con algo en el índice (`git add`) o un
+merge a medias no arranca: los merges y commits de loopeable en la raíz lo tomarían.
+
 ## Pruebas
 
 `uv run --extra dev pytest` corre el orquestador completo con una IA falsa (`tests/ia_falsa.py`): loops en

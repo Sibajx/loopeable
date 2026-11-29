@@ -66,7 +66,7 @@ agrupada (con opciones y un valor recomendado en cada una):
     `.md` propio con secciones `## Contexto` y `## Revisión`.
 
 Escribe `loopeable.toml` (formato: `loopeable iniciar` crea una plantilla comentada) y la bandeja. Muestra el archivo,
-y con OK del usuario haz commit de `loopeable.toml` (loopeable exige el árbol limpio para poder deshacer).
+y con OK del usuario haz commit de `loopeable.toml` (si no, los agentes no lo ven; sin commit, loopeable lo commitea en la rama de integración, nunca en main).
 
 ## 2. Plan
 

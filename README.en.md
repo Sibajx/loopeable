@@ -55,6 +55,11 @@ A repo source such as `PENDIENTES.md` is re-planned from its diff only (last pla
 Commit your project before creating `.loopeable/bandeja/` (if `.loopeable/` ends up in git, loopeable refuses to
 start, since switching branches would overwrite or delete `.loopeable/estado.db`; run
 `git rm -r --cached .loopeable && git commit` on that branch).
+Uncommitted changes don't stop a run, but loopeable lists the files agents won't see (each task starts from the
+last commit of the integration branch); they stay in your tree, and if a task touches one, git won't merge over it
+and the run stops (approved work is merged on resume, after you commit or `git stash`). If `loopeable.toml` is the
+only uncommitted file, it is committed on the integration branch (never on `main`). Staged changes or a half-done
+merge do stop it, since loopeable's own merges and commits in the root would pick them up.
 The project must be the root of its repo: with `-C repo/sub` (monorepo) `planear` and `correr` refuse to start,
 since each task runs in a worktree of the whole repo; `loopeable pruebas` warns about it.
 

@@ -166,11 +166,44 @@ def test_presupuesto_y_parar(tmp_path):
     assert orq.freno()
 
 
-def test_arbol_sucio_no_arranca(tmp_path):
-    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
-    (r / "suelto.txt").write_text("x")
-    with pytest.raises(SystemExit):
+def test_arbol_sucio_arranca_avisando(tmp_path):
+    # PENDIENTES §2: con el árbol sucio no arrancaba. Ahora arranca y avisa qué no verán los agentes; un choque al
+    # integrar frena la corrida sin pisar nada; el índice sí la detiene; solo loopeable.toml se commitea en la rama.
+    r = repo(tmp_path, [{"titulo": "escribe b.txt dos"}])
+    (r / "suelto.txt").write_text("mío")
+    log = []
+    orq = Orquestador(r, config.cargar(r), log=log.append)
+    asyncio.run(orq.correr())
+    assert estados(orq.est) == {"escribe b.txt dos": "HECHA"}
+    assert any("NO verán" in m and "suelto.txt" in m for m in log)
+    assert (r / "suelto.txt").read_text() == "mío"
+    assert "suelto.txt" not in sh(r, "git", "ls-tree", "-r", "--name-only", orq.rama)
+
+    (tmp_path / "choque").mkdir()
+    r = repo(tmp_path / "choque", [{"titulo": "escribe a.txt uno"}])
+    (r / "a.txt").write_text("mío")                        # la tarea crea a.txt: git no integra encima
+    res, est = correr(r)
+    assert estados(est) == {"escribe a.txt uno": "PENDIENTE"} and "sin commit" in res["motivo"]
+    assert (r / "a.txt").read_text() == "mío"
+    (r / "a.txt").unlink()
+    res, est = correr(r)                                   # al reanudar se integra lo ya aprobado
+    assert estados(est) == {"escribe a.txt uno": "HECHA"}
+
+    (tmp_path / "indice").mkdir()
+    r = repo(tmp_path / "indice", [{"titulo": "escribe a.txt uno"}])
+    (r / "README.md").write_text("cambio\n")
+    sh(r, "git", "add", "README.md")
+    with pytest.raises(SystemExit, match="índice"):
         correr(r)
+
+    (tmp_path / "toml").mkdir()
+    r = repo(tmp_path / "toml", [{"titulo": "escribe a.txt uno"}])
+    (r / "loopeable.toml").write_text((r / "loopeable.toml").read_text() + "# ajuste\n")
+    res, est = correr(r)
+    assert estados(est) == {"escribe a.txt uno": "HECHA"}
+    assert "# ajuste" in sh(r, "git", "show", f"{res['rama']}:loopeable.toml")
+    assert "# ajuste" not in sh(r, "git", "show", "main:loopeable.toml")
+    assert not git_ops.sucio(r)
 
 
 def test_tablero_json(tmp_path):

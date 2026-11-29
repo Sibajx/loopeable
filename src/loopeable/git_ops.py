@@ -55,12 +55,25 @@ def excluir_carpeta_estado(raiz: Path):
 
 def cambios_sin_commit(raiz: Path) -> list[str]:
     """Líneas de `git status --porcelain`, sin contar .loopeable/ (es de loopeable, no del proyecto)."""
-    return git(raiz, "status", "--porcelain", "--untracked-files=normal", "--", ".",
-               ":(exclude).loopeable").splitlines()
+    r = subprocess.run(["git", "-C", str(raiz), *SIN_HOOKS, "status", "--porcelain", "--untracked-files=normal",
+                        "--", ".", ":(exclude).loopeable"], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise ErrorGit(f"git status: {(r.stderr or r.stdout).strip()[:800]}")
+    return r.stdout.rstrip().splitlines()      # sin strip(): el espacio inicial dice "no está en el índice"
 
 
 def sucio(raiz: Path) -> bool:
     return bool(cambios_sin_commit(raiz))
+
+
+def ruta_porcelain(linea: str) -> str:
+    """La ruta de una línea de `status --porcelain` (en un renombre, la nueva)."""
+    return linea[3:].split(" -> ")[-1].strip('"')
+
+
+def en_indice(lineas: list[str]) -> list[str]:
+    """Las que están en el índice (`git add`) o a medio merge: el siguiente commit o merge en la raíz las tomaría."""
+    return [l for l in lineas if l[0] not in " ?" or "U" in l[:2]]
 
 
 def estado_versionado(raiz: Path, rama: str) -> list[str]:
