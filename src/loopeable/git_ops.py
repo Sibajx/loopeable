@@ -170,11 +170,15 @@ def shas(raiz: Path, ramas=PROTEGIDAS) -> dict[str, str]:
     return {r: git(raiz, "rev-parse", "--verify", "-q", f"refs/heads/{r}", check=False) for r in ramas}
 
 
+class ErrorProtegidas(ErrorGit):
+    """main o master se movieron durante la corrida: el orquestador lo convierte en Freno."""
+
+
 def exigir_intactas(raiz: Path, antes: dict[str, str]):
     """Falla si alguna rama protegida se movió desde que arrancó la corrida (nadie de loopeable la toca)."""
     for rama, ahora in shas(raiz, antes).items():
         if ahora != antes[rama]:
-            raise ErrorGit(f"{rama} cambió durante la corrida ({antes[rama][:8] or 'no existía'} → "
+            raise ErrorProtegidas(f"{rama} cambió durante la corrida ({antes[rama][:8] or 'no existía'} → "
                            f"{ahora[:8] or 'borrada'}): no integro ni entrego nada; revisa quién la movió")
 
 

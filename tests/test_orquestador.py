@@ -450,9 +450,9 @@ def test_no_integra_ni_entrega_si_main_se_movio(tmp_path):
     r = repo(tmp_path, [{"titulo": "mueve-main"}])
     main_antes = sh(r, "git", "rev-parse", "main").strip()
     orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
-    asyncio.run(orq.correr())
+    res = asyncio.run(orq.correr())
     t = orq.est.todas()[0]
-    assert t["estado"] == "FALLÓ" and "main cambió" in t["nota"], t
+    assert t["estado"] == "PENDIENTE" and "main cambió" in res["motivo"], (t, res)   # freno, no fracaso
     assert "intruso.txt" not in sh(r, "git", "ls-tree", "-r", "--name-only", orq.rama)
     assert sh(r, "git", "rev-parse", "main").strip() != main_antes       # el agente sí lo movió…
     assert orq.entregar_pr().startswith("no subo nada")                  # …y loopeable no entrega
@@ -655,3 +655,31 @@ def test_crear_worktree_conserva_commits_y_respaldar_los_guarda(tmp_path):
     assert not (wt / "x.txt").exists() and sh(r, "git", "rev-parse", "t--T01") == sh(r, "git", "rev-parse", "main")
     assert sh(r, "git", "log", "-1", "--format=%s", copia).strip() == "loopeable T01: x"
     assert not git_ops.crear_worktree(r, "main", wt, "t--T01")             # ya sin commits propios: desde la base
+
+
+def test_main_movido_corta_la_corrida_y_no_paga_las_demas(tmp_path, monkeypatch):
+    # R05: si main se movía a media corrida, cada tarea pagaba implementador y revisor y fallaba al integrar.
+    # Ahora es un freno: la aprobada queda en su rama, las demás no se lanzan, y al reanudar solo se integra.
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno", "prioridad": 1}, {"titulo": "escribe b.txt dos"}],
+             paralelo=1)
+    original = Orquestador.sesion
+
+    async def sesion(self, rol, *a, **k):
+        res = await original(self, rol, *a, **k)
+        if rol == "revisor":                                             # tras aprobar T01, alguien mueve main
+            arbol = sh(r, "git", "commit-tree", "main^{tree}", "-p", "main", "-m", "fuera").strip()
+            sh(r, "git", "update-ref", "refs/heads/main", arbol)
+            monkeypatch.setattr(Orquestador, "sesion", original)
+        return res
+
+    monkeypatch.setattr(Orquestador, "sesion", sesion)
+    antes = len(falsa().LLAMADAS)
+    res, est = correr(r)
+    assert "main cambió" in res["motivo"], res
+    assert estados(est) == {"escribe a.txt uno": "PENDIENTE", "escribe b.txt dos": "PENDIENTE"}
+    assert ("implementador", "escribe b.txt dos") not in falsa().LLAMADAS[antes:]       # T02 no se pagó
+    assert sh(r, "git", "log", "-1", "--format=%s", f"{res['rama']}--T01").startswith("loopeable T01: ")
+    antes = len(falsa().LLAMADAS)
+    res, est = correr(r)                                                 # reanudar: foto nueva de main
+    assert set(estados(est).values()) == {"HECHA"}
+    assert ("implementador", "escribe a.txt uno") not in falsa().LLAMADAS[antes:]       # T01 solo se integró

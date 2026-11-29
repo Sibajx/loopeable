@@ -71,6 +71,11 @@ class Orquestador:
                     f"{max(0.0, self.restante()):.2f}, menos que el mínimo por sesión de {self.minimo_sesion():.2f})")
         if time.time() - self.inicio >= self.L["horas"] * 3600:
             return f"límite de tiempo ({self.L['horas']} h)"
+        # Si main/master se movió, ninguna tarea podrá integrarse: se corta aquí en vez de pagar las que faltan.
+        try:
+            git_ops.exigir_intactas(self.raiz, self.protegidas)
+        except git_ops.ErrorProtegidas as e:
+            return str(e)
         return None
 
     def aprendizajes(self) -> str:
@@ -492,7 +497,11 @@ class Orquestador:
                     git_ops.git(wt, "merge", "--abort", check=False)
                     return False
                 git_ops.commit(wt, f"loopeable {t['id']}: integra la rama de integración")
-            git_ops.integrar(self.raiz, rama_t, f"loopeable {t['id']}: {t['titulo']}", self.protegidas, self.rama)
+            try:
+                git_ops.integrar(self.raiz, rama_t, f"loopeable {t['id']}: {t['titulo']}", self.protegidas,
+                                 self.rama)
+            except git_ops.ErrorProtegidas as e:
+                raise Freno(str(e)) from e         # lo aprobado sigue en su rama y se integra al reanudar
             return True
 
     # ───────────────────── el loop que orquesta ─────────────────────

@@ -150,6 +150,7 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
   - [x] A1/E2: Read/Grep/Glob solo dentro del proyecto; prohibidas contra la ruta absoluta; sin WebFetch para el
         implementador ni sus subagentes.
   - [x] A2/E3: ningún `git` en el Bash de los agentes; main/master se comprueban antes de integrar y de entregar.
+  - [x] R05: si main/master se mueve a media corrida es un freno (no se lanzan ni pagan más tareas).
   - [x] `config.cargar` rechaza `[entrega] rama` vacía, `{fecha}` sola, `main` o `master` (además de la
         comprobación antes de integrar).
   - [x] A3: `solo_lectura` vale también para Bash; `.claude/**`, `.mcp.json`, `CLAUDE.md` y `.git` siempre
