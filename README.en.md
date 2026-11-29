@@ -67,6 +67,12 @@ plan+run, each round a fresh run starting that long after the previous one start
 project-wide (summed in `estado.db`), so repeating never spends more and a round that runs out of budget ends the
 loop; `loopeable parar` also stops it while waiting. Night mode on a server: `despliegue/loopeable-noche@.timer`
 starts `loopeable@<project>` every night at 23:00 and `horas` ends it (see `despliegue/SERVER.md`).
+Several projects in one invocation: `loopeable -C a -C b correr` or `loopeable correr --grupo grupo.toml`
+(`proyectos = [...]`, paths relative to the toml, optional `usd_total`; see `ejemplos/grupo.toml`). They run one after
+another, each with its own `loopeable.toml`, lock, `estado.db` and `[limites]`; `--usd-total N` (or `usd_total`) caps
+the whole invocation: each project starts with its `usd` or what is left of the global cap, whichever is lower, and
+once it runs out the rest are skipped. A project that fails to start is reported in the final JSON and the next one
+runs. Not yet combined with `--cada`; several `-C` only work with `correr`.
 Cost estimate: `planear` and the "plan ready to approve" notice show ~USD per task and in total (one implementer pass +
 review), averaging past sessions in `estado.db` or, with no history, 0.15 (implementer) + 0.50 (full review), weighted
 by how many reviews were small (~0.12). It warns when the total exceeds what is left of `usd`; it is only a warning

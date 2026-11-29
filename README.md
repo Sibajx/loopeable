@@ -85,6 +85,7 @@ loopeable planear                 # tareas propuestas en .loopeable/TABLERO.md, 
 loopeable aprobar todas
 loopeable correr                  # horas: en segundo plano, tmux, Docker o server
 loopeable correr --cada 2h        # repite planear+correr cada 2 h hasta `parar` (--vueltas N para acotarlo)
+loopeable -C a -C b correr        # varios proyectos uno tras otro (o --grupo grupo.toml; --usd-total 10 topa la suma)
 loopeable estado                  # tablero en texto
 loopeable tablero                 # página con el avance en vivo: http://127.0.0.1:8787 (--puerto N si está ocupado, 0 = uno libre)
 loopeable ver T03                 # detalle, métricas y eventos
@@ -120,6 +121,14 @@ repite. `loopeable parar` corta también mientras espera (mira `.loopeable/PARAR
 sin nada que hacer no manda el aviso «loopeable terminó». Entre vueltas el candado se suelta: un `planear` a mano
 cabe ahí. **Modo noche** en un server: `despliegue/loopeable-noche@.timer` lanza `loopeable@<proyecto>` cada noche
 a las 23:00 y `horas` la corta (ver `despliegue/SERVER.md`).
+
+**Varios proyectos en una invocación** (`loopeable -C a -C b correr` o `loopeable correr --grupo grupo.toml`, con
+`proyectos = [...]`, rutas relativas al toml, y `usd_total` opcional; ver `ejemplos/grupo.toml`): corren en serie,
+cada uno con su `loopeable.toml`, candado, `estado.db` y `[limites]`. `--usd-total N` (o `usd_total`) topa lo que
+gasta toda la invocación: cada proyecto arranca con su `usd` o con lo que queda del global, lo que sea menor; cuando
+se acaba, los que faltan no corren. Un proyecto que no arranca (sin git, sin toml, candado ocupado) queda con su
+motivo en el JSON final y se sigue con el siguiente; antes de empezar se revisa que todas las carpetas existan.
+`parar` es por proyecto y Ctrl-C corta todo. Todavía no va con `--cada`, y varios `-C` solo van con `correr`.
 
 `aprobar`, `reintentar` y `responder` solo tocan tareas en el estado que les toca (PROPUESTA; FALLÓ, ESTANCADA o NO_PUDE; DECISIÓN): un ID que no existe o una tarea HECHA o EN_CURSO se rechaza con su estado y el comando sale con error.
 ¿Llegó más información? Otro `.md` a `.loopeable/bandeja/`: si `correr` está en marcha, entre sesiones lo
@@ -296,7 +305,7 @@ muestra por variante cuántas quedaron HECHA, cuántas pasan la aceptación, los
 
 v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 lista (issues de GitHub y base de Notion como fuentes, aprobar y contestar desde el
 celular) · v0.4 lista (recetas, `correr --cada`, modo noche con timer de systemd) · banco de pruebas listo
-(`python -m loopeable.bench`); falta correrlo con Claude real para comparar modelos.
+(`python -m loopeable.bench`), varios proyectos en una corrida (`-C a -C b correr`, `--grupo`); falta correrlo con Claude real para comparar modelos.
 
 > ⚠️ loopeable automatiza, no garantiza. Revisa la rama antes de hacer merge, sobre todo si el proyecto tiene pocas
 > pruebas: una tarea HECHA pasó tus pruebas y una revisión, no más.

@@ -5,6 +5,7 @@
   loopeable aprobar todas|T01,T02 aprueba tareas propuestas
   loopeable correr                planea lo nuevo y corre los loops hasta terminar o topar un límite
   loopeable correr --cada 2h      repite planear+correr cada intervalo hasta `parar` (o sin presupuesto)
+  loopeable -C a -C b correr      corre varios proyectos uno tras otro (o --grupo grupo.toml; --usd-total N)
   loopeable estado                tablero de tareas (texto)
   loopeable tablero               página local con el avance en vivo (http://127.0.0.1:8787)
   loopeable ver T03               detalle y eventos de una tarea
@@ -50,7 +51,7 @@ def _sigterm_como_ctrl_c():
 
 
 def _raiz(a) -> Path:
-    return Path(a.proyecto).expanduser().resolve()
+    return Path(a.proyecto[0] if a.proyecto else ".").expanduser().resolve()
 
 
 def _tarea(est: Estado, tid: str) -> dict:
@@ -101,10 +102,29 @@ def _receta(raiz: Path, nombre: str | None):
     print(f"\nSugerido para loopeable.toml (mézclalo a mano; no se toca tu archivo):\n\n{r['toml']}")
 
 
+def _correr_grupo(a):
+    from . import grupo
+    if a.cada:
+        sys.exit("--cada todavía no va con varios proyectos ni con --usd-total: lanza un `correr --cada` por proyecto.")
+    if a.grupo and a.proyecto:
+        sys.exit("Usa --grupo o -C, no los dos: los proyectos del grupo van en su toml.")
+    try:
+        rutas, usd = grupo.leer(Path(a.grupo)) if a.grupo else (a.proyecto, None)
+        if a.usd_total is not None:          # el de la línea de comandos manda sobre el del toml
+            usd = grupo.validar_usd(a.usd_total)
+        raices = grupo.raices(rutas)
+    except ValueError as e:
+        sys.exit(str(e))
+    _sigterm_como_ctrl_c()
+    res = asyncio.run(grupo.correr(raices, usd))
+    print("\n" + json.dumps(res, ensure_ascii=False, indent=2))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="loopeable", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("-C", "--proyecto", default=".", help="carpeta del proyecto (por defecto, la actual)")
+    ap.add_argument("-C", "--proyecto", action="append",
+                    help="carpeta del proyecto (por defecto, la actual); repetido, solo con `correr`")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("iniciar")
     sub.add_parser("planear")
@@ -112,6 +132,8 @@ def main(argv=None):
     p = sub.add_parser("correr")
     p.add_argument("--cada", help="repite cada intervalo (2h, 30m, 1h30m; de 5 min a 7 días) hasta `parar`")
     p.add_argument("--vueltas", type=int, default=0, help="con --cada: cuántas vueltas como mucho (0 = sin tope)")
+    p.add_argument("--grupo", help="toml con `proyectos = [...]` y `usd_total` opcional: los corre uno tras otro")
+    p.add_argument("--usd-total", type=float, help="tope de gasto de toda la invocación, sumando los proyectos")
     p = sub.add_parser("estado"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("ver"); p.add_argument("id")
     p = sub.add_parser("responder"); p.add_argument("id"); p.add_argument("respuesta")
@@ -124,10 +146,15 @@ def main(argv=None):
     a = ap.parse_args(argv)          # --help sí funciona en Windows; lo demás corta con el aviso
     if aviso := aviso_plataforma():
         sys.exit(aviso)
+    if a.cmd != "correr" and len(a.proyecto or []) > 1:
+        sys.exit("Varios -C solo van con `correr`; los demás comandos son de un proyecto.")
     cada = None
     if a.cmd == "correr":
         if a.vueltas < 0 or (a.vueltas and not a.cada):
             sys.exit("--vueltas va con --cada y es un número ≥ 0.")
+        if a.grupo or len(a.proyecto or []) > 1 or a.usd_total is not None:
+            _correr_grupo(a)
+            return
         if a.cada:
             from .cada import intervalo
             try:
