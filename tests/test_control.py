@@ -1,12 +1,13 @@
 import io
 import json
+import sqlite3
 import os
 import sys
 import time
 
 import pytest
 
-from test_orquestador import correr, estados, repo, sh  # noqa: F401  (fija LOOPEABLE_IA_FALSA)
+from test_orquestador import correr, estados, falsa, repo, sh  # noqa: F401  (fija LOOPEABLE_IA_FALSA)
 
 from loopeable import avisos, config, control
 
@@ -178,3 +179,59 @@ def test_ok_atrasado_no_aprueba_tareas_planeadas_despues(tmp_path):
     assert est.tarea(nueva)["estado"] == "PROPUESTA"
     assert control.aprobar(est, nueva, hasta) == ([], [f"{nueva} no existía al escribir la orden"])
     assert est.tarea(nueva)["estado"] == "PROPUESTA"
+
+
+@pytest.mark.parametrize("canal", ["PR", "Telegram"])
+def test_contestar_una_decision_desde_el_celular(tmp_path, monkeypatch, canal):
+    # E06: una tarea en DECISIÓN vuelve a PENDIENTE con la respuesta en el cuerpo y corre otra vez, en la misma corrida.
+    # La orden solo aparece cuando T01 ya está en DECISIÓN (antes la rechazaría y quedaría vista).
+    toml = ["[avisos]", 'telegram_token_env = "TG_PRUEBA"', 'telegram_chat = "555"', "[control]",
+            *(["pr = true", 'pr_autores = ["dueno"]'] if canal == "PR" else ["telegram = true"]),
+            "espera_horas = 0.0005"]
+    r = repo(tmp_path, [{"titulo": "pregunta"}], toml=toml)
+    monkeypatch.setenv("TG_PRUEBA", "secreto-tg")
+    monkeypatch.setattr(avisos, "_SECRETOS", {})
+    monkeypatch.setattr(control, "CADA", 0.05)
+    db = r / ".loopeable" / "estado.db"
+
+    def en_decision():
+        if not db.exists():
+            return False
+        with sqlite3.connect(db) as con:
+            fila = con.execute("SELECT estado FROM tareas WHERE id='T01'").fetchone()
+        return bool(fila) and fila[0] == "DECISIÓN"
+
+    orden = "responder T01: usa Stripe"
+    _gh_falso(tmp_path, monkeypatch, f"""
+db = pathlib.Path({str(db)!r})
+fila = db.exists() and sqlite3.connect(db).execute("SELECT estado FROM tareas WHERE id='T01'").fetchone()
+ahora = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=2)).isoformat()
+if fila and fila[0] == "DECISIÓN":
+    c = [{{"id": "c1", "author": {{"login": "Dueno"}}, "body": {orden!r}, "createdAt": ahora}}]""")
+    enviados = []
+
+    def urlopen(req, timeout=None):
+        datos = json.loads(req.data or b"{}")
+        if req.full_url.endswith("/sendMessage"):
+            enviados.append(datos["text"])
+            return _Resp(b'{"ok": true}')
+        if datos["offset"] > 20 or not en_decision():
+            time.sleep(0.01)
+            return _Resp(b'{"ok": true, "result": []}')
+        return _Resp(json.dumps({"ok": True, "result": [{"update_id": 20, "message": {
+            "date": int(time.time()) + 1, "chat": {"id": 555}, "text": orden,
+            "from": {"id": 555, "is_bot": False}}}]}).encode())
+
+    monkeypatch.setattr(control.urllib.request, "urlopen", urlopen)
+    llamadas = len(falsa().LLAMADAS)
+
+    res, est = correr(r)
+    t = est.tarea("T01")
+    assert t["cuerpo"].endswith("Respuesta del dueño a «¿Stripe o Mercado Pago?»: usa Stripe")
+    cambios = [e["texto"] for e in reversed(est.eventos("T01")) if e["tipo"] == "estado"]
+    assert cambios[cambios.index("DECISIÓN") + 1] == "PENDIENTE"          # la respuesta la devolvió a la cola…
+    assert [x for x in falsa().LLAMADAS[llamadas:] if x == ("implementador", "pregunta")] == \
+        [("implementador", "pregunta")] * 2                                # …y corrió otra vez
+    assert any(f"{canal}: responder T01" in e["texto"] for e in est.eventos("T01"))
+    if canal == "Telegram":
+        assert "T01 vuelve a la cola con tu respuesta." in enviados
