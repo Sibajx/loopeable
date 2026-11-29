@@ -7,6 +7,7 @@ import re
 import shlex
 import signal
 import subprocess
+import threading
 from pathlib import Path
 
 
@@ -126,23 +127,33 @@ ENTORNO_LIMPIO = {"PYTHONDONTWRITEBYTECODE": "1", "PYTEST_ADDOPTS": "-p no:cache
 
 def _correr(cmd: str, wt: Path, env: dict, timeout: int) -> tuple[int | None, str]:
     """Corre cmd en su propio grupo de procesos y al terminar mata lo que quede (nietos, servidores, watchers).
-    Devuelve (código, salida); código None si se pasó del tiempo."""
+    Devuelve (código, salida); código None si se pasó del tiempo.
+
+    Se espera a bash, no al EOF del pipe: un nieto que salió del grupo (setsid, doble fork de un daemon) y se
+    quedó con la salida no convierte un éxito en timeout ni deja colgado a loopeable. Un hilo lee el pipe y se
+    le dan unos segundos tras matar el grupo; si ese nieto sigue con la salida, el hilo se abandona."""
     p = subprocess.Popen(["bash", "-c", cmd], cwd=wt, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
+                         stderr=subprocess.STDOUT, start_new_session=True)
+    trozos: list[bytes] = []
+
+    def leer() -> None:
+        while trozo := os.read(p.stdout.fileno(), 65536):
+            trozos.append(trozo)
+
+    lector = threading.Thread(target=leer, daemon=True)
+    lector.start()
     try:
-        salida, _ = p.communicate(timeout=timeout)
-        codigo = p.returncode
+        codigo = p.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
-        salida, codigo = "", None
-    finally:
-        try:
-            # El grupo lleva el pid de bash; tras reaparlo, ese pid no vuelve a usarse hasta dar la vuelta a pid_max
-            os.killpg(p.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
-        if codigo is None:
-            p.communicate()
-    return codigo, salida
+        codigo = None
+    try:
+        # El grupo lleva el pid de bash; Linux no reusa un pid mientras exista un grupo con ese id
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    p.wait()
+    lector.join(5)
+    return codigo, b"".join(list(trozos)).decode("utf-8", "replace")
 
 
 def verificar(wt: Path, comandos: list[str], timeout: int) -> tuple[bool, str]:
