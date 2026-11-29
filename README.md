@@ -136,6 +136,7 @@ planea sin reiniciar (con el mismo tope de tareas y de saldo; con `aprobar_plan`
 `aprobar` y las demás siguen); si no, en el próximo `loopeable correr`. Solo procesa lo nuevo.
 Una fuente del repo (p. ej. `PENDIENTES.md` en `fuentes`) guarda lo último planeado en `.loopeable/fuentes/`; si
 cambia, el planificador recibe solo el diff y las tareas que ya existen, y si solo se quitaron líneas no se planea.
+Si el tope de tareas recortó el plan, no guarda la copia: el próximo cambio manda la fuente entera.
 Con `"github"` en `fuentes`, los issues abiertos con la etiqueta `loopeable` (`gh issue list`, hasta 30, cada cuerpo
 recortado a 8000 caracteres; se consulta al planear y como mucho cada 5 min durante la corrida) son fuentes como
 cualquier otra: copia en `.loopeable/github/issue-N.md`, huella para no replanear y diff si el issue cambia. Cada

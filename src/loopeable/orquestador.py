@@ -499,9 +499,11 @@ class Orquestador:
                 continue
             por_titulo = {}
             estado_inicial = "PROPUESTA" if self.cfg["puertas"]["aprobar_plan"] else "PENDIENTE"
+            recortado = False
             for t in r.datos.get("tareas", []):
                 if len(self.est.todas()) >= self.L["tareas"]:
                     self.log(f"   tope de {self.L['tareas']} tareas: el resto del plan se descarta")
+                    recortado = True
                     break
                 prueba = prueba_en_worktree((t.get("prueba") or "").strip(), self.raiz)
                 bloqueo = frenos.comando_bloqueado(prueba, self.raiz, self.cfg["rutas"]["prohibidas"]) if prueba else None
@@ -539,7 +541,11 @@ class Orquestador:
             for d in r.datos.get("descartado", []):
                 self.est.evento("plan", "descartado", d)
             self.est.marcar_fuente(str(p), h)
-            if copia is not None:
+            if copia is not None and recortado:
+                # Lo descartado por el tope no volvería a llegar en un diff: sin copia, el próximo cambio
+                # manda la fuente entera (como antes de D03).
+                copia.unlink(missing_ok=True)
+            elif copia is not None:
                 copia.parent.mkdir(parents=True, exist_ok=True)
                 copia.write_text(texto)
             if p.parent == self.dir / "bandeja":

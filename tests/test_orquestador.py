@@ -1220,6 +1220,34 @@ def test_fuente_que_cambia_se_replanea_solo_con_el_diff(tmp_path):
     assert len(est.todas()) == 2
 
 
+def _plan_pendientes(r, texto):
+    """Escribe PENDIENTES.md y planea (sin correr tareas); devuelve los prompts del planificador de esta vuelta."""
+    (r / "PENDIENTES.md").write_text(texto)
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    antes = len(falsa().SESIONES)
+    asyncio.run(orq.planear())
+    return [s.prompt for _, s in falsa().SESIONES[antes:] if s.rol == "planificador"], orq.est
+
+
+def _bloque(*titulos):
+    plan = {"tareas": [{"titulo": t, "prioridad": 2, "descripcion": "d", "criterios": ["c"]} for t in titulos]}
+    return "```json\n" + json.dumps(plan) + "\n```\n"
+
+
+def test_fuente_recortada_por_el_tope_se_replanea_entera(tmp_path):
+    # Lo que el tope de tareas descartó no llegaría nunca en un diff: sin copia, el próximo cambio va entero.
+    r = repo(tmp_path, [], limites={"tareas": 1})
+    (r / ".loopeable" / "bandeja" / "ideas.md").unlink()
+    toml = r / "loopeable.toml"
+    toml.write_text('fuentes = ["PENDIENTES.md"]\n' + toml.read_text())
+    v1 = "# Pendientes\n- idea recortada\n" + _bloque("escribe a.txt uno", "escribe b.txt dos")
+    plan, est = _plan_pendientes(r, v1)
+    assert len(plan) == 1 and len(est.todas()) == 1
+    assert not list((r / ".loopeable" / "fuentes").glob("*-PENDIENTES.md"))
+    plan, _ = _plan_pendientes(r, v1 + "- otra\n")
+    assert len(plan) == 1 and "solo lo que cambió" not in plan[0] and "idea recortada" in plan[0]
+
+
 def test_lecciones_se_guardan_en_loopeable_y_sirven_sin_merge(tmp_path):
     # D08: la lección se commitea en la rama de integración; si nunca se hace merge, main no la tiene. Debe quedar
     # también en .loopeable/aprendizajes.md y llegar a los prompts de la siguiente corrida, sin repetirse.
