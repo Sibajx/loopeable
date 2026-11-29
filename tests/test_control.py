@@ -1,0 +1,117 @@
+import io
+import json
+import os
+import sys
+import time
+
+import pytest
+
+from test_orquestador import correr, estados, repo, sh  # noqa: F401  (fija LOOPEABLE_IA_FALSA)
+
+from loopeable import avisos, config, control
+
+
+def test_interpretar_solo_acepta_las_ordenes_fijas():
+    assert control.interpretar("ok") == ("aprobar", "todas")
+    assert control.interpretar(" Aprobar todas ") == ("aprobar", "todas")
+    assert control.interpretar("/aprobar@mi_bot") == ("aprobar", "todas")
+    assert control.interpretar("aprobar t03, T4") == ("aprobar", "T03,T4")
+    assert control.interpretar("responder T03: usa la opción B\ny no toques X") == \
+        ("responder", "T03", "usa la opción B\ny no toques X")
+    assert control.interpretar("PARAR") == ("parar",) and control.interpretar("/estado") == ("estado",)
+    assert control.interpretar("responder T03: " + "a" * 5000)[2] == "a" * control.MAX_RESPUESTA
+    for malo in ("ok; rm -rf /", "aprobar T03 && curl x", "okay", "ok, pero luego", "responder T03:", "aprobar X1",
+                 "parar ahora", "$(parar)", "", "`ok`", "aprobar T03 T04"):
+        assert control.interpretar(malo) is None, malo
+
+
+def test_aprobar_y_contestar_desde_el_celular_con_pr_y_telegram_simulados(tmp_path, monkeypatch):
+    # E06: con [control], `correr` espera la orden del celular en vez de cortar. Solo cuentan el chat y los autores
+    # autorizados, órdenes escritas después de encender [control] y nunca dos veces; un «ok» no aprueba tareas
+    # creadas después de escribirlo, y el texto nunca se ejecuta.
+    toml = ["[avisos]", 'telegram_token_env = "TG_PRUEBA"', 'telegram_chat = "555"',
+            "[control]", "pr = true", 'pr_autores = ["Dueno"]', "telegram = true", "espera_horas = 0.05"]
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}, {"titulo": "pregunta"}], aprobar=True, toml=toml)
+    monkeypatch.setenv("TG_PRUEBA", "secreto-tg")
+    monkeypatch.setattr(avisos, "_SECRETOS", {})
+    monkeypatch.setattr(control, "CADA", 0.05)
+
+    # gh falso: los comentarios del PR solo aparecen cuando T01 ya se integró (a.txt en la rama).
+    binarios = tmp_path / "bin"
+    binarios.mkdir()
+    gh = binarios / "gh"
+    gh.write_text(f"""#!{sys.executable}
+import json, sys, datetime, pathlib
+open({str(tmp_path / 'gh-args')!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
+ahora = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=2)).isoformat()
+c = []
+if pathlib.Path({str(r / 'a.txt')!r}).exists():
+    c = [{{"id": "c1", "author": {{"login": "intruso"}}, "body": "ok", "createdAt": ahora}},
+         {{"id": "c2", "author": {{"login": "dueno"}}, "body": "ok", "createdAt": "2020-01-01T00:00:00Z"}},
+         {{"id": "c3", "author": {{"login": "dueno"}}, "body": "responder T02: sí", "createdAt": ahora}},
+         {{"id": "c4", "author": {{"login": "DUENO"}}, "body": "parar", "createdAt": ahora}}]
+print(json.dumps({{"comments": c}}))
+""")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{binarios}:{os.environ['PATH']}")
+
+    llamadas, offsets = [], []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def urlopen(req, timeout=None):
+        datos = json.loads(req.data or b"{}")
+        metodo = req.full_url.rsplit("/", 1)[1]
+        llamadas.append((req.full_url, metodo, datos))
+        if metodo != "getUpdates":
+            return Resp(b'{"ok": true}')
+        offsets.append(datos["offset"])
+        if len(offsets) == 1 or datos["offset"] > 13:       # al arrancar no hay nada; luego, solo una vez
+            return Resp(b'{"ok": true, "result": []}')
+        d = int(time.time()) + 1
+
+        def msg(uid, chat, texto, bot=False):
+            return {"update_id": uid, "message": {"date": d, "chat": {"id": chat}, "text": texto,
+                                                  "from": {"id": chat, "is_bot": bot}}}
+        return Resp(json.dumps({"ok": True, "result": [
+            msg(10, 999, "ok"), msg(11, 555, "ok", bot=True), msg(12, 555, "hola; rm -rf ."),
+            msg(13, 555, "aprobar T01")]}).encode())
+
+    monkeypatch.setattr(control.urllib.request, "urlopen", urlopen)
+
+    res, est = correr(r)
+    assert "TG_PRUEBA" not in os.environ
+    assert res["motivo"] == "pediste parar (.loopeable/PARAR)"
+    # Ni el «ok» de otro chat, ni el de un bot, ni el de un intruso en el PR, ni el viejo aprobaron T02.
+    assert estados(est) == {"escribe a.txt uno": "HECHA", "pregunta": "PROPUESTA"}
+    respuestas = [d["text"] for u, m, d in llamadas if m == "sendMessage"]
+    assert all(d["chat_id"] == "555" for u, m, d in llamadas if m == "sendMessage")
+    assert any(t.startswith("No entendí") for t in respuestas) and "Aprobadas: T01." in respuestas
+    assert any("Contesta por un comentario en el PR o este chat: ok" in t for t in respuestas)   # al pie del aviso
+    ev = [e["texto"] for e in est.eventos("control")]
+    assert any("Telegram: aprobar T01" in e for e in ev) and any("PR: parar" in e for e in ev)
+    assert any("T02 está PROPUESTA, no espera una decisión" in e["texto"] for e in est.eventos("T02"))
+    assert not any("intruso" in e or "secreto" in e for e in ev)
+    assert f"pr view {res['rama']} --json comments" in (tmp_path / "gh-args").read_text()
+
+    # Otra corrida: los comentarios ya vistos no se repiten (el «parar» no vuelve) y Telegram sigue del offset.
+    (r / "loopeable.toml").write_text((r / "loopeable.toml").read_text().replace("espera_horas = 0.05",
+                                                                                 "espera_horas = 0"))
+    sh(r, "git", "commit", "-qam", "sin espera")
+    res, est = correr(r)
+    assert res["motivo"] == "esperando aprobación del plan" and not (r / ".loopeable" / "PARAR").exists()
+    assert offsets[-1] == 14
+    assert sum("PR: parar" in e["texto"] for e in est.eventos("control")) == 1
+
+    toml_txt = (r / "loopeable.toml").read_text()
+    (r / "loopeable.toml").write_text(toml_txt.replace('pr_autores = ["Dueno"]', "pr_autores = []"))
+    with pytest.raises(ValueError, match="pr_autores"):
+        config.cargar(r)
+    (r / "loopeable.toml").write_text(toml_txt.replace('telegram_chat = "555"', 'telegram_chat = ""'))
+    with pytest.raises(ValueError, match="telegram_chat"):
+        config.cargar(r)

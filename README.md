@@ -113,6 +113,17 @@ WebFetch) y aviso `notion-fallo` si la API falla. Crea una integración interna 
 comparte con ella la base y pon el token en la variable que nombra `token_env` (en Docker, `NOTION_TOKEN` va por el
 archivo de secretos y el firewall abre `api.notion.com`); loopeable la saca del entorno al arrancar, así no llega a los
 agentes. Quien pueda editar la base decide qué entra: usa una base dedicada.
+**Desde el celular** (`[control]`, apagado por defecto): aprueba el plan y contesta decisiones con un comentario en el
+PR de la rama de integración (`pr = true`, leído con `gh pr view --json comments`; solo de los logins de
+`pr_autores`) o un mensaje al bot de Telegram de `[avisos]` (`telegram = true`, `getUpdates`; solo del chat de
+`telegram_chat`: usa un chat privado con el bot y que nada más lea sus updates). Órdenes, solas en el mensaje:
+`ok` (o `aprobar todas`), `aprobar T03,T04`, `responder T03: texto`, `parar`, `estado`. Lo demás se ignora (Telegram
+contesta «No entendí») y nada se ejecuta: la respuesta va al cuerpo de la tarea como con `loopeable responder`. Un
+`ok` solo aprueba tareas creadas antes de escribirlo, cada comentario se aplica una vez y lo escrito antes de
+encender `[control]` no cuenta. Con algo encendido, `correr` no corta al quedar solo PROPUESTA o DECISIÓN: espera tu
+orden hasta `espera_horas` (o `horas`, `parar`, presupuesto) y sigue; los avisos dicen cómo contestar. Durante la
+corrida mira cada minuto. El PR existe desde la primera entrega (`[entrega] pr`): el primer plan apruébalo por
+Telegram o con `loopeable aprobar`.
 El proyecto tiene que ser la raíz de su repo: con `-C repo/sub` (monorepo) `planear` y `correr` se niegan a
 arrancar, porque cada tarea corre en un worktree del repo entero y el agente y las pruebas trabajarían en su raíz;
 `loopeable pruebas` lo avisa.
@@ -130,6 +141,7 @@ arrancar, porque cada tarea corre en un worktree del repo entero y el agente y l
 | `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`; la única llave es `{fecha}` y el resultado tiene que ser un nombre de rama válido para git: sin espacios, `..`, `~`, `:`…), `pr` (push de la rama + PR en borrador con `gh`; en Docker pon `GH_TOKEN` en el archivo de secretos, con el origin por HTTPS) | `loopeable/{fecha}` · no |
 | `[cuenta]` | `modo`: `plan` (tu suscripción; los "$" son equivalente de API) o `api` (la key de `api_env`, p. ej. los créditos de API de Max/Ultra/Team); `plan`: free/pro/max/ultra/team/enterprise, para sugerir límites y avisar (Free no incluye Claude Code: solo `api`) | `plan` |
 | `[notion]` | `token_env` (NOMBRE de la variable con el token de la integración; el token nunca va en el toml) y `base` (id o URL de la base de datos); solo se usan con `"notion"` en `fuentes` | vacíos |
+| `[control]` | `pr` y `pr_autores` (logins de GitHub; obligatorio con `pr = true`), `telegram` (necesita `telegram_token_env` y `telegram_chat` de `[avisos]`), `espera_horas` (cuánto espera `correr` tu orden si solo quedan PROPUESTA o DECISIÓN; 0 = corta como antes) | apagado · 2 |
 | `[avisos]` | `ntfy_env` (recomendado: NOMBRE de la variable con la URL de ntfy, que es un secreto; en Docker va en `LOOPEABLE_SECRETOS_AVISOS`), `ntfy` (URL escrita en el toml, no recomendado), `telegram_token_env`, `telegram_chat`. Si falta la variable o el chat al arrancar, o un envío falla (HTTP 401, sin conexión), lo dice en la terminal y queda un evento `aviso-fallo` en el tablero, sin la URL ni el token | apagados |
 
 `loopeable` comprueba los tipos al cargar y sale con un mensaje si no cuadran: `fuentes` y `criterios` son listas
@@ -235,8 +247,8 @@ decisión, revisor que rechaza, tope de presupuesto y frenos. No gasta nada.
 
 ## Lo que sigue
 
-v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 issues de GitHub y base de Notion como fuentes (hecho), aprobar desde el
-celular · v0.4 recetas (arreglar CI, subir cobertura, actualizar dependencias…) y banco de pruebas para comparar
+v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 lista (issues de GitHub y base de Notion como fuentes, aprobar y contestar desde el
+celular) · v0.4 recetas (arreglar CI, subir cobertura, actualizar dependencias…) y banco de pruebas para comparar
 modelos.
 
 > ⚠️ loopeable automatiza, no garantiza. Revisa la rama antes de hacer merge, sobre todo si el proyecto tiene pocas

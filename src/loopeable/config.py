@@ -86,6 +86,12 @@ DEFECTO: dict = {
         "telegram_token_env": "",  # NOMBRE de la variable con el token (el valor nunca va aquí)
         "telegram_chat": "",
     },
+    "control": {                # aprobar y contestar desde el celular; todo apagado por defecto
+        "pr": False,            # lee los comentarios del PR de entrega (gh pr view) de los autores de pr_autores
+        "pr_autores": [],       # logins de GitHub autorizados (obligatorio con pr = true)
+        "telegram": False,      # lee los mensajes del chat de [avisos] telegram_chat (getUpdates), y de ningún otro
+        "espera_horas": 2.0,    # cuánto espera `correr` una orden si solo quedan PROPUESTA o DECISIÓN (0 = no espera)
+    },
     "notion": {                 # solo con "notion" en `fuentes`
         "token_env": "",        # NOMBRE de la variable con el token de la integración (el valor nunca va aquí)
         "base": "",             # id o URL de la base de datos (compártela con la integración)
@@ -125,7 +131,8 @@ def _lista_texto(v) -> bool:
 
 
 def _validar_tipos(cfg: dict) -> None:
-    for tabla in ("hecho", "limites", "modelos", "rutas", "puertas", "entrega", "cuenta", "avisos", "notion"):
+    for tabla in ("hecho", "limites", "modelos", "rutas", "puertas", "entrega", "cuenta", "avisos", "notion",
+                  "control"):
         if not isinstance(cfg[tabla], dict):
             raise ValueError(f"{ARCHIVO}: [{tabla}] debe ser una tabla.")
     if not isinstance(cfg["perfil"], str):
@@ -162,6 +169,21 @@ def _validar_tipos(cfg: dict) -> None:
     for k in ("modo", "plan", "api_env"):
         if not isinstance(cfg["cuenta"][k], str):
             raise ValueError(f"{ARCHIVO}: [cuenta] {k} debe ser texto.")
+    c = cfg["control"]
+    if not isinstance(c["pr"], bool) or not isinstance(c["telegram"], bool):
+        raise ValueError(f"{ARCHIVO}: [control] pr y telegram deben ser true o false (sin comillas).")
+    if not _lista_texto(c["pr_autores"]) or not all(re.fullmatch(r"[A-Za-z0-9-]{1,39}", x) for x in c["pr_autores"]):
+        raise ValueError(f"{ARCHIVO}: [control] pr_autores debe ser una lista de logins de GitHub, p. ej. "
+                         "pr_autores = [\"tu-usuario\"].")
+    if c["pr"] and not c["pr_autores"]:
+        raise ValueError(f"{ARCHIVO}: [control] pr = true necesita pr_autores (quién puede aprobar con un "
+                         "comentario); sin esa lista cualquiera que comente el PR mandaría.")
+    av = cfg["avisos"]
+    if c["telegram"] and not (av.get("telegram_token_env") and str(av.get("telegram_chat")).strip()):
+        raise ValueError(f"{ARCHIVO}: [control] telegram = true necesita [avisos] telegram_token_env y telegram_chat "
+                         "(solo se aceptan mensajes de ese chat).")
+    if not _es_numero(c["espera_horas"]) or c["espera_horas"] < 0:
+        raise ValueError(f"{ARCHIVO}: [control] espera_horas debe ser un número ≥ 0.")
     n = cfg["notion"]
     if not isinstance(n["token_env"], str) or not isinstance(n["base"], str):
         raise ValueError(f"{ARCHIVO}: [notion] token_env y base deben ser texto.")
@@ -332,6 +354,14 @@ api_env = "~/.config/loopeable/api.env"
 [avisos]
 ntfy_env = ""                  # NOMBRE de la variable con la URL de ntfy (p. ej. "NTFY_URL"); la URL es un secreto
 # ntfy = ""                    # alternativa no recomendada: la URL escrita aquí queda a la vista
+
+# Aprobar y contestar decisiones desde el celular (apagado). Órdenes: ok · aprobar T03 · responder T03: texto ·
+# parar · estado. Solo de los autores o del chat autorizados; lo demás se ignora y nada se ejecuta.
+# [control]
+# pr = false                   # comentarios del PR de entrega (necesita [entrega] pr = true y gh)
+# pr_autores = []              # logins de GitHub que pueden ordenar, p. ej. ["tu-usuario"]
+# telegram = false             # mensajes del chat de [avisos] telegram_chat (usa un chat privado con el bot)
+# espera_horas = 2             # cuánto espera `correr` tu orden si solo quedan PROPUESTA o DECISIÓN
 
 # Con "notion" en fuentes: las páginas de esta base son fuentes (texto de terceros: va como datos).
 # [notion]

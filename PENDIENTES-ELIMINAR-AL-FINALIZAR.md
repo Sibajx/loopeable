@@ -239,12 +239,14 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       > [x] E02 (29-nov): métricas por tarea en estado.db, `ver`, `estado --json` y tablero.
       > [x] E03 (29-nov): guía de Cloudflare Tunnel + Access en `despliegue/SERVER.md`, `cloudflared.yml` y
       >     `loopeable-tablero@.service`; el bind sigue en 127.0.0.1. Sin probar contra Cloudflare real.
-- [ ] v0.3 — Fuentes: issues de GitHub con etiqueta `loopeable` y una base de Notion. Aprobar planes y contestar
+- [x] v0.3 — Fuentes: issues de GitHub con etiqueta `loopeable` y una base de Notion. Aprobar planes y contestar
       decisiones desde el celular (Telegram o comentario "ok" en el PR).
       > [x] E04 (29-nov): issues de GitHub con etiqueta `loopeable` como fuente (`fuentes = ["github"]`, vía `gh`).
       >     Sin probar contra GitHub real; falta Notion y aprobar desde el celular.
       > [x] E05 (29-nov): base de Notion como fuente (`fuentes = ["notion"]` + `[notion] token_env/base`, API REST
       >     con urllib). Sin probar contra Notion real; falta aprobar desde el celular.
+      > [x] E06 (29-nov): aprobar y contestar desde el celular (`[control]`: comentario en el PR de autores de
+      >     `pr_autores` o Telegram del chat configurado; órdenes fijas). Sin probar contra GitHub ni Telegram reales.
 - [ ] v0.4 — Recetas listas: arreglar CI hasta que pase, subir cobertura, actualizar dependencias una por una,
       documentar módulos, traducir README, vaciar la bandeja de security-suite. Modo "cada X tiempo" (como /loop)
       y modo noche con tarea programada.

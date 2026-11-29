@@ -67,6 +67,13 @@ integration token, `base` = database id or URL, shared with the integration) to 
 30, not archived; title, properties and top-level blocks, cut at 8000 chars; REST API via urllib). Same fingerprint,
 diff and brakes as issues; each task references `Página de Notion: <url>`. The token is removed from the environment at
 start (in Docker, `NOTION_TOKEN` goes in the secrets file and the firewall opens `api.notion.com`).
+From your phone (`[control]`, off by default): approve the plan and answer decisions with a comment on the
+integration-branch PR (`pr = true` + `pr_autores` = allowed GitHub logins, read with `gh pr view --json comments`) or
+a message to the `[avisos]` Telegram bot (`telegram = true`, `getUpdates`, only from `telegram_chat`). Commands, alone
+in the message: `ok`, `aprobar T03,T04`, `responder T03: text`, `parar`, `estado`; anything else is ignored and nothing
+is executed. `ok` only approves tasks created before it was written, each comment applies once, and with `[control]`
+on `correr` waits up to `espera_horas` for your answer instead of stopping. The PR exists after the first delivery,
+so approve the first plan via Telegram or `loopeable aprobar`.
 Commit your project before creating `.loopeable/bandeja/` (if `.loopeable/` ends up in git, loopeable refuses to
 start, since switching branches would overwrite or delete `.loopeable/estado.db`; run
 `git rm -r --cached .loopeable && git commit` on that branch).

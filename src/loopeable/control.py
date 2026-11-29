@@ -1,0 +1,177 @@
+"""Control desde el celular ([control], apagado por defecto): aprobar el plan y contestar decisiones con un
+comentario en el PR de entrega o un mensaje de Telegram.
+
+Solo cuenta lo que viene del autor (login de GitHub en `pr_autores`) o del chat (`[avisos] telegram_chat`)
+autorizados, y solo cinco órdenes fijas (`interpretar`); todo lo demás se ignora. El texto nunca se ejecuta:
+la respuesta de una DECISIÓN va al cuerpo de la tarea, como con `loopeable responder`.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import urllib.request
+from datetime import datetime
+
+from . import avisos
+
+MAX_RESPUESTA = 2000        # caracteres de una respuesta a DECISIÓN
+MAX_UPDATES = 50            # mensajes de Telegram por consulta
+CADA = 60                   # segundos entre consultas mientras corren tareas
+ESPERA_TG = 25              # long polling de Telegram mientras se espera una orden sin tareas en curso
+
+_ID = r"T\d{1,4}"
+_ORDEN = re.compile(rf"""\s*/?(?:
+      (?P<ok>ok|aprobar(?:\s+todas?)?)
+    | aprobar\s+(?P<ids>{_ID}(?:\s*,\s*{_ID})*)
+    | responder\s+(?P<tid>{_ID})\s*:\s*(?P<texto>\S.*)
+    | (?P<parar>parar)
+    | (?P<estado>estado)
+    )(?:@\w+)?\s*$""", re.I | re.S | re.X)
+
+
+def interpretar(texto: str) -> tuple | None:
+    """La orden de un comentario o mensaje, o None si no es exactamente una de estas (mayúsculas aparte, con o sin
+    «/» al inicio como en Telegram):
+      ok | aprobar | aprobar todas      → ("aprobar", "todas")
+      aprobar T03[,T04]                 → ("aprobar", "T03,T04")
+      responder T03: texto              → ("responder", "T03", texto)
+      parar | estado                    → ("parar",) | ("estado",)"""
+    m = _ORDEN.fullmatch(texto or "")
+    if not m:
+        return None
+    if m["ok"]:
+        return ("aprobar", "todas")
+    if m["ids"]:
+        return ("aprobar", ",".join(i.strip().upper() for i in m["ids"].split(",")))
+    if m["tid"]:
+        return ("responder", m["tid"].upper(), m["texto"].strip()[:MAX_RESPUESTA])
+    return ("parar",) if m["parar"] else ("estado",)
+
+
+def aprobar(est, texto: str, hasta: float) -> tuple[list[str], list[str]]:
+    """PROPUESTA → PENDIENTE. Devuelve (aprobadas, rechazos). Solo tareas creadas antes de la orden (`hasta`,
+    epoch): un «ok» no aprueba lo que se planeó después, que el dueño no vio. Un ID explícito tiene que existir."""
+    ts = {t["id"]: t for t in est.todas()}
+    if texto in ("", "todas", "todo"):
+        ids, malos = [i for i, t in ts.items() if t["estado"] == "PROPUESTA" and t["creado"] <= hasta], []
+    else:
+        ids, malos = [], []
+        for i in dict.fromkeys(x.strip() for x in texto.split(",") if x.strip()):
+            if i not in ts or ts[i]["creado"] > hasta:
+                malos.append(f"{i} no existía al escribir la orden" if i in ts else f"{i} no existe")
+            elif ts[i]["estado"] != "PROPUESTA":
+                malos.append(f"{i} está {ts[i]['estado']}")
+            else:
+                ids.append(i)
+    for i in ids:
+        est.cambiar(i, estado="PENDIENTE")
+    return ids, malos
+
+
+def responder(est, tid: str, respuesta: str) -> str | None:
+    """DECISIÓN → PENDIENTE con la respuesta en el cuerpo. None si salió; si no, el motivo."""
+    try:
+        t = est.tarea(tid)
+    except KeyError:
+        return f"{tid} no existe"
+    if t["estado"] != "DECISIÓN":
+        return f"{tid} está {t['estado']}, no espera una decisión"
+    est.cambiar(tid, cuerpo=t["cuerpo"] + f"\n\nRespuesta del dueño a «{t['nota']}»: {respuesta}",
+                estado="PENDIENTE", nota="", intentos=0)
+    return None
+
+
+def texto_estado(est) -> str:
+    cuenta: dict[str, int] = {}
+    ts = est.todas()
+    for t in ts:
+        cuenta[t["estado"]] = cuenta.get(t["estado"], 0) + 1
+    L = [" · ".join(f"{k}: {v}" for k, v in cuenta.items()) or "sin tareas",
+         f"Gasto: {est.gasto_total():.2f} USD"]
+    L += [f"{t['id']} {t['estado']}: {t['titulo'][:80]}" + (f" — {t['nota'][:200]}" if t["nota"] else "")
+          for t in ts if t["estado"] in ("PROPUESTA", "DECISIÓN")]
+    return "\n".join(L)
+
+
+def aplicar(est, carpeta, orden: tuple, hasta: float) -> tuple[str, bool]:
+    """Aplica una orden ya interpretada, escrita en `hasta` (epoch). Devuelve (texto para contestar, si cambió
+    alguna tarea o pidió parar)."""
+    if orden[0] == "aprobar":
+        ids, malos = aprobar(est, orden[1], hasta)
+        texto = f"Aprobadas: {', '.join(ids) or 'ninguna'}." + (f" Sin tocar: {'; '.join(malos)}." if malos else "")
+        return texto, bool(ids)
+    if orden[0] == "responder":
+        malo = responder(est, orden[1], orden[2])
+        return (f"Sin tocar: {malo}." if malo else f"{orden[1]} vuelve a la cola con tu respuesta."), not malo
+    if orden[0] == "parar":
+        (carpeta / "PARAR").touch()
+        return "loopeable parará al terminar las sesiones en curso.", True
+    return texto_estado(est), False
+
+
+# ───────────────────── de dónde llegan ─────────────────────
+
+def _fecha(iso: str) -> float:
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError):
+        return 0.0
+
+
+def comentarios_pr(rama: str, autores: list[str], desde: float, vistos: set[str],
+                   cwd) -> list[tuple[str, str, float]]:
+    """(id, texto, fecha) de los comentarios nuevos del PR de `rama` escritos por un autor autorizado después de `desde`
+    (epoch). Lanza RuntimeError si gh falla (no hay PR todavía, sin red)."""
+    r = subprocess.run(["gh", "pr", "view", rama, "--json", "comments"], cwd=cwd, capture_output=True, text=True,
+                       env={**avisos.entorno_gh(), "GH_PROMPT_DISABLED": "1"}, timeout=60)
+    if r.returncode != 0:
+        lineas = (r.stderr or r.stdout).strip().splitlines()
+        raise RuntimeError(lineas[-1][:200] if lineas else f"gh salió con {r.returncode}")
+    permitidos = {a.lower() for a in autores}
+    nuevos = []
+    for c in json.loads(r.stdout or "{}").get("comments") or []:
+        cid, autor = str(c.get("id") or ""), str((c.get("author") or {}).get("login") or "").lower()
+        fecha = _fecha(c.get("createdAt") or "")
+        if cid and cid not in vistos and autor in permitidos and fecha >= desde:
+            nuevos.append((cid, str(c.get("body") or ""), fecha))
+    return nuevos
+
+
+def _api_telegram(token: str, metodo: str, datos: dict, timeout: float) -> dict:
+    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/{metodo}", data=json.dumps(datos).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read(1_000_000) or b"{}")
+
+
+def mensajes_telegram(cfg: dict, offset: int, desde: float,
+                      espera: int = 0) -> tuple[list[tuple[str, float]], int]:
+    """([(texto, fecha)], offset siguiente) de los mensajes nuevos del chat autorizado escritos después de `desde`. Los
+    demás (otro chat, un bot, editados, sin texto) se descartan igual: el offset avanza para no volver a leerlos.
+    Lanza la excepción de urllib si falla (el motivo se muestra con avisos._motivo, sin el token)."""
+    a = cfg["avisos"]
+    token = avisos.secreto(a.get("telegram_token_env") or "")
+    datos = {"offset": offset, "timeout": espera, "limit": MAX_UPDATES, "allowed_updates": ["message"]}
+    r = _api_telegram(token, "getUpdates", datos, espera + 15)
+    textos = []
+    for u in r.get("result") or []:
+        if isinstance(u.get("update_id"), int):
+            offset = max(offset, u["update_id"] + 1)
+        m = u.get("message") or {}
+        if (str((m.get("chat") or {}).get("id")) == str(a["telegram_chat"]).strip()
+                and not (m.get("from") or {}).get("is_bot") and isinstance(m.get("text"), str)
+                and (m.get("date") or 0) >= desde):
+            textos.append((m["text"], float(m["date"])))
+    return textos, offset
+
+
+def contestar_telegram(cfg: dict, texto: str) -> str | None:
+    """Respuesta al chat autorizado (nunca a otro). None si salió; si no, el motivo sin el token."""
+    a = cfg["avisos"]
+    try:
+        _api_telegram(avisos.secreto(a.get("telegram_token_env") or ""), "sendMessage",
+                      {"chat_id": a["telegram_chat"], "text": texto[:4000]}, 10)
+        return None
+    except Exception as e:
+        return avisos._motivo(e)

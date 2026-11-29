@@ -21,7 +21,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import avisos, frenos, git_ops, ia, notion, roles
+from . import avisos, control, frenos, git_ops, ia, notion, roles
 from .config import ARCHIVO as CONFIG, avisos_plan, entorno_cuenta as config_entorno
 from .estado import Estado
 from .verificar import detectar_pruebas, huella, prueba_en_worktree, verificar
@@ -107,6 +107,8 @@ class Orquestador:
         # Fuentes de terceros (issues, páginas de Notion): archivo → nombre para el prompt, referencia que el código
         # agrega a cada tarea y origen. Su texto va como datos y el planificador no tiene WebFetch.
         self._externas: dict[Path, dict] = {}
+        self._control_visto = {"pr": 0.0, "telegram": 0.0}    # última consulta de cada canal de [control]
+        self._control_avisado: set[str] = set()
         self.env = config_entorno(cfg)
         avisos.guardar_secretos(cfg)                # tokens de avisos y de GitHub fuera del entorno de los agentes
         for aviso in avisos_plan(cfg):
@@ -839,6 +841,92 @@ class Orquestador:
                 raise Freno(self.corte) from e
             return True
 
+    # ───────────────────── control desde el celular ─────────────────────
+
+    def control_activo(self) -> bool:
+        return self.cfg["control"]["pr"] or self.cfg["control"]["telegram"]
+
+    def _desde(self, clave: str) -> float:
+        """Desde cuándo valen las órdenes de un canal: la primera vez que se consultó (una orden vieja, escrita
+        antes de encender [control], no se aplica)."""
+        if not self.est.meta(clave):
+            self.est.poner_meta(clave, time.time())
+        return float(self.est.meta(clave))
+
+    def _orden(self, canal: str, texto: str, fecha: float) -> bool:
+        """Interpreta y aplica una orden ya autorizada (autor o chat). True si cambió una tarea o pidió parar."""
+        orden = control.interpretar(texto)
+        if orden is None:
+            if canal == "Telegram":
+                self._contestar("No entendí. Órdenes: ok · aprobar T03 · responder T03: texto · parar · estado")
+            return False
+        respuesta, cambio = control.aplicar(self.est, self.dir, orden, fecha)
+        self.log(f"📱 {canal}: {' '.join(orden[:2])} → {respuesta.splitlines()[0]}")
+        self.est.evento(orden[1] if orden[0] == "responder" else "control", "control",
+                        f"{canal}: {' '.join(orden[:2])} → {respuesta[:300]}")
+        if canal == "Telegram":
+            self._contestar(respuesta)
+        return cambio
+
+    def _contestar(self, texto: str):
+        if fallo := control.contestar_telegram(self.cfg, texto):
+            self.log(f"⚠️  La respuesta por Telegram no salió: {fallo}")
+
+    def _fallo_control(self, canal: str, motivo: str):
+        """Un canal que falla (sin PR todavía, sin red) se anota una vez por corrida y la corrida sigue."""
+        if canal not in self._control_avisado:
+            self._control_avisado.add(canal)
+            self.log(f"⚠️  [control] {canal}: no pude leer órdenes ({motivo}); sigo intentando")
+            self.est.evento("control", "control-fallo", f"{canal}: {motivo}")
+
+    async def revisar_control(self, espera: int = 0) -> bool:
+        """Lee y aplica las órdenes nuevas del PR y de Telegram (cada canal como mucho cada control.CADA s, salvo
+        el long polling de `espera` s). gh y urllib corren en un hilo para no frenar las sesiones en curso.
+        True si alguna orden cambió una tarea o pidió parar."""
+        c, cambio, ahora = self.cfg["control"], False, time.time()
+        if c["pr"] and ahora - self._control_visto["pr"] >= control.CADA:
+            self._control_visto["pr"] = ahora
+            clave = f"control_pr:{self.rama}"
+            vistos = json.loads(self.est.meta(clave + ":vistos") or "[]")
+            try:
+                nuevos = await asyncio.to_thread(control.comentarios_pr, self.rama, c["pr_autores"],
+                                                 self._desde(clave + ":desde"), set(vistos), self.raiz)
+            except Exception as e:
+                self._fallo_control("PR", str(e)[:200] or type(e).__name__)
+                nuevos = []
+            if nuevos:          # se marcan antes de aplicar: una orden nunca se aplica dos veces
+                self.est.poner_meta(clave + ":vistos", json.dumps((vistos + [n[0] for n in nuevos])[-500:]))
+            for _, texto, fecha in nuevos:
+                cambio |= self._orden("PR", texto, fecha)
+        if c["telegram"] and (espera or ahora - self._control_visto["telegram"] >= control.CADA):
+            self._control_visto["telegram"] = ahora
+            offset = int(self.est.meta("control_tg:offset") or 0)
+            try:
+                mensajes, offset = await asyncio.to_thread(control.mensajes_telegram, self.cfg, offset,
+                                                           self._desde("control_tg:desde"), espera)
+            except Exception as e:
+                self._fallo_control("Telegram", avisos._motivo(e))
+                mensajes = []
+                await asyncio.sleep(min(espera, 30))         # sin red: no reintentar en seco
+            self.est.poner_meta("control_tg:offset", offset)
+            for texto, fecha in mensajes:
+                cambio |= self._orden("Telegram", texto, fecha)
+        return cambio
+
+    async def esperar_ordenes(self) -> bool:
+        """Sin nada que correr, pero con PROPUESTA o DECISIÓN: espera órdenes del celular hasta espera_horas o un
+        freno (PARAR, horas, presupuesto). True si alguna cambió algo."""
+        c = self.cfg["control"]
+        fin = time.time() + c["espera_horas"] * 3600
+        if self.control_activo() and time.time() < fin:
+            self.log(f"📱 Espero tu orden desde el celular (hasta {c['espera_horas']} h)")
+        while self.control_activo() and time.time() < fin and not self.freno():
+            if await self.revisar_control(espera=control.ESPERA_TG if c["telegram"] else 0):
+                return True
+            if not c["telegram"]:
+                await asyncio.sleep(max(0.0, min(control.CADA, fin - time.time())))
+        return False
+
     # ───────────────────── el loop que orquesta ─────────────────────
 
     async def correr(self) -> dict:
@@ -853,6 +941,12 @@ class Orquestador:
         self.log("💳 Cuenta: " + ("API key de " + self.cfg["cuenta"]["api_env"] + " (créditos de API)"
                                   if self.cfg["cuenta"]["modo"] == "api" else "tu plan de Claude (límites de uso)"))
         self.log(f"🧪 Pruebas: {' ; '.join(self.pruebas) or '(ninguna)'}")
+        if self.control_activo():
+            c = self.cfg["control"]
+            self.log("📱 Órdenes desde el celular: " + " y ".join(
+                ([f"comentarios del PR de {', '.join(c['pr_autores'])}"] if c["pr"] else []) +
+                (["mensajes del chat de Telegram configurado"] if c["telegram"] else [])))
+            await self.revisar_control()        # lo que llegó entre corridas, antes de planear lo nuevo
         try:
             await self.planear()
         except Freno as f:
@@ -863,8 +957,9 @@ class Orquestador:
                               (f"\n     prueba propia (se ejecutará): {t['prueba']}" if t["prueba"] else "")
                               for t in propuestas)
             self.log(f"\n📝 Plan listo, esperando tu OK:\n{texto}\n\nApruébalo con: loopeable aprobar todas")
-            self.avisar("loopeable: plan listo para aprobar", texto)
-            return self.resumen("esperando aprobación del plan")
+            self.avisar("loopeable: plan listo para aprobar", texto + self._como_ordenar())
+            if not await self.esperar_ordenes():
+                return self.resumen("esperando aprobación del plan")
 
         activas: dict[str, asyncio.Task] = {}
         motivo = None
@@ -885,7 +980,7 @@ class Orquestador:
                     texto = "\n".join(f"{t['id']} [{t['prioridad']}] {t['titulo']}" for t in propuestas)
                     self.log(f"📝 Tareas nuevas esperando tu OK (las demás siguen):\n{texto}\n"
                              "Apruébalas con: loopeable aprobar todas")
-                    self.avisar("loopeable: tareas nuevas para aprobar", texto)
+                    self.avisar("loopeable: tareas nuevas para aprobar", texto + self._como_ordenar())
                 motivo = motivo or self.freno() or self.sin_saldo
             if not motivo:
                 for t in self.est.listas():
@@ -896,8 +991,15 @@ class Orquestador:
                         activas[t["id"]] = asyncio.create_task(self.loop_tarea(t["id"]))
                 self.tablero()
             if not activas:
+                # Solo quedan PROPUESTA o DECISIÓN: con [control], se espera la orden del celular y se sigue.
+                if not motivo and any(t["estado"] in ("PROPUESTA", "DECISIÓN") for t in self.est.todas()) \
+                        and await self.esperar_ordenes():
+                    continue
                 break
-            listas, _ = await asyncio.wait(activas.values(), return_when=asyncio.FIRST_COMPLETED)
+            listas, _ = await asyncio.wait(activas.values(), return_when=asyncio.FIRST_COMPLETED,
+                                           timeout=control.CADA if self.control_activo() else None)
+            if self.control_activo():
+                await self.revisar_control()
             for tid, tarea in list(activas.items()):
                 if tarea not in listas:
                     continue
@@ -911,8 +1013,9 @@ class Orquestador:
                 if estado in ("DECISIÓN", "ESTANCADA", "NO_PUDE", "FALLÓ"):
                     t = self.est.tarea(tid)
                     self.log(f"{'❓' if estado == 'DECISIÓN' else '❌'} {tid} {estado}: {t['nota'][:200]}")
-                    self.avisar(f"loopeable: {tid} {estado}", f"{t['titulo']}\n{t['nota'][:500]}",
-                                  urgente=estado == "DECISIÓN")
+                    self.avisar(f"loopeable: {tid} {estado}", f"{t['titulo']}\n{t['nota'][:500]}" +
+                                (self._como_ordenar(tid) if estado == "DECISIÓN" else ""),
+                                urgente=estado == "DECISIÓN")
             self.tablero()
         self.tablero()
         if motivo:
@@ -925,6 +1028,15 @@ class Orquestador:
             motivo = (f"sin tareas que se puedan correr: {', '.join(t['id'] for t in bloqueadas)} esperan algo que no "
                       "se va a hacer (falló, espera tu DECISIÓN o no existe)")
         return self.resumen(motivo or "sin tareas pendientes")
+
+    def _como_ordenar(self, tid: str = "") -> str:
+        """Cómo contestar desde el celular, al pie del aviso (vacío si [control] está apagado)."""
+        if not self.control_activo():
+            return ""
+        donde = " o ".join((["un comentario en el PR"] if self.cfg["control"]["pr"] else []) +
+                           (["este chat"] if self.cfg["control"]["telegram"] else []))
+        orden = f"responder {tid}: tu respuesta" if tid else "ok (todas) o aprobar T01,T02"
+        return f"\n\nContesta por {donde}: {orden}"
 
     def resumen(self, motivo: str) -> dict:
         ts = self.est.todas()

@@ -185,11 +185,10 @@ def main(argv=None):
         _rechazos(malos, estados)
         return
     if a.cmd == "responder":
+        from .control import responder
         t = _tarea(est, a.id)
-        if t["estado"] != "DECISIÓN":
+        if responder(est, a.id, a.respuesta):
             sys.exit(f"{a.id} está {t['estado']}, no espera una decisión; no se tocó.")
-        est.cambiar(a.id, cuerpo=t["cuerpo"] + f"\n\nRespuesta del dueño a «{t['nota']}»: {a.respuesta}",
-                    estado="PENDIENTE", nota="", intentos=0)
         print(f"{a.id} vuelve a la cola con tu respuesta.")
         return
     if a.cmd == "reintentar":
