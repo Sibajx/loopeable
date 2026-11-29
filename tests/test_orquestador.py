@@ -311,7 +311,7 @@ def test_minimo_util_cierra_la_corrida_sin_abrir_sesiones_que_no_alcanzan(tmp_pa
     correr(r)                                                             # planea y espera el OK
     orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
     assert orq.minimo_sesion() == pytest.approx(1.5)                      # mitad de min(usd_por_sesion, usd)
-    orq.est.evento("T01", "implementador", "2.500 USD · topó")            # el intento anterior ya costó 2.50
+    orq.est.evento("T01", "implementador", "2.500 USD")                   # el intento anterior ya costó 2.50
     assert orq.minimo_sesion("T01", "implementador") == pytest.approx(2.5)
     orq.est.cambiar("T01", estado="PENDIENTE")
     orq.est.sumar_costo_extra(1.0)                                        # quedan ~1.99: da el mínimo general
@@ -366,12 +366,27 @@ def test_sin_saldo_de_una_tarea_no_frena_las_sesiones_de_otra_en_curso(tmp_path)
     assert [t for t, _ in falsa().SESIONES] == ["escribe b.txt dos"]
 
 
+def test_tras_topar_su_parte_del_saldo_no_se_relanza_con_el_mismo_tope(tmp_path):
+    # revisión C01: la sesión que topó su parte dejaba de piso lo que costó (≈ su tope); el reparto le volvía a dar
+    # el mismo tope y quemaba lo mismo en cada vuelta hasta acabar el saldo. Ahora pide usd_por_sesion entero.
+    r = repo(tmp_path, [{"titulo": "sin-saldo"}], paralelo=1, limites={"usd": 5})
+    falsa().SESIONES.clear()
+    res, est = correr(r)
+    topes = [s.usd_max for t, s in falsa().SESIONES if t == "sin-saldo" and s.rol == "implementador"]
+    assert topes[0] < 4                                                   # 0.75 del restante: topa su parte
+    assert topes[1:] and all(t == pytest.approx(4) for t in topes[1:])    # luego solo con usd_por_sesion entero
+    assert len(topes) <= 4                                                # 1 Freno + 3 intentos, no una por vuelta
+    assert any("topó" in e["texto"] for e in est.eventos("T01", 200) if e["tipo"] == "implementador")
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    assert orq.minimo_sesion("T01", "implementador") == pytest.approx(4)
+
+
 def test_maximum_budget_es_freno_no_intento(tmp_path):
     # la sesión se cortó por el saldo global → Freno: la tarea vuelve a PENDIENTE, no FALLÓ
     r = repo(tmp_path, [{"titulo": "sin-saldo"}], paralelo=1, limites={"usd": 1})   # 0.5 ya no da el mínimo útil
     res, est = correr(r)
     assert estados(est) == {"sin-saldo": "PENDIENTE"}
-    assert "presupuesto" in res["motivo"]
+    assert "presupuesto" in res["motivo"] or "saldo insuficiente" in res["motivo"]   # tras topar pide su tope entero
     assert est.tarea("T01")["intentos"] == 0                              # el Freno no gasta intentos
     assert any(e["tipo"] == "freno" for e in est.eventos("T01"))
 

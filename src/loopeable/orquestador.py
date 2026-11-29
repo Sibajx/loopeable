@@ -139,14 +139,15 @@ class Orquestador:
 
     def minimo_sesion(self, tid: str = "", rol: str = "") -> float:
         """Tope mínimo útil de una sesión: usd_minimo_sesion, fraccion_util_sesion × usd_por_sesion y lo más caro
-        que ya costó una sesión de ese rol en esa tarea (con menos, la tarea no avanza y el saldo se quema).
-        Nunca más que usd_por_sesion ni que el tope total, o nada correría."""
+        que ya costó una sesión de ese rol en esa tarea (con menos, la tarea no avanza y el saldo se quema). Si esa
+        sesión topó, lo que costó es su tope: se pide usd_por_sesion entero, o el reparto le volvería a dar el mismo
+        tope y quemaría lo mismo en cada vuelta. Nunca más que usd_por_sesion ni que el tope total, o nada correría."""
         por_sesion = min(self.L["usd_por_sesion"], self.L["usd"])
         piso = max(self.L["usd_minimo_sesion"], self.L["fraccion_util_sesion"] * por_sesion)
         if tid.startswith("T") and rol:
             for e in self.est.eventos(tid, limite=1000):
                 if e["tipo"] == rol and (m := re.match(r"(\d+(?:\.\d+)?) USD", e["texto"] or "")):
-                    piso = max(piso, float(m.group(1)))
+                    piso = max(piso, por_sesion if " · topó" in e["texto"] else float(m.group(1)))
         return min(piso, por_sesion)
 
     def _cond_saldo(self) -> asyncio.Condition:
@@ -244,6 +245,7 @@ class Orquestador:
             f"# {tid} · {rol} · {r.costo:.3f} USD · {r.turnos} turnos{' · ERROR ' + r.error if r.error else ''}\n\n"
             f"## Prompt\n{prompt}\n\n## Respuesta\n{r.texto}\n\n## Datos\n{r.datos}\n")
         self.est.evento(tid, rol, f"{r.costo:.3f} USD" + (f" · {etiqueta}" if etiqueta else "") +
+                        (" · topó" if r.tope else "") +
                         (f" · error: {r.error}" if r.error else ""))
         # La cuenta o la API cortaron la sesión (límite de uso, 401/403, 429, 529…): cada sesión nueva fallaría igual
         # en segundos. Freno para toda la corrida: la tarea vuelve a PENDIENTE sin gastar intentos y no se lanzan más.

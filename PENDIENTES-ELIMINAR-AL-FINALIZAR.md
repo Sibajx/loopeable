@@ -73,6 +73,8 @@ tope de presupuesto, reanudar. Bugs que salieron (el prompt completo para arregl
   - [x] Tras un Freno por la parte del saldo de un loop, si todavía queda ≥ mínimo, la misma tarea se relanza
         enseguida con su parte nueva. Acotado por el tope, pero puede repetir trabajo.
         → C01: se relanza solo si su tope llega a lo que ya costó esa sesión en la tarea; si no, la corrida cierra.
+          Revisión: si esa sesión topó, lo que costó es su tope y el reparto le volvía a dar el mismo; ahora
+          pide `usd_por_sesion` entero.
   - [x] El chequeo de sintaxis usa `compile()` en vez de `py_compile` (que escribe .pyc aunque esté
         PYTHONDONTWRITEBYTECODE). Ojo: tu shell exporta PYTHONDONTWRITEBYTECODE=1, por eso aquí no se veía el bug 5;
         las pruebas lo quitan con monkeypatch.
