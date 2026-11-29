@@ -722,8 +722,10 @@ class Orquestador:
         - commit `loopeable Txx: …` (pasó pruebas y revisor): se va directo a integrar;
         - WIP de un freno: se mezcla la base y se deshace el commit, así el trabajo queda sin commit sobre la base
           y el implementador sigue desde ahí;
-        - otra cosa o un WIP que choca con la base: respaldo en otra rama y se empieza de cero."""
-        ultimo = git_ops.git(wt, "log", "-1", "--format=%s")
+        - otra cosa o un WIP que choca con la base: respaldo en otra rama y se empieza de cero.
+        Decide con el último commit propio sin merges: una mezcla limpia de la base (o la del integrador) que
+        quedó encima porque falló el merge en la raíz o hubo un corte no tapa el commit aprobado."""
+        ultimo = git_ops.git(wt, "log", "-1", "--no-merges", "--format=%s", f"{self.rama}..HEAD")
         if ultimo.startswith(f"loopeable {tid}: "):
             self.est.evento(tid, "retoma", "trabajo ya aprobado en su rama: solo falta integrar")
             return True, ""

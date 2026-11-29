@@ -927,6 +927,33 @@ def test_crear_worktree_conserva_commits_y_respaldar_los_guarda(tmp_path):
     assert not git_ops.crear_worktree(r, "main", wt, "t--T01")             # ya sin commits propios: desde la base
 
 
+def test_retoma_aprobada_aunque_quede_una_mezcla_limpia_encima(tmp_path, monkeypatch):
+    # Revisión R04: T02 mezcla limpio lo ya integrado (commit `Merge branch …` en su rama) y el merge en la raíz
+    # falla. Al reintentar, `_retomar` veía el merge y no `loopeable T02: `: respaldo y de cero (implementador y
+    # revisor pagados otra vez). Ahora decide con el último commit propio sin merges.
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}, {"titulo": "escribe b.txt dos"}], paralelo=2)
+    original, veces = git_ops.integrar, []
+
+    def integrar(*a, **k):
+        veces.append(1)
+        if len(veces) == 2:
+            raise git_ops.ErrorGit("falla a propósito")
+        return original(*a, **k)
+
+    monkeypatch.setattr(git_ops, "integrar", integrar)
+    res, est = correr(r)
+    tid = next(t["id"] for t in est.todas() if t["estado"] != "HECHA")
+    rama_t = f"{res['rama']}--{tid}"
+    assert sh(r, "git", "log", "-1", "--format=%s", rama_t).startswith("Merge branch")
+    est.cambiar(tid, estado="PENDIENTE")
+    antes = len(falsa().LLAMADAS)
+    res, est = correr(r)
+    assert set(estados(est).values()) == {"HECHA"}
+    assert [rol for rol, _ in falsa().LLAMADAS[antes:]] == []           # solo se integra
+    assert "respaldo" not in sh(r, "git", "branch", "--list", f"{rama_t}--*")
+    assert sh(r, "git", "show", f"{res['rama']}:b.txt") == "dos\n"
+
+
 def test_main_movido_corta_la_corrida_y_no_paga_las_demas(tmp_path, monkeypatch):
     # R05: si main se movía a media corrida, cada tarea pagaba implementador y revisor y fallaba al integrar.
     # Ahora es un freno: la aprobada queda en su rama, las demás no se lanzan, y al reanudar solo se integra.
