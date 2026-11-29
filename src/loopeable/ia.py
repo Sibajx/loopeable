@@ -51,6 +51,12 @@ def es_limite(*textos: str, status: int | None = None) -> bool:
     return any(p in t for p in _LIMITE) or bool(re.search(r"api error:?\s*(401|403|429|5\d\d)\b", t))
 
 
+def hora_libera(texto: str) -> int | None:
+    """El límite del plan dice cuándo se libera: «Claude AI usage limit reached|1764460800» (unix)."""
+    m = re.search(r"usage limit reached\|(\d{9,11})\b", texto, re.I)
+    return int(m.group(1)) if m else None
+
+
 @dataclass
 class Sesion:
     rol: str
@@ -126,7 +132,7 @@ async def correr(s: Sesion) -> Resultado:
         error = d.get("error", "")
         tope = es_tope(error, d.get("stderr", ""))
         return Resultado(texto=d.get("texto", ""), datos=d.get("datos"), costo=d.get("costo", 0.0), error=error,
-                         tope=tope, reanuda=d.get("reanuda"), modelos=d.get("modelos", []), limite=bool(error) and not tope and es_limite(
+                         tope=tope, reanuda=d.get("reanuda") or hora_libera(error), modelos=d.get("modelos", []), limite=bool(error) and not tope and es_limite(
                              error, d.get("stderr", ""), status=d.get("api_status")))
 
     from claude_agent_sdk import RateLimitEvent, ResultMessage, query
@@ -165,4 +171,6 @@ async def correr(s: Sesion) -> Resultado:
         r.error += f"\n{cola}"
     r.tope = r.tope or es_tope(r.error, cola)
     r.limite = bool(r.error) and not r.tope and (r.limite or rechazado or es_limite(r.error, cola, status=status))
+    if r.limite and r.reanuda is None:        # sin RateLimitEvent: la hora puede venir en el texto del error
+        r.reanuda = hora_libera(r.error)
     return r

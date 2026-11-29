@@ -124,3 +124,10 @@ def test_un_400_de_la_tarea_no_es_limite_aunque_llegue_resulterror_api_error(mon
     from claude_agent_sdk._errors import ResultError
     sin_codigo = ResultError("timeout", data={"terminal_reason": "api_error"}, exit_code=1)
     assert _correr_con(monkeypatch, error=sin_codigo).limite      # sin código HTTP (red, timeout): sí frena
+
+
+def test_hora_de_liberacion_sale_del_texto_si_no_llego_ratelimitevent(monkeypatch):
+    msg, err = _fallo_api(429, "Claude AI usage limit reached|1764460800")
+    r = _correr_con(monkeypatch, msg, error=err)
+    assert r.limite and r.reanuda == 1764460800
+    assert ia.hora_libera("API Error: 529 overloaded") is None
