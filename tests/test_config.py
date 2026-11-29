@@ -44,6 +44,10 @@ def test_entrega_rama_por_defecto_se_acepta(tmp_path):
     (["[limites]", "tareas = 2.5"], "tareas"),
     (["[limites]", "usd = true"], "usd"),
     (["[limites]", "horas = 0"], "horas"),
+    (["[limites]", "usd = nan"], "usd"),                    # nan/inf: los frenos comparaban False y no saltaban
+    (["[limites]", "horas = inf"], "horas"),
+    (["[hecho]", "timeout_pruebas = nan"], "timeout_pruebas"),
+    (["[control]", "espera_horas = inf"], "espera_horas"),
     (["[puertas]", 'aprobar_plan = "false"'], "aprobar_plan"),   # el texto se tomaba como verdadero
     (["[entrega]", 'pr = "no"'], "pr"),
     (["cuenta = 1"], r"\[cuenta\]"),

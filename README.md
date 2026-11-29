@@ -181,7 +181,7 @@ arrancar, porque cada tarea corre en un worktree del repo entero y el agente y l
 | `[avisos]` | `ntfy_env` (recomendado: NOMBRE de la variable con la URL de ntfy, que es un secreto; en Docker va en `LOOPEABLE_SECRETOS_AVISOS`), `ntfy` (URL escrita en el toml, no recomendado), `telegram_token_env`, `telegram_chat`. Si falta la variable o el chat al arrancar, o un envío falla (HTTP 401, sin conexión), lo dice en la terminal y queda un evento `aviso-fallo` en el tablero, sin la URL ni el token | apagados |
 
 `loopeable` comprueba los tipos al cargar y sale con un mensaje si no cuadran: `fuentes` y `criterios` son listas
-de textos (no `fuentes = "PENDIENTES.md"`), cada sección es una tabla, los montos y `horas` son números > 0,
+de textos (no `fuentes = "PENDIENTES.md"`), cada sección es una tabla, los montos y `horas` son números finitos > 0 (no `nan` ni `inf`),
 `intentos`, `tareas`, `paralelo` y `turnos_por_sesion` enteros ≥ 1 (`profundidad` y `diff_chico_*` ≥ 0) y
 `aprobar_plan` y `pr` son `true`/`false` sin comillas.
 

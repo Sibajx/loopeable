@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import re
 import tomllib
 from pathlib import Path
@@ -124,7 +125,8 @@ _NUMEROS = {"usd": False, "usd_por_sesion": False, "horas": False, "margen_saldo
 
 
 def _es_numero(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    # TOML admite nan e inf: con `usd = nan` las comparaciones dan False y el freno no salta nunca.
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def _lista_texto(v) -> bool:
