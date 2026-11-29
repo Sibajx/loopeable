@@ -250,10 +250,21 @@ que no es de un proceso, `/sys`, `/dev`, `/tmp`, `/var/tmp`, el `TMPDIR`, `/nix/
 `~/.bun/bin` y `~/.pyenv`. Una ruta que no existe y cuelga directo de `/` (`grep "/api/v1"`) se toma como texto.
 
 **Qué no protege:** a un agente que intente esconderse (por una inyección de prompt en algo que leyó, por ejemplo).
-El hook mira el texto de cada llamada con expresiones regulares, no lo que pasa después:
+El hook de Bash es una lista negra contra errores y ofuscación barata, no un sandbox. Niega los trucos de una línea:
+un comando armado con variables o `$'…'` en posición de comando (`x=gi; ${x}t push`), `eval`, `source` de algo
+que no es un archivo del proyecto, un programa que llega por tubería a un intérprete (`| sh`, `| python3 -`),
+`base64 -d` (o `xxd -r`) que se ejecuta, volcar el entorno desde `awk` (`ENVIRON`), `ruby` (`ENV`), `perl`
+(`%ENV`), `python` (`dict(os.environ)`, `os.environ.items()`, una llave armada) o `node` (`process.env`) o detrás de
+`exec`/`time`/`command`/`{ }`/`bash -c`, `/proc/*/environ` aunque la ruta venga disfrazada (`/proc/self/../self`),
+y las consultas DNS (`dig`, `nslookup`, `host`, `drill`) que servirían de túnel. Contra un agente con una inyección
+de prompt decidida la frontera es Docker. El hook mira el texto de cada llamada con expresiones regulares, no lo
+que pasa después, así que aún deja pasar:
 - un script que arma el comando en otro lenguaje (`python -c "…['gi'+'t','push']…"`) o que el agente escribió
   antes en un archivo del proyecto y luego corre (`sh tarea.sh`, las propias pruebas);
-- los procesos que esos scripts lanzan, sus lecturas de archivos y su red (`curl` a cualquier URL, salvo `| sh`);
+- los procesos que esos scripts lanzan, sus lecturas de archivos y su red (`curl` a cualquier URL, salvo `| sh`,
+  o una consulta DNS hecha desde Python);
+- un prefijo o envoltorio que no conoce (`mi-wrapper git push`) y las formas de shell más rebuscadas
+  (funciones, `IFS`, `printf -v`, arreglos);
 - lo que el usuario del sistema puede hacer: en el host, el agente corre con tu usuario y ve lo mismo que tú.
 
 **Cuándo usar Docker:** siempre que el proyecto tenga algo valioso cerca (llaves en `~/.ssh`, otros repos, `.env`

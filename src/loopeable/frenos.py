@@ -510,6 +510,215 @@ def _git_en_segmento(seg: list[str], prof: int) -> bool:
     return False
 
 
+# --- Ofuscación barata: lista negra contra errores y trucos de una línea, no un sandbox (la frontera es Docker). ---
+
+_INTERPRETES = re.compile(r"(?:(?:ba|z|da|k|mk|a)?sh|python[\d.]*|pypy[\d.]*|perl|ruby|node|nodejs|bun|deno|php|"
+                          r"lua|tclsh|osascript)")
+# El código en línea de cada intérprete (`python -c`, `perl -e`): con él, lo que llega por la tubería son datos.
+_CODIGO_EN_LINEA = {"sh": "c", "python": "c", "pypy": "c", "php": "r"}
+_DNS = {"dig", "nslookup", "host", "drill", "delv", "kdig"}
+_VUELCA_ENV = "leer secretos del entorno"
+
+
+def _sin_heredocs(cmd: str) -> str:
+    """El comando sin el cuerpo de sus heredocs (`cat > f.py <<'EOF' … EOF` es texto, no comandos), salvo los que van
+    a un shell o a eval (`bash <<EOF`), cuyo cuerpo sí se corre."""
+    lineas, out, i = cmd.split("\n"), [], 0
+    while i < len(lineas):
+        linea = lineas[i]
+        out.append(linea)
+        i += 1
+        for m in re.finditer(r"<<-?\s*(['\"]?)([\w.-]+)\1", linea):
+            if re.search(r"(?<![\w.-])((ba|z|da|k|mk|a)?sh|eval|source)(?![\w.-])", linea[:m.start()]):
+                continue
+            while i < len(lineas) and lineas[i].strip() != m.group(2):
+                i += 1
+            i += 1                                          # la línea del delimitador
+    return "\n".join(out)
+
+
+def _comandos(cmd: str, prof: int = 0):
+    """Cada palabra en posición de comando y sus argumentos: (palabra, args). Como `_git_en_segmento`, entra en
+    `$(…)`, `bash -c "…"`, eval, `<<<`, `find -exec`, `{ …; }` y los prefijos que corren otro comando (exec, time,
+    command, env, xargs, `uv run`…); cada prefijo también sale como comando (para ver un `exec env` solo)."""
+    if prof > 6:
+        yield "eval", []                                    # anidado de más: que se niegue
+        return
+    for sub in _sustituciones(cmd):
+        yield from _comandos(sub, prof + 1)
+    for seg in _segmentos(cmd):
+        yield from _comandos_segmento(seg, prof)
+
+
+def _comandos_segmento(seg: list[str], prof: int):
+    i = 0
+    while i < len(seg):
+        w = seg[i]
+        if w in _PALABRAS_SHELL or w == "$" or re.fullmatch(r"[A-Za-z_]\w*(\[[^]]*\])?\+?=.*", w, re.S):
+            i += 1                                          # `$` solo: un `$(…)`, que ya se revisa adentro
+            continue
+        if w.startswith("<<<"):
+            yield from _comandos(w[3:] or (seg[i + 1] if i + 1 < len(seg) else ""), prof + 1)
+            return
+        resto = seg[i + 1:]
+        yield w, resto
+        nombre = Path(w).name
+        if "<<<" in resto and nombre in _SHELLS | {"eval"}:
+            k = resto.index("<<<")
+            if k + 1 < len(resto):
+                yield from _comandos(resto[k + 1], prof + 1)
+        if nombre in _SHELLS:
+            k = next((k for k, a in enumerate(resto) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", a)), None)
+            if k is not None and k + 1 < len(resto):
+                yield from _comandos(resto[k + 1], prof + 1)
+            return
+        if nombre == "eval":
+            yield from _comandos(" ".join(resto), prof + 1)
+            return
+        if nombre in ("find", "fd", "fdfind"):
+            for k, a in enumerate(resto):
+                if a in _FIND_EXEC:
+                    yield from _comandos_segmento(resto[k + 1:], prof)
+            return
+        sub = (nombre, resto[0]) if resto else None
+        if sub in _SUBPREFIJOS:
+            valores, i = _SUBPREFIJOS[sub], i + 2
+        elif nombre in _PREFIJOS:
+            valores, i = _PREFIJOS[nombre], i + 1
+        else:
+            return
+        while i < len(seg) and seg[i].startswith("-") and seg[i] != "-":
+            if nombre == "env" and seg[i] in ("-S", "--split-string") and i + 1 < len(seg):
+                yield from _comandos(seg[i + 1], prof + 1)
+                return
+            if seg[i] == "--":
+                i += 1
+                break
+            i += 2 if seg[i] in valores and "=" not in seg[i] else 1
+        if nombre == "timeout" and i < len(seg) and re.fullmatch(r"[\d.]+[smhd]?", seg[i]):
+            i += 1
+
+
+def _vuelca_entorno(nombre: str, args: list[str]) -> bool:
+    """Si un comando, ya en posición de comando, lista el entorno: `env`/`printenv` sin comando detrás, `set` solo,
+    `export`/`export -p`, `declare`/`typeset` sin nombres (`declare -px`)."""
+    if nombre == "printenv":
+        return True
+    if nombre == "env":
+        j = 0
+        while j < len(args) and (args[j].startswith("-") or "=" in args[j]):
+            j += 2 if args[j] in _PREFIJOS["env"] else 1
+        return j >= len(args)
+    if nombre == "set":
+        return not args
+    if nombre in ("export", "declare", "typeset", "local", "readonly"):
+        return all(a.startswith("-") for a in args)
+    return False
+
+
+def _fuera_o_dudoso(ruta: str, raiz: Path) -> bool:
+    """Si `source X` lee algo que no es un archivo del proyecto: fuera de él, /dev/stdin, `<(…)` o con variables."""
+    if not ruta or re.search(r"[$<>`]", ruta):
+        return True
+    try:
+        return _rel(_variables(ruta, raiz), raiz) is None
+    except (OSError, RuntimeError, ValueError):
+        return True
+
+
+def _tuberia_a_interprete(cmd: str) -> bool:
+    """`… | sh`, `| bash -s`, `| python3 -`, `| perl`: el intérprete lee el programa de la tubería. Con un script
+    del proyecto (`| python3 x.py`), un módulo (`| python3 -m json.tool`) o código en línea (`| python3 -c …`), lo
+    que llega son datos."""
+    for m in re.finditer(r"\|&?\s*((?:(?:env|exec|command|time|nohup|nice|stdbuf)(?:\s+-\S+)*\s+)*)(\S*/)?("
+                         + _INTERPRETES.pattern + r")(?![\w.-])([^;&|)\n]*)", cmd):
+        nombre, args = m.group(3), m.group(4).split()
+        base = re.sub(r"[\d.]+$", "", nombre)
+        letra = _CODIGO_EN_LINEA.get("sh" if base in _SHELLS else base, "e")
+        if any(re.fullmatch(rf"-[a-zA-Z]*{letra}[a-zA-Z]*|--(command|eval)(=.*)?", a) for a in args):
+            continue
+        if base in _SHELLS and any(re.fullmatch(r"-[a-zA-Z]*s[a-zA-Z]*", a) for a in args):
+            return True
+        if any(not a.startswith("-") for a in args):
+            continue
+        return True
+    return False
+
+
+_DECODIFICA = re.compile(r"(?<![\w.-])(base64|base32|basenc)(?![\w.-])[^|;&\n]*\s(-d|-D|--decode)(?![\w-])|"
+                         r"(?<![\w.-])xxd(?![\w.-])[^|;&\n]*\s-r|"
+                         r"(?<![\w.-])openssl(?![\w.-])[^|;&\n]*\b(base64|enc)\b[^|;&\n]*\s-d(?![\w-])")
+_EJECUTA = re.compile(r"\$\(|`|(?<![\w.-])(eval|source)(?![\w.-])|(^|[;&|(\s])\.\s|<<<|<\(|"
+                      r"(?<![\w.-])((ba|z|da|k|mk|a)?sh|script|busybox)(?![\w.-])")
+# Volcar el entorno desde un lenguaje: awk ENVIRON, perl %ENV, ruby ENV, os.environ, process.env, Deno/Bun.env.
+# Leer una variable con nombre literal (ENVIRON["HOME"], os.environ["HOME"], ENV.fetch("PATH")) sí pasa.
+_LIT = r"""\s*(?:'[\w.-]*'|"[\w.-]*")\s*"""
+_AWK = re.compile(r"(?<![\w.-])[gmn]?awk(?![\w.-])")
+_ENVIRON_AWK = re.compile(r"(?-i:\bENVIRON\b)(?!\s*\[\s*\"[\w.-]*\"\s*\])")
+_ENTORNO_EN_CODIGO = [
+    re.compile(r"%ENV\b|(?-i:\$ENV)\s*\{(?!\s*['\"]?[\w.-]*['\"]?\s*\})"),                   # perl
+    re.compile(r"process\s*\.\s*env\b(?!\s*\.\s*[A-Za-z_]\w*|\s*\[" + _LIT + r"\])"),   # node
+    re.compile(r"(?<![\w$])(Deno|Bun)\s*\.\s*env\b(?!\s*\.\s*get\s*\(" + _LIT + r"\))"),
+]
+_PYTHON = re.compile(r"(?<![\w.-])(python[\d.]*|pypy[\d.]*|ipython)(?![\w-])")
+_ENVIRON_PY = re.compile(r"(?:\bos\s*\.\s*|\bfrom\s+os\s+import\s+)environ\b|\benviron\s*[.\[)\],}]")
+_ENVIRON_LITERAL = re.compile(r"environ\s*(\[" + _LIT + r"\]|\.\s*(get|setdefault|pop)\s*\("
+                              + _LIT + r"[,)])")
+_GETENV_NO_LITERAL = re.compile(r"getenv\s*\((?!" + _LIT + r"[,)])")
+_RUBY = re.compile(r"(?<![\w.-])(ruby|irb|jruby|erb)(?![\w.-])")
+_ENV_RUBY = re.compile(r"(?-i:(?<![\w$.%])ENV\b)(?!\s*\[" + _LIT + r"\]|\s*\.\s*(fetch|key\?|"
+                       r"has_key\?|include\?)\s*\(?" + _LIT + r"[,)]?)")
+
+
+def _entorno_en_codigo(cmd: str) -> bool:
+    """Si un script en línea vuelca el entorno entero o lee una variable con nombre armado (`'AN'+'THROPIC…'`)."""
+    if any(p.search(cmd) for p in _ENTORNO_EN_CODIGO) or (_AWK.search(cmd) and _ENVIRON_AWK.search(cmd)):
+        return True
+    if _PYTHON.search(cmd):
+        sin_literales = _ENVIRON_LITERAL.sub("", cmd)
+        if _ENVIRON_PY.search(sin_literales) or _GETENV_NO_LITERAL.search(cmd):
+            return True
+    return bool(_RUBY.search(cmd) and _ENV_RUBY.search(cmd))
+
+
+def _proc_environ(cmd: str) -> bool:
+    """`/proc/<pid>/environ` (también de un hilo, `task/N/environ`) tras normalizar la ruta (`/proc/self/../self`,
+    `/proc//1/`), con comodines (`/proc/*/env*`), o un `environ` relativo en un comando que nombra /proc."""
+    for m in re.finditer(r"/+proc(?:/[^\s'\"`;|&<>()]*)?", cmd):
+        ruta = os.path.normpath("/" + m.group().lstrip("/"))
+        for ejemplo in ("/proc/self/environ", "/proc/1/environ", "/proc/self/task/1/environ"):
+            if ruta == ejemplo or (re.search(r"[*?\[]", ruta) and fnmatch.fnmatchcase(ejemplo, ruta)):
+                return True
+        if re.fullmatch(r"/proc/[^/]+(/task/[^/]+)?/environ", ruta):
+            return True
+    return "/proc" in cmd and bool(re.search(r"(?<![\w.-])environ(?![\w.-])", cmd))
+
+
+def ofuscado(cmd: str, raiz: Path) -> str | None:
+    """Motivo si el comando usa un truco barato para esconder lo que corre o para volcar el entorno. Es una lista
+    negra contra errores y ofuscación de una línea, no un sandbox: contra un agente decidido, la frontera es Docker."""
+    if _proc_environ(cmd) or _entorno_en_codigo(cmd):
+        return _VUELCA_ENV
+    if _DECODIFICA.search(cmd) and (_EJECUTA.search(cmd) or _tuberia_a_interprete(cmd)) or \
+            re.search(r"\b(exec|eval)\s*\(.*b64decode|b64decode.*\b(exec|eval)\s*\(", cmd, re.S):
+        return "decodificar (base64, xxd -r…) y ejecutar lo decodificado: escribe el comando tal cual"
+    if _tuberia_a_interprete(_sin_heredocs(cmd)):
+        return "pasar un programa por una tubería a un intérprete (| sh, | python3 -): usa un archivo del proyecto"
+    for w, args in _comandos(_sin_heredocs(cmd)):
+        nombre = Path(w).name or w                          # Path(".").name es ""
+        if re.search(r"\$[{\w'\"@*#?!$-]", w):
+            return f"comando armado con variables o $'…' ({w}): escribe el nombre del comando tal cual"
+        if nombre == "eval":
+            return "eval: escribe el comando directamente"
+        if nombre in ("source", ".") and _fuera_o_dudoso(args[0] if args else "", raiz):
+            return f"source de algo que no es un archivo del proyecto ({' '.join(args[:1]) or 'nada'})"
+        if nombre in _DNS:
+            return f"consultas DNS ({nombre}): pueden sacar datos por un túnel DNS"
+        if _vuelca_entorno(nombre, args):
+            return _VUELCA_ENV
+    return None
+
+
 _VAR_SECRETA = re.compile(r"\$\{?[A-Z0-9_]*(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL)[A-Z0-9_]*")
 # Comandos que corren como shell el texto que reciben: ahí `'…$API_KEY…'` sí se expande.
 _CORRE_TEXTO = re.compile(r"(?<![\w.-])((ba|z|da|k|mk|a)?sh|script|busybox)\s+(-\S+\s+)*-[a-zA-Z]*c|"
@@ -580,6 +789,8 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
             return motivo
     if ejecuta_git(cmd):
         return GIT
+    if motivo := ofuscado(cmd, raiz):
+        return motivo
     if _variable_secreta(cmd):
         return "leer secretos del entorno"
     try:

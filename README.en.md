@@ -155,11 +155,21 @@ interpreters in `~/.local/bin`, `~/.local/share/uv`, `~/.cache/uv`, `~/.cache/pi
 `~/.nvm`, `~/.bun/bin` and `~/.pyenv`. A path that doesn't exist and hangs straight off `/` (`grep "/api/v1"`) is
 taken as text.
 
-**What it doesn't:** an agent trying to hide (say, after a prompt injection in something it read). The hook matches
-each call's text with regular expressions, not what happens afterwards:
+**What it doesn't:** an agent trying to hide (say, after a prompt injection in something it read). The Bash hook
+is a blocklist against mistakes and cheap obfuscation, not a sandbox. It denies one-line tricks: a command built from
+variables or `$'…'` in command position (`x=gi; ${x}t push`), `eval`, `source` of anything that isn't a project
+file, a program piped into an interpreter (`| sh`, `| python3 -`), `base64 -d` (or `xxd -r`) that gets executed,
+dumping the environment from `awk` (`ENVIRON`), `ruby` (`ENV`), `perl` (`%ENV`), `python` (`dict(os.environ)`,
+`os.environ.items()`, a built-up key) or `node` (`process.env`) or behind `exec`/`time`/`command`/`{ }`/`bash -c`,
+`/proc/*/environ` even with a disguised path (`/proc/self/../self`), and DNS lookups (`dig`, `nslookup`, `host`,
+`drill`) that could serve as a tunnel. Against a determined prompt-injected agent the boundary is Docker. The hook
+matches each call's text with regular expressions, not what happens afterwards, so it still lets through:
 - a script that builds the command in another language (`python -c "…['gi'+'t','push']…"`), or one the agent first
   wrote into a project file and then runs (`sh task.sh`, the tests themselves);
-- the processes those scripts start, their file reads and their network (`curl` to any URL, except `| sh`);
+- the processes those scripts start, their file reads and their network (`curl` to any URL, except `| sh`, or a
+  DNS lookup made from Python);
+- a prefix or wrapper it doesn't know (`my-wrapper git push`) and fancier shell forms (functions, `IFS`,
+  `printf -v`, arrays);
 - whatever the OS user can do: on the host, the agent runs as you and sees what you see.
 
 **When to use Docker:** whenever something valuable is nearby (`~/.ssh` keys, other repos, `.env` files with
