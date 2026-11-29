@@ -33,6 +33,10 @@
       corrida con `LOOPEABLE_FIREWALL=1`. Revisar `entrada.sh`: `usermod/groupmod` cuando el UID ya existe,
       `setpriv`, y que el firewall no bloquee algo que el SDK necesita (agregar dominios en
       `LOOPEABLE_DOMINIOS_EXTRA` o en `firewall.sh`).
+- [ ] **Límite de uso real (R06).** La detección (RateLimitEvent "rejected", texto «usage limit reached|ts»,
+      `api_error_status` 429/5xx/401/403) solo se probó con la IA falsa y un query simulado, no con el CLI real
+      agotando la ventana del plan ni con un token vencido. Confirmar que la corrida frena, la tarea queda PENDIENTE
+      con intentos=0 y el motivo trae el código HTTP y la hora en que se libera.
 - [ ] **Revisión independiente del código.** La empecé con un agente aparte y la corté para entregarte el repo.
       Córrela en tu terminal con este prompt:
       > Revisa src/loopeable/ sin modificarlo: carreras en la orquestación async (lock, sqlite, worktrees), que nada
@@ -174,6 +178,9 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
         implementador ni sus subagentes.
   - [x] A2/E3: ningún `git` en el Bash de los agentes; main/master se comprueban antes de integrar y de entregar.
   - [x] R05: si main/master se mueve a media corrida es un freno (no se lanzan ni pagan más tareas).
+  - [x] R06 (29-nov): límite de uso, 429, 5xx, sin créditos o credencial inválida/vencida (401/403) es freno de la
+        corrida entera, no un intento fallido; otro 4xx (400, 413) sigue siendo de la tarea. DECISIÓN TOMADA:
+        cualquier 5xx frena todo (reintentar contra una API caída gasta la cola; frenar es reversible).
   - [x] `config.cargar` rechaza `[entrega] rama` vacía, `{fecha}` sola, `main` o `master` (además de la
         comprobación antes de integrar).
   - [x] R22 (29-nov): `config.cargar` valida tipos de `fuentes`, `criterios`, tablas, límites y booleanos, y que
