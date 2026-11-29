@@ -25,7 +25,8 @@ MAX_BLOQUES = 100
 MAX_TEXTO = 8000
 MAX_RESPUESTA = 5_000_000   # bytes por respuesta: una base enorme no llena la memoria
 TIMEOUT = 30                # segundos por llamada
-MAX_SEGUNDOS = 60           # tope de toda la lectura: corre dentro del bucle asyncio (como gh), no lo congela más
+MAX_SEGUNDOS = 60           # tope de toda la lectura: corre en un hilo (asyncio.to_thread, como gh), así no
+                            # congela el bucle; el tope evita que una corrida espere a Notion sin fin
 
 
 def id_base(texto: str) -> str:

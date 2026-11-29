@@ -756,3 +756,54 @@ def test_rm_recursivo_fuera_del_proyecto_por_la_ruta_normalizada(tmp_path, monke
     for cmd in ["rm -rf build", "rm -r ./build/", "rm -rf src/../build", f"rm -rf {tmp_path}/temporal/x",
                 "rm -f ./..x", "rm -rf .", "rm -r -- -raro"]:
         assert not n(cmd), cmd
+
+
+def test_carpetas_symlink_fuera_cadenas_largas_globs_por_el_enlace_y_llaves(tmp_path):
+    # Revisión de Q13 (BAJO 14): una carpeta symlink que sale del proyecto no se miraba (grep -R sí la lee), el tope
+    # de 3 saltos dejaba pasar una cadena más larga, los globs no veían el nombre del enlace y `{..,x}` subía.
+    import os
+    fuera, p = tmp_path / "fuera", tmp_path / "proy"
+    (fuera / ".ssh").mkdir(parents=True)
+    (fuera / ".ssh" / "id_ed25519").write_text("KEY\n")
+    (p / "sub").mkdir(parents=True)
+    (p / "src").mkdir()
+    (p / "src" / "a.py").write_text("x\n")
+    os.symlink(fuera / ".ssh", p / "sub" / "ext")
+    rutas = {**RUTAS, "prohibidas": [".env", "**/.ssh/**", "id_*", "*.pem"]}
+    assert "fuera del proyecto" in frenos.decidir("Bash", {"command": "grep -R x sub"}, p, rutas)
+    assert "fuera del proyecto" in frenos.decidir("Grep", {"pattern": "x", "path": "sub"}, p, rutas)
+    assert not frenos.decidir("Bash", {"command": "grep -R x src"}, p, rutas)
+    assert not frenos.decidir("Grep", {"pattern": "x", "path": "sub", "glob": "*.py"}, p, rutas)   # acotada
+    assert "fuera del proyecto" in frenos.decidir("Grep", {"pattern": "x", "path": "sub", "glob": "*"}, p, rutas)
+    # cadena de 6 carpetas symlink hasta un .env
+    (p / "h").mkdir()
+    (p / "h" / ".env").write_text("S=1\n")
+    anterior = p / "h"
+    for k in range(5):
+        (p / f"d{k}").mkdir()
+        os.symlink(anterior, p / f"d{k}" / "l")
+        anterior = p / f"d{k}"
+    os.symlink(anterior, p / "a")
+    assert ".env" in frenos.decidir("Bash", {"command": "grep -R x a"}, p, rutas)
+    # un ciclo no se recorre sin fin ni se niega
+    (p / "c").mkdir()
+    (p / "c" / "b.py").write_text("x\n")
+    os.symlink(p / "c", p / "c" / "yo")
+    assert not frenos.decidir("Bash", {"command": "grep -R x c"}, p, rutas)
+    # los globs ven la ruta por el enlace
+    q = tmp_path / "q"
+    (q / "cfg").mkdir(parents=True)
+    (q / "src").mkdir()
+    (q / "cfg" / "k.pem").write_text("x\n")
+    (q / "src" / "a.py").write_text("x\n")
+    os.symlink(q / "cfg", q / "enlace")
+    rq = {**RUTAS, "prohibidas": [".env", "*.pem"]}
+    assert "k.pem" in frenos.decidir("Bash", {"command": "rg -L -g 'enlace/*' x ."}, q, rq)
+    assert "k.pem" in frenos.decidir("Grep", {"pattern": "x", "glob": "enlace/*"}, q, rq)
+    assert not frenos.decidir("Bash", {"command": "rg -g '!enlace' -g '!cfg' x ."}, q, rq)
+    assert not frenos.decidir("Grep", {"pattern": "x", "path": "src"}, q, rq)
+    # llaves que expanden a `..`
+    for patron in ("{..,x}/*", "{..,x}/{..,x}/.ssh/*", ".{.,}/*"):
+        assert "`..`" in frenos.decidir("Glob", {"pattern": patron}, p, rutas), patron
+    assert "`..`" in frenos.decidir("Grep", {"pattern": "x", "glob": "{..,a}/*"}, p, rutas)
+    assert not frenos.decidir("Glob", {"pattern": "src/*.{py,md}"}, p, rutas)

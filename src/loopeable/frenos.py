@@ -245,36 +245,64 @@ def _archivos_bajo(carpeta: Path, gitignore: bool, excluir_dirs: list[str]) -> l
     return out
 
 
+def _acotada(incluir: list[str], tipo: str | None, prohibidas: list[str]) -> bool:
+    """Si la búsqueda solo lee archivos de nombre conocido que no alcanzan una ruta prohibida (`-g '*.py'`, glob de
+    Grep `*.{ts,tsx}`, `type: py`): entonces puede pasar por una carpeta symlink que sale del proyecto sin recorrerla."""
+    if tipo and tipo in _TIPOS:
+        return not any(glob_prohibido(f"x.{ext}", prohibidas) for ext in _TIPOS[tipo])
+    globs = [e for g in incluir for e in _llaves(g)]
+    return bool(globs) and all(re.sub(r"[*?\[\].]", "", Path(e).name) and not glob_prohibido(e, prohibidas)
+                               for e in globs)
+
+
+MAX_SALTOS = 10            # carpetas symlink encadenadas: más que esto se niega (grep -R sigue la cadena entera)
+
+
 def prohibido_en_busqueda(carpeta: str, raiz: Path, prohibidas: list[str], incluir: list[str] = (),
                           excluir: list[str] = (), tipo: str | None = None, gitignore: bool = True,
                           excluir_dirs: list[str] = (), excluir_carpetas: bool = True,
-                          _saltos: int = 0) -> str | None:
+                          _prefijo: str = "", _vistas: frozenset = frozenset()) -> str | None:
     """El primer archivo prohibido (relativo a la raíz) que leería una búsqueda recursiva en `carpeta`, o None.
     `incluir`/`excluir` son los globs de la búsqueda (glob de Grep, -g de rg, --include/--exclude de grep) y `tipo`
     su `type`; `excluir_carpetas`: si `excluir` también saca carpetas (`-g '!config'` de rg; --exclude de grep no).
-    Solo mira carpetas dentro del proyecto (lo de fuera ya lo niega Read/Grep). Un symlink (`sub/e` → `.env`, o una
-    carpeta symlink) se juzga por su destino, como lo leería `grep -R`; una carpeta symlink se recorre (hasta 3
-    saltos, por los ciclos)."""
+    Solo recorre carpetas dentro del proyecto (una `carpeta` fuera ya la niega Read/Grep por su path). Un symlink
+    (`sub/e` → `.env`, o una carpeta symlink) se juzga por su destino, como lo leería `grep -R`; una carpeta symlink
+    se recorre con su nombre como prefijo de la ruta que ven los globs (`-g 'enlace/*'`, `-g '!enlace'`), se niega si
+    lleva fuera del proyecto o si la cadena pasa de MAX_SALTOS, y un ciclo (una carpeta ya recorrida) se salta, como
+    hace grep."""
     base = _rel(carpeta, raiz)
     dirp = _resolver(carpeta, raiz)
     if base is None or not dirp.is_dir():
         return None
+    vistas = _vistas | {dirp}
     nombres = [p[3:] if p.startswith("**/") else p for p in prohibidas]
     con_barra = any("/" in n for n in nombres)
     for rel in sorted(_archivos_bajo(dirp, gitignore, list(excluir_dirs))):
         desde_raiz = rel if base == "." else f"{base}/{rel}"
+        visto = f"{_prefijo}/{rel}" if _prefijo else rel        # la ruta como la ve la búsqueda (por el enlace)
         enlace = (dirp / rel).is_symlink()
         if enlace and (dirp / rel).is_dir():
-            if _saltos < 3 and (f := prohibido_en_busqueda(str(dirp / rel), raiz, prohibidas, incluir, excluir, tipo,
-                                                          gitignore, excluir_dirs, excluir_carpetas, _saltos + 1)):
+            if excluir and _cumple(visto, list(excluir), carpetas=excluir_carpetas):
+                continue
+            destino = (dirp / rel).resolve()
+            if _rel(str(destino), raiz) is None:
+                if _acotada(incluir, tipo, prohibidas):
+                    continue                              # solo lee `*.py` o `type: py` de fuera: nada prohibido
+                return f"{desde_raiz}, que lleva fuera del proyecto"
+            if destino in vistas:
+                continue                                  # ciclo: grep -R avisa y no lo vuelve a recorrer
+            if len(_vistas) >= MAX_SALTOS:
+                return f"{desde_raiz}, tras más de {MAX_SALTOS} carpetas symlink encadenadas"
+            if f := prohibido_en_busqueda(str(destino), raiz, prohibidas, incluir, excluir, tipo, gitignore,
+                                          excluir_dirs, excluir_carpetas, visto, vistas):
                 return f
             continue
         if not enlace and not con_barra and not any(fnmatch.fnmatchcase(s, n) for s in desde_raiz.split("/")
                                                     for n in nombres):
             continue                                      # descarte barato antes de resolver la ruta (no un symlink)
-        if incluir and not _cumple(rel, list(incluir)):
+        if incluir and not _cumple(visto, list(incluir)):
             continue
-        if excluir and _cumple(rel, list(excluir), carpetas=excluir_carpetas):
+        if excluir and _cumple(visto, list(excluir), carpetas=excluir_carpetas):
             continue
         if tipo and tipo in _TIPOS and Path(rel).suffix.lstrip(".") not in _TIPOS[tipo]:
             continue
@@ -1310,14 +1338,16 @@ def decidir(herramienta: str, entrada: dict, raiz: Path, rutas: dict, principal:
         for glob in (entrada.get("glob") or "", entrada.get("pattern") or "" if herramienta == "Glob" else ""):
             if not glob:
                 continue
-            # `**/../../*` deja el prefijo fijo en `.` y el glob sube igual: ningún `..` en el patrón
-            if ".." in re.split(r"[/\\]", glob):
-                return f"{glob} usa `..`: escribe el patrón con rutas dentro del proyecto"
-            if not glob.startswith("!") and (motivo := glob_prohibido(glob, proh)):
-                return f"{glob} alcanza una ruta prohibida ({motivo})"
-            base = Path(ruta).expanduser() / _prefijo_fijo(glob) if ruta else _prefijo_fijo(glob)
-            if _rel(str(base), raiz) is None:
-                return f"{glob} está fuera del proyecto"
+            # `**/../../*` deja el prefijo fijo en `.` y el glob sube igual: ningún `..` en el patrón, tampoco tras
+            # expandir las llaves (`{..,x}/*`, `.{.,}/*`), que el Glob y el glob de Grep expanden.
+            for alt in _llaves(glob):
+                if ".." in re.split(r"[/\\]", alt):
+                    return f"{glob} usa `..`: escribe el patrón con rutas dentro del proyecto"
+                if not alt.startswith("!") and (motivo := glob_prohibido(alt, proh)):
+                    return f"{glob} alcanza una ruta prohibida ({motivo})"
+                base = Path(ruta).expanduser() / _prefijo_fijo(alt) if ruta else _prefijo_fijo(alt)
+                if _rel(str(base), raiz) is None:
+                    return f"{glob} está fuera del proyecto"
         if herramienta == "Grep":
             # Grep en una carpeta (o sin path) también lee los archivos prohibidos que no están en .gitignore.
             # Un glob con `!` (`!*.md`) excluye, como `-g '!…'` de rg: todo lo demás se lee.
