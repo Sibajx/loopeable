@@ -512,6 +512,29 @@ def test_prueba_propia_solo_del_planificador_y_con_frenos(tmp_path):
     assert not list(tmp_path.rglob("inyectado"))
 
 
+def test_prueba_propia_bloqueada_al_correr_pide_decision(tmp_path):
+    # Se aprobó con una prueba propia válida y luego [rutas] prohibidas creció: antes la tarea corría sin su
+    # criterio propio, en silencio, y podía quedar HECHA. Ahora pide DECISIÓN y `responder` la deja seguir sin ella.
+    r = repo(tmp_path, [{"titulo": "escribe b.txt dos", "prueba": "test ! -e notas/secreto.txt"}], aprobar=True)
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    asyncio.run(orq.correr())
+    tid = orq.est.todas()[0]["id"]
+    assert orq.est.tarea(tid)["prueba"] == "test ! -e notas/secreto.txt"
+    with open(r / "loopeable.toml", "a") as f:
+        f.write('[rutas]\nprohibidas = ["**/secreto*"]\n')
+    sh(r, "git", "commit", "-qam", "prohíbe secretos")
+    main(["-C", str(r), "aprobar", "todas"])
+    antes = len(falsa().LLAMADAS)
+    res, est = correr(r)
+    t = est.tarea(tid)
+    assert t["estado"] == "DECISIÓN" and t["prueba"] == "" and "notas/secreto.txt" in t["nota"]
+    assert any(e["tipo"] == "prueba-bloqueada" for e in est.eventos(tid))
+    assert not falsa().LLAMADAS[antes:]                                  # ni una sesión pagada
+    main(["-C", str(r), "responder", tid, "sigue sin ella"])
+    res, est = correr(r)
+    assert est.tarea(tid)["estado"] == "HECHA"
+
+
 def test_no_integra_ni_entrega_si_main_se_movio(tmp_path):
     r = repo(tmp_path, [{"titulo": "mueve-main"}])
     main_antes = sh(r, "git", "rev-parse", "main").strip()

@@ -147,6 +147,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [x] Hallazgos ALTA arreglados (rama `seguridad-altas`, un commit y una prueba cada uno):
   - [x] E1: la prueba propia vive en su propia columna, la llena solo el planificador, se muestra al aprobar y pasa
         por los frenos.
+  - [x] R18 (29-nov): si los frenos la bloquean al correr (p. ej. `[rutas]` cambió), la tarea pide DECISIÓN en vez
+        de seguir sin ella en silencio.
   - [x] A1/E2: Read/Grep/Glob solo dentro del proyecto; prohibidas contra la ruta absoluta; sin WebFetch para el
         implementador ni sus subagentes.
   - [x] A2/E3: ningún `git` en el Bash de los agentes; main/master se comprueban antes de integrar y de entregar.

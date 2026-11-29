@@ -288,17 +288,25 @@ class Orquestador:
 
     async def loop_tarea(self, tid: str) -> str:
         t = self.est.tarea(tid)
+        # La prueba propia viene de su columna (la llena solo el planificador) y pasa otra vez por los frenos:
+        # se ejecuta con bash -c, fuera del hook. Si [rutas] cambió desde el plan y ahora la bloquea, la tarea no
+        # sigue sin su criterio: pide DECISIÓN y se quita la prueba, así `responder` la deja seguir sin ella.
+        prueba = prueba_en_worktree(t.get("prueba") or "", self.raiz)   # también las planeadas antes del arreglo
+        bloqueo = frenos.comando_bloqueado(prueba, self.raiz, self.cfg["rutas"]["prohibidas"]) if prueba else None
+        if bloqueo:
+            self.log(f"   ⚠️  la prueba propia de {tid} queda bloqueada: {bloqueo}")
+            self.est.evento(tid, "prueba-bloqueada", f"{prueba}: {bloqueo}")
+            self.est.cambiar(tid, prueba="", nota=(
+                f"los frenos bloquean su prueba propia `{prueba}` ({bloqueo}); responde para seguir sin ella o "
+                "vuelve a planearla"))
+            return "DECISIÓN"
+        prueba_propia = [prueba] if prueba else []
         wt = self.dir / "worktrees" / tid
         rama_t = f"{self.rama}--{tid}"
         async with self.lock:
             retomada = git_ops.crear_worktree(self.raiz, self.rama, wt, rama_t)
             aprobada, retro = self._retomar(tid, wt, rama_t) if retomada else (False, "")
         base = git_ops.git(wt, "rev-parse", "HEAD")
-        # La prueba propia viene de su columna (la llena solo el planificador) y pasa otra vez por los frenos:
-        # se ejecuta con bash -c, fuera del hook.
-        prueba = prueba_en_worktree(t.get("prueba") or "", self.raiz)   # también las planeadas antes del arreglo
-        prueba_propia = [prueba] if prueba and not frenos.comando_bloqueado(
-            prueba, self.raiz, self.cfg["rutas"]["prohibidas"]) else []
 
         def comandos_ahora() -> list[str]:
             # Sin [hecho] pruebas, se detectan en el worktree cada vez: en un repo nuevo tests/ aparece a media tarea.

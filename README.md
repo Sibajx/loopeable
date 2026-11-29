@@ -113,6 +113,7 @@ Perfiles incluidos: `generico`, `python`, `security-suite`, `firmware-esp32`. Un
 | Otro `correr`/`planear` en el mismo proyecto | Sale de inmediato sin tocar tareas, `PARAR` ni worktrees. |
 | Mismo error 2 veces | El vigía propone otro enfoque. 3 veces → 🧱 ESTANCADA. |
 | Ruta prohibida / solo lectura | La herramienta se niega con el motivo; el agente sigue o pide DECISIÓN. |
+| La prueba propia de una tarea toca una ruta prohibida (p. ej. `[rutas]` cambió después de aprobarla) | Al planear se descarta con un evento `prueba-bloqueada`. Al correr, la tarea no sigue sin ella: ❓ DECISIÓN con el comando en la nota, sin gastar sesiones; `loopeable responder` la deja seguir sin esa prueba. |
 | Grep en una carpeta (o sin `path`), `grep -r` o `rg` que leería un archivo prohibido de debajo (p. ej. un `secrets.yaml` versionado) | Se niega con el archivo y se le pide excluirlo con `glob`/`type` (Grep) o `--exclude`/`-g '!…'` (Bash). Grep y `rg` respetan .gitignore; `grep -r` no. |
 | Bash nombra una ruta del repo principal desde un worktree (ruta absoluta o `../`) | Se niega y se le pide usar rutas relativas: así no ensucia el checkout que loopeable integra ni su `.claude/`. |
 | Cualquier `git`, `sudo`, despliegues, publicar paquetes, leer `.env` o variables con credenciales, leer fuera del proyecto, `curl \| sh` | Negados siempre a los agentes. loopeable además comprueba que `main` no se movió antes de integrar y de abrir el PR. |
