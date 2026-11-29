@@ -110,3 +110,35 @@ def test_servir_puerto_ocupado_sale_con_mensaje_y_puerto_0_usa_el_real(tmp_path,
     tablero.servir(tmp_path, 0, abrir=True)
     assert abiertas and ":0/" not in abiertas[0]
     assert abiertas[0] in capsys.readouterr().out
+
+
+def test_guia_cloudflare_access_cuadra_con_el_tablero():
+    """E03: el ejemplo de cloudflared y la unidad del tablero no abren nada fuera de 127.0.0.1 y pasan el Host."""
+    from pathlib import Path
+    dep = Path(__file__).resolve().parent.parent / "despliegue"
+    cfg = re.sub(r"\s*#.*", "", (dep / "cloudflared.yml").read_text())   # sin comentarios
+    servicios = re.findall(r"^\s*-?\s*service:\s*(\S+)", cfg, re.M)
+    assert servicios[-1] == "http_status:404"                         # la última regla no reenvía nada
+    for s in servicios[:-1]:
+        assert re.fullmatch(r"http://(127\.0\.0\.1|localhost):\d+", s), s
+    hosts = re.findall(r"httpHostHeader:\s*(\S+)", cfg)
+    assert hosts and len(hosts) == len(servicios) - 1                 # cada regla al tablero reescribe el Host
+    assert all(tablero._host_sin_puerto(h) in tablero.HOSTS_PERMITIDOS for h in hosts)
+    assert re.search(r"access:\s*\n\s*required:\s*true", cfg)        # cloudflared exige el JWT de Access
+
+    unidad = (dep / "loopeable-tablero@.service").read_text()
+    exec_start = re.search(r"^ExecStart=(.*)$", unidad, re.M).group(1)
+    assert " tablero " in exec_start and "--sin-abrir" in exec_start and "0.0.0.0" not in unidad
+    assert not re.search(r"^User=root", unidad, re.M)
+
+    guia = (dep / "SERVER.md").read_text()
+    for frase in ("Cloudflare Tunnel + Access", "Include → Emails", "httpHostHeader: localhost",
+                  "cloudflared.yml", "loopeable-tablero@.service", "trycloudflare.com"):
+        assert frase in guia, frase
+    assert "--http-host-header" not in guia                           # túnel rápido: sin Access, no se ofrece
+    # El bind no cambió: sigue solo en 127.0.0.1.
+    srv = crear_servidor(Path("."), 0)
+    try:
+        assert srv.server_address[0] == "127.0.0.1"
+    finally:
+        srv.server_close()

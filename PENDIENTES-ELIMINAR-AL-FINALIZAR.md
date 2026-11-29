@@ -233,10 +233,12 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 
 ## 3. Lo que sigue (roadmap acordado)
 
-- [ ] v0.2 — Replaneación a media corrida (tareas nuevas en la bandeja sin reiniciar), tablero web de solo lectura
+- [x] v0.2 — Replaneación a media corrida (tareas nuevas en la bandeja sin reiniciar), tablero web de solo lectura
       detrás de Cloudflare Access, métricas por tarea (costo, vueltas, motivo de rechazo, modelo).
       > [x] E01 (29-nov): replaneación a media corrida hecha; falta el resto de la v0.2.
       > [x] E02 (29-nov): métricas por tarea en estado.db, `ver`, `estado --json` y tablero.
+      > [x] E03 (29-nov): guía de Cloudflare Tunnel + Access en `despliegue/SERVER.md`, `cloudflared.yml` y
+      >     `loopeable-tablero@.service`; el bind sigue en 127.0.0.1. Sin probar contra Cloudflare real.
 - [ ] v0.3 — Fuentes: issues de GitHub con etiqueta `loopeable` y una base de Notion. Aprobar planes y contestar
       decisiones desde el celular (Telegram o comentario "ok" en el PR).
 - [ ] v0.4 — Recetas listas: arreglar CI hasta que pase, subir cobertura, actualizar dependencias una por una,

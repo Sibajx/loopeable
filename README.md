@@ -185,7 +185,9 @@ La imagen trae `gh` para `[entrega] pr`. El token va en el archivo de secretos (
 `GH_TOKEN=…`, con permiso de push y PR solo en ese repo) y el origin tiene que ser HTTPS: `entrada.sh` lo saca del
 entorno y se lo pasa a loopeable por un descriptor, así los agentes nunca lo ven; solo loopeable lo usa para el push y
 el PR. Si prefieres no meter un token al contenedor, deja `pr = false` y sube la rama desde el host.
-Para dejarlo 24/7 en un server con systemd y avisos al celular: [`despliegue/SERVER.md`](despliegue/SERVER.md).
+Para dejarlo 24/7 en un server con systemd y avisos al celular: [`despliegue/SERVER.md`](despliegue/SERVER.md). Ahí
+mismo, paso a paso, el tablero en vivo desde el celular detrás de Cloudflare Tunnel + Access (solo tu correo entra;
+el tablero sigue escuchando solo en 127.0.0.1).
 
 ## Ejemplo: hacer crecer security-suite
 
@@ -219,7 +221,7 @@ decisión, revisor que rechaza, tope de presupuesto y frenos. No gasta nada.
 
 ## Lo que sigue
 
-v0.2 tablero web (la replaneación a media corrida y las métricas por tarea ya están) · v0.3 issues de GitHub y Notion como fuentes, aprobar desde el
+v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 issues de GitHub y Notion como fuentes, aprobar desde el
 celular · v0.4 recetas (arreglar CI, subir cobertura, actualizar dependencias…) y banco de pruebas para comparar
 modelos.
 

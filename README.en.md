@@ -75,7 +75,8 @@ Needs git, Python ≥ 3.11 and Claude credentials (`ANTHROPIC_API_KEY` or `CLAUD
 domains every 45 min, `LOOPEABLE_FIREWALL_REFRESCO`, 0 disables) when anything valuable is nearby — agents have Bash. The image ships `gh` for `[entrega] pr`: put `GH_TOKEN` in the secrets
 file (`LOOPEABLE_AVISOS_ENV`, HTTPS origin); `entrada.sh` hands it to loopeable through a file descriptor, never to
 the agents. For 24/7 on a server with systemd and phone notifications, see
-[`despliegue/SERVER.md`](despliegue/SERVER.md).
+[`despliegue/SERVER.md`](despliegue/SERVER.md); it also walks through viewing the live dashboard from your phone
+behind Cloudflare Tunnel + Access (email policy; the dashboard still listens only on 127.0.0.1).
 
 **Windows:** WSL2 only (on native Windows the command exits with a notice: it needs bash, POSIX signals and git
 worktrees). In an admin PowerShell run `wsl --install`, reboot and open Ubuntu; inside, install git, uv and Claude Code
