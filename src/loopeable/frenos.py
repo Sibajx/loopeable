@@ -19,7 +19,6 @@ from pathlib import Path
 GIT = "git: lo maneja loopeable (ramas, commits, merges y push), nunca un agente"
 
 COMANDOS_PROHIBIDOS = [
-    (r"(?<![\w.-])git(?![\w.-])", GIT),
     (r"\bsudo\b|\bsu\s+-", "sin privilegios de administrador"),
     (r"\brm\s+-[a-z]*r[a-z]*f?\s+(/|~|\$HOME|\.\.)(\s|$|/)", "borrado recursivo fuera del proyecto"),
     (r"(curl|wget)[^|]*\|\s*(ba)?sh", "ejecutar scripts descargados"),
@@ -361,6 +360,147 @@ def _prefijo_fijo(glob: str) -> str:
     return str(Path(*partes)) if partes else "."
 
 
+_GIT = r"(?<![\w.-])git(?![\w.-])"
+# Comandos que corren el que les sigue: tras ellos (y sus opciones) viene otra posición de comando. El valor de cada
+# opción que lo toma se salta (`timeout -s KILL 5 git`, `xargs -n 1 git`, `uv run --extra dev git`).
+_PREFIJOS = {
+    "env": {"-u", "--unset", "-C", "--chdir"}, "time": {"-f", "--format", "-o", "--output"}, "exec": {"-a"},
+    "command": set(), "builtin": set(), "nohup": set(), "setsid": set(), "chronic": set(), "unbuffer": set(),
+    "sudo": {"-u", "-g", "-C", "-h", "-p", "-U", "-r", "-t"}, "doas": {"-u", "-C"},
+    "nice": {"-n", "--adjustment"}, "ionice": {"-c", "-n", "-p", "--class", "--classdata"},
+    "timeout": {"-s", "--signal", "-k", "--kill-after"}, "stdbuf": {"-i", "-o", "-e"},
+    "watch": {"-n", "--interval", "-d", "--differences"}, "strace": {"-o", "-e", "-p", "-s", "-u"},
+    "ltrace": {"-o", "-e", "-p", "-s", "-u"},
+    "xargs": {"-I", "-n", "-P", "-L", "-s", "-d", "-E", "-a", "--arg-file", "--max-args", "--max-procs",
+              "--delimiter", "--replace", "--max-lines", "--max-chars", "--eof", "--process-slot-var"},
+    "parallel": {"-j", "--jobs", "-S", "--sshlogin", "--joblog", "-a", "--arg-file"},
+    "uvx": {"--from", "--with", "--python", "-p", "--index", "--index-url"}, "bunx": set(),
+    "npx": {"-p", "--package", "-c", "--call"},
+}
+# Subcomandos que corren un comando: `uv run`, `poetry run`, `pnpm exec`…
+_SUBPREFIJOS = {("uv", "run"): {"--extra", "--with", "--with-requirements", "--python", "-p", "--group", "--package",
+                                "--directory", "--project", "--env-file", "--index", "--index-url", "--only-group",
+                                "--no-group", "--with-editable"},
+                ("poetry", "run"): set(), ("pipenv", "run"): set(), ("pdm", "run"): set(), ("hatch", "run"): set(),
+                ("pnpm", "exec"): set(), ("pnpm", "dlx"): set(), ("npm", "exec"): {"-c", "--call", "-p"},
+                ("yarn", "dlx"): set(), ("bun", "x"): set(), ("bundle", "exec"): set(), ("cargo", "run"): set()}
+_PALABRAS_SHELL = {"!", "{", "}", "if", "then", "else", "elif", "do", "while", "until", "fi", "done"}
+_SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "busybox", "script"}
+_FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "--exec", "--exec-batch"}
+
+
+def _es_git(palabra: str) -> bool:
+    """Si una palabra en posición de comando corre git: `git`, `/usr/bin/git` o un comodín que el shell expandiría a
+    él (`/usr/bin/g?t`, `g[i]t`, `gi*`, `{git,ls}`); se niega aunque no haya nada que expandir."""
+    for alt in _llaves(palabra):
+        nombre = Path(alt.rstrip("/")).name
+        if nombre == "git" or (re.search(r"[*?\[]", nombre) and fnmatch.fnmatchcase("git", nombre)):
+            return True
+    return False
+
+
+def _sustituciones(texto: str) -> list[str]:
+    """Lo de adentro de cada `$(…)` y `` `…` `` (sus paréntesis anidados incluidos)."""
+    out = []
+    for m in re.finditer(r"\$\(|`", texto):
+        if m.group() == "`":
+            fin = texto.find("`", m.end())
+            out.append(texto[m.end():fin if fin != -1 else len(texto)])
+            continue
+        nivel, i = 1, m.end()
+        while i < len(texto) and nivel:
+            nivel += {"(": 1, ")": -1}.get(texto[i], 0)
+            i += 1
+        out.append(texto[m.end():i - (0 if nivel else 1)])
+    return out
+
+
+def _segmentos(texto: str) -> list[list[str]]:
+    """Las palabras (ya sin comillas) de cada comando simple, partido por ; & | ( ) y saltos de línea."""
+    try:
+        lx = shlex.shlex(texto.replace("\n", " ; "), posix=True, punctuation_chars=";&|()")
+        lx.whitespace_split = True
+        palabras = list(lx)
+    except ValueError:
+        palabras = re.split(r"\s+|(?=[;&|()])|(?<=[;&|()])", texto.replace("\n", ";"))
+    segmentos, actual = [], []
+    for w in palabras:
+        if w and set(w) <= set(";&|()"):
+            segmentos.append(actual)
+            actual = []
+        elif w:
+            actual.append(w)
+    return segmentos + [actual]
+
+
+def ejecuta_git(cmd: str, prof: int = 0) -> bool:
+    """Si el comando corre git: la palabra en posición de comando (al inicio o tras ; | & ( && || $( `, tras
+    asignaciones `X=1`, palabras del shell como `then`/`do`/`!`, y tras prefijos que corren otro comando: env, time,
+    exec, command, xargs, nice, timeout, `uv run`, `find -exec`…), dentro de `bash -c "…"`/`eval`/`<<<`, en
+    cualquier lugar de una sustitución `$(…)`, como valor de una asignación o alias (`G=git`), o como cadena literal
+    de un script (`subprocess.run(['git', …])`, `os.system("git push")`). Nombrar git como argumento
+    (`grep -rn git src`, `ls src/git/`, `pytest -k git`) no cuenta."""
+    if prof > 6:
+        return True                                        # anidado de más: mejor negar
+    if re.search(r"[\[(,={$]\s*['\"]\s*(\S*/)?" + _GIT, cmd) or re.search(r"\$\{[^}]*git(?![\w.-])", cmd):
+        return True
+    if any(re.search(_GIT, s) for s in _sustituciones(cmd)):
+        return True
+    for seg in _segmentos(cmd):
+        if any(re.fullmatch(r"[A-Za-z_][\w-]*=\s*(\S*/)?git(\s.*)?", w, re.S) for w in seg):
+            return True                                    # G=git, alias g=git, X="git push"
+        if _git_en_segmento(seg, prof):
+            return True
+    return False
+
+
+def _git_en_segmento(seg: list[str], prof: int) -> bool:
+    i = 0
+    while i < len(seg):
+        w = seg[i]
+        if w in _PALABRAS_SHELL or re.fullmatch(r"[A-Za-z_]\w*(\[[^]]*\])?\+?=.*", w, re.S):
+            i += 1
+            continue
+        if w.startswith("<<<"):                            # here-string suelto: `<<< "git push"` como entrada
+            return ejecuta_git(w[3:] or (seg[i + 1] if i + 1 < len(seg) else ""), prof + 1)
+        if _es_git(w):
+            return True
+        nombre = Path(w).name
+        resto = seg[i + 1:]
+        if "<<<" in resto:                                 # bash <<< "git push"
+            k = resto.index("<<<")
+            if k + 1 < len(resto) and nombre in _SHELLS | {"eval"} and ejecuta_git(resto[k + 1], prof + 1):
+                return True
+        if nombre in _SHELLS:                              # bash -c "…", sh -lc '…', script -qc "…"
+            k = next((k for k, a in enumerate(resto) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", a)), None)
+            return k is not None and k + 1 < len(resto) and ejecuta_git(resto[k + 1], prof + 1)
+        if nombre == "eval":
+            return ejecuta_git(" ".join(resto), prof + 1)
+        if nombre in ("find", "fd", "fdfind"):
+            for k, a in enumerate(resto):
+                if a in _FIND_EXEC and _git_en_segmento(resto[k + 1:], prof):
+                    return True
+            return False
+        sub = (nombre, resto[0]) if resto else None
+        if sub in _SUBPREFIJOS:
+            valores, i = _SUBPREFIJOS[sub], i + 2
+        elif nombre in _PREFIJOS:
+            valores, i = _PREFIJOS[nombre], i + 1
+        else:
+            return False
+        # Opciones del prefijo (y el valor de las que lo toman), luego `timeout 5`/`nice 10`: un número o duración.
+        while i < len(seg) and seg[i].startswith("-") and seg[i] != "-":
+            if nombre == "env" and seg[i] in ("-S", "--split-string") and i + 1 < len(seg):
+                return ejecuta_git(seg[i + 1], prof + 1)   # env -S "git push"
+            if seg[i] == "--":
+                i += 1
+                break
+            i += 2 if seg[i] in valores and "=" not in seg[i] else 1
+        if nombre == "timeout" and i < len(seg) and re.fullmatch(r"[\d.]+[smhd]?", seg[i]):
+            i += 1
+    return False
+
+
 def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura: list[str] = (),
                       principal: Path | None = None) -> str | None:
     """Motivo para negar un comando de Bash. Desde Bash no se distingue leer de escribir, así que una ruta de
@@ -370,12 +510,12 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
     for patron, motivo in COMANDOS_PROHIBIDOS:
         if re.search(patron, cmd, re.I):
             return motivo
+    if ejecuta_git(cmd):
+        return GIT
     try:
         palabras = shlex.split(cmd, posix=True)
     except ValueError:
         palabras = cmd.split()
-    if any(Path(w).name == "git" for w in palabras):     # "git", g''it, /usr/bin/git
-        return GIT
     previa, expandibles = "", _sin_comillas(cmd)
     for w in palabras:                       # tocar archivos prohibidos desde Bash (cat .env, > .env, cp key …)
         # Cada trozo entre = y < > & (--env-file=.env, 2>secrets). Uno sin / ni . (id_ed25519, secrets) solo cuenta

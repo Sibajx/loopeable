@@ -439,3 +439,19 @@ def test_bash_no_nombra_rutas_fuera_del_proyecto(tmp_path, monkeypatch):
                 "PATH=/usr/bin:$PATH make", f"cat {raiz}/README.md", "cat ./src/../README.md", "echo hi > /dev/null",
                 "python -c 'print(1)' < /dev/stdin"]:
         assert not n(cmd), cmd
+
+
+def test_git_se_mira_en_posicion_de_comando():
+    # Un comodín que el shell expande a git se niega; nombrar git como argumento (un patrón, una carpeta) no.
+    for cmd in ["/usr/bin/g?t push origin main", "/usr/bin/g[i]t status", "/usr/bin/gi* log", "/usr/bin/{git,ls} x",
+                "g\\it push", "time git log", "xargs -n 1 git", "timeout -s KILL 5 git push", "nice -n 5 git log",
+                "uv run --extra dev git status", "find . -exec git add {} +", "bash -c 'cd x && git push'",
+                "sh -lc \"ls; git push\"", "eval 'git push'", "bash <<< 'git push'", "G=git; $G push", "alias g=git",
+                "\"$(which git)\" push", "echo `git log`", "if true; then git push; fi", "cd src\ngit status",
+                "python -c \"import os; os.system('git push')\"",
+                "python3 -c \"import subprocess; subprocess.run(['git', 'push'])\""]:
+        assert negar("Bash", {"command": cmd}) == frenos.GIT, cmd
+    for cmd in ["python -m pytest tests -k git", "ls src/git/", "grep -rn git src", "echo 'usa git' > notas.txt",
+                "uv run pytest -k git", "timeout 60 pytest -k git", "grep -rn 'git status' docs", "mkdir git",
+                "find . -name '*.py' -exec grep -l git {} +"]:
+        assert not negar("Bash", {"command": cmd}), cmd
