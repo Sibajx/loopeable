@@ -177,7 +177,7 @@ arrancar, porque cada tarea corre en un worktree del repo entero y el agente y l
 | `[modelos]` | modelo por rol: planificador, implementador, revisor, integrador, vigía, subagentes | Opus para planear y revisar, Sonnet para implementar, Haiku para el vigía |
 | `[rutas]` | `prohibidas` (ni leer ni escribir: secretos), `solo_lectura` (CI, .git; también vale para Bash), `permitidas`. Globs como en .gitignore: uno sin `/` (`**/secrets*`) atrapa el nombre o una carpeta dentro del proyecto (o, fuera, bajo lo que comparte con él), nunca las de arriba; `*` no cruza `/` | secretos · CI · .git · `.claude/`, `.mcp.json`, `CLAUDE.md` y `loopeable.toml` siempre |
 | `[puertas]` | `aprobar_plan`, `seguridad` (ruta a security-suite), `bloquear_en` | sí · apagada · 🔴 |
-| `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`; la única llave es `{fecha}` y el resultado tiene que ser un nombre de rama válido para git: sin espacios, `..`, `~`, `:`…), `pr` (push de la rama + PR en borrador con `gh`; en Docker pon `GH_TOKEN` en el archivo de secretos, con el origin por HTTPS), `subir_tags` (con `pr`, sube también los tags de puntos de control `loopeable/<rama>/<Txx>`) | `loopeable/{fecha}` · no · no |
+| `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`; la única llave es `{fecha}` y el resultado tiene que ser un nombre de rama válido para git: sin espacios, `..`, `~`, `:`…), `pr` (push de la rama + PR en borrador con `gh`; en Docker pon `GH_TOKEN` en el archivo de secretos; un origin SSH de GitHub se sube por HTTPS), `subir_tags` (con `pr`, sube también los tags de puntos de control `loopeable/<rama>/<Txx>`) | `loopeable/{fecha}` · no · no |
 | `[cuenta]` | `modo`: `plan` (tu suscripción; los "$" son equivalente de API) o `api` (la key de `api_env`, p. ej. los créditos de API de Max/Ultra/Team); `plan`: free/pro/max/ultra/team/enterprise, para sugerir límites y avisar (Free no incluye Claude Code: solo `api`) | `plan` |
 | `[notion]` | `token_env` (NOMBRE de la variable con el token de la integración; el token nunca va en el toml) y `base` (id o URL de la base de datos); solo se usan con `"notion"` en `fuentes` | vacíos |
 | `[control]` | `pr` y `pr_autores` (logins de GitHub; obligatorio con `pr = true`), `telegram` (necesita `telegram_token_env` y `telegram_chat` de `[avisos]`), `espera_horas` (cuánto espera `correr` tu orden si solo quedan PROPUESTA o DECISIÓN; 0 = corta como antes) | apagado · 2 |
@@ -247,7 +247,8 @@ un dominio que rota de IP; dominios propios en `LOOPEABLE_DOMINIOS_EXTRA`:
 PROYECTO=$PWD docker compose -f ~/loopeable/docker/compose.yml run --rm loopeable correr
 ```
 La imagen trae `gh` para `[entrega] pr`. El token va en el archivo de secretos (`LOOPEABLE_AVISOS_ENV`, una línea
-`GH_TOKEN=…`, con permiso de push y PR solo en ese repo) y el origin tiene que ser HTTPS: `entrada.sh` lo saca del
+`GH_TOKEN=…`, con permiso de push y PR solo en ese repo). Si el origin es SSH de GitHub (`git@github.com:…`), ese
+push va por HTTPS con el token (`pushInsteadOf` solo en ese comando; la config del repo no cambia). `entrada.sh` saca el token del
 entorno y se lo pasa a loopeable por un descriptor, así los agentes nunca lo ven; solo loopeable lo usa para el push y
 el PR. Si prefieres no meter un token al contenedor, deja `pr = false` y sube la rama desde el host.
 Para dejarlo 24/7 en un server con systemd y avisos al celular: [`despliegue/SERVER.md`](despliegue/SERVER.md). Ahí

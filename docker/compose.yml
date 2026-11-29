@@ -24,8 +24,8 @@ services:
     # NTFY_URL, ver entrada.sh): la variable que pongas en [avisos] ntfy_env tiene que estar en esa lista
     # (recomendado: NTFY_URL). Si usas otro nombre, define en el archivo LOOPEABLE_SECRETOS_AVISOS con todos los
     # nombres separados por espacios (el del token de Telegram y el tuyo de ntfy).
-    # GH_TOKEN (para [entrega] pr) también va en este archivo y siempre pasa por el descriptor. El origin del
-    # repo tiene que ser HTTPS: en el contenedor no hay llaves SSH.
+    # GH_TOKEN (para [entrega] pr) también va en este archivo y siempre pasa por el descriptor. En el contenedor no
+    # hay llaves SSH: un origin SSH de GitHub se sube por HTTPS con el token (solo en ese push).
     env_file:
       - path: ${LOOPEABLE_AVISOS_ENV:-/dev/null}
         required: false

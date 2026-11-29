@@ -1104,10 +1104,12 @@ class Orquestador:
         if not shutil.which("gh"):
             return "no hay `gh`: sube la rama a mano"
         env = avisos.entorno_gh()
-        # Con token (Docker: llega por el descriptor de entrada.sh) el push por HTTPS se autentica con gh, solo en
-        # este comando; sin token, git y gh usan tu configuración de siempre (llave SSH, keyring de gh).
-        cred = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"] \
-            if "GH_TOKEN" in env else []
+        # Con token (Docker: llega por el descriptor de entrada.sh) el push va por HTTPS y se autentica con gh, solo
+        # en este comando: un origin SSH de GitHub (el del repo del host montado) se reescribe a HTTPS con
+        # pushInsteadOf, sin tocar la config del repo. Sin token, git y gh usan tu configuración de siempre.
+        cred = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
+                "-c", "url.https://github.com/.pushInsteadOf=git@github.com:",
+                "-c", "url.https://github.com/.pushInsteadOf=ssh://git@github.com/"] if "GH_TOKEN" in env else []
         try:
             # Los tags de puntos de control son locales: solo suben con `[entrega] subir_tags`.
             patron = f"refs/tags/{git_ops.nombre_punto(self.rama, '*')}"

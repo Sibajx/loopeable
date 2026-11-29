@@ -1564,3 +1564,45 @@ def test_credencial_vencida_401_es_freno_de_la_corrida_no_intento(tmp_path):
     from loopeable.ia import es_limite
     assert es_limite("", status=403) and es_limite("API Error: 401 authentication_error")
     assert not es_limite("API Error: 413 request too large", status=413)
+
+
+@pytest.mark.parametrize("token", ["ghp-prueba", ""])
+def test_entregar_pr_con_token_push_por_https_con_gh_y_sin_token_como_siempre(tmp_path, monkeypatch, token):
+    # Docker: /trabajo es el repo del host y su origin suele ser SSH. Con token, el push se reescribe a HTTPS y se
+    # autentica con gh solo en ese comando; gh recibe el mismo env. Sin token no se agrega nada. Sin red: el push
+    # se intercepta y gh es falso.
+    from types import SimpleNamespace
+    from loopeable import avisos
+    r = tmp_path / "p"
+    r.mkdir()
+    sh(r, "git", "init", "-q", "-b", "main")
+    sh(r, "git", "remote", "add", "origin", "git@github.com:x/y.git")
+    (r / ".loopeable").mkdir()
+    (r / ".loopeable" / "TABLERO.md").write_text("tablero")
+    monkeypatch.setattr(avisos, "_SECRETOS", {"GH_TOKEN": token} if token else {})
+    binarios = tmp_path / "bin"
+    binarios.mkdir()
+    visto = tmp_path / "gh-token"
+    (binarios / "gh").write_text(f'#!/bin/sh\nprintf %s "$GH_TOKEN" > {visto}\necho https://github.com/x/y/pull/1\n')
+    (binarios / "gh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{binarios}{os.pathsep}{os.environ['PATH']}")
+    pushes = []
+    real = git_ops.git
+    monkeypatch.setattr(git_ops, "git", lambda cwd, *a, **k: pushes.append((a, k)) or "" if "push" in a
+                        else real(cwd, *a, **k))
+    falso = SimpleNamespace(raiz=r, protegidas={}, rama="loopeable/x", dir=r / ".loopeable",
+                            cfg={"objetivo": "o", "entrega": {"subir_tags": False}})
+    assert "pull/1" in Orquestador.entregar_pr(falso)
+    (args, kw), = pushes
+    cred = list(args[:args.index("push")])
+    assert visto.read_text() == token                                   # gh pr create, con el mismo env
+    if not token:
+        assert cred == [] and "GH_TOKEN" not in kw["env"]
+        return
+    assert kw["env"]["GH_TOKEN"] == token
+    assert cred[:4] == ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"]
+    assert real(r, *cred, "remote", "get-url", "--push", "origin") == "https://github.com/x/y.git"
+    sh(r, "git", "remote", "set-url", "origin", "ssh://git@github.com/x/y.git")
+    assert real(r, *cred, "remote", "get-url", "--push", "origin") == "https://github.com/x/y.git"
+    assert subprocess.run(["git", "-C", str(r), "config", "--get-regexp", "^url\\."],
+                          capture_output=True).returncode == 1          # la config del repo no cambia
