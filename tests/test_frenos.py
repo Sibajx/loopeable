@@ -63,6 +63,22 @@ def test_hook_devuelve_deny():
     assert asyncio.run(h({"tool_name": "Bash", "tool_input": {"command": "ls"}}, None, {})) == {}
 
 
+def test_hook_niega_si_falla_y_tilde_de_usuario_inexistente(monkeypatch):
+    # un `~usuario` que no existe hacía lanzar a expanduser y el CLI dejaba pasar la acción sin freno (fail-open)
+    assert "prohibida" in negar("Bash", {"command": "cp ~nadiezz/x y; head -c 999 .env.local"})
+    assert "prohibida" in negar("Read", {"file_path": "~nadiezz/.env"})
+    assert negar("Read", {"file_path": "~nadiezz/a"}) is None
+    negadas = []
+    h = frenos.hook(Path("/proy"), RUTAS, lambda herr, motivo, quien: negadas.append(motivo))
+
+    def revienta(*a):
+        raise RuntimeError("x")
+    monkeypatch.setattr(frenos, "decidir", revienta)
+    r = asyncio.run(h({"tool_name": "Read", "tool_input": {"file_path": "a"}}, None, {}))
+    assert r["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert negadas and "RuntimeError" in negadas[0]
+
+
 def test_hook_dice_quien_pidio_la_accion():
     # para saber si el hook frena también a los subagentes: el SDK manda agent_id/agent_type solo dentro de uno
     negadas = []

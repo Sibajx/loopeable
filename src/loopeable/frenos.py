@@ -39,7 +39,10 @@ COMANDOS_PROHIBIDOS = [
 
 
 def _resolver(ruta: str, raiz: Path) -> Path:
-    p = Path(ruta).expanduser()
+    try:
+        p = Path(ruta).expanduser()
+    except RuntimeError:  # `~usuario` que no existe: bash lo deja literal, como ruta relativa
+        p = Path(ruta)
     return (p if p.is_absolute() else raiz / p).resolve()
 
 
@@ -391,8 +394,12 @@ def hook(raiz: Path, rutas: dict, al_negar=None, principal: Path | None = None):
     subagente que pidió la acción (el SDK manda agent_id/agent_type solo dentro de un subagente) o "" si fue el
     agente principal de la sesión. `principal`: el repo principal cuando `raiz` es un worktree suyo."""
     async def pre_tool_use(entrada, tool_use_id, contexto):
-        motivo = decidir(entrada.get("tool_name", ""), entrada.get("tool_input", {}) or {}, raiz, rutas,
-                         principal)
+        # Fail-closed: si el hook falla, el CLI deja pasar la acción sin freno; mejor negarla.
+        try:
+            motivo = decidir(entrada.get("tool_name", ""), entrada.get("tool_input", {}) or {}, raiz, rutas,
+                             principal)
+        except Exception as e:
+            motivo = f"no pude evaluar la acción ({type(e).__name__}); se niega por seguridad"
         if not motivo:
             return {}
         if al_negar:
