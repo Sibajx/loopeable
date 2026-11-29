@@ -150,6 +150,19 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
         llega a los agentes.
 - [ ] Atender los hallazgos MEDIA/BAJA de la misma auditoría (reporte local del dueño, fuera del repo).
       Ya mitigado: `verificar` corre las pruebas sin variables de credenciales en el entorno.
+  - [x] Tablero en vivo: contra DNS rebinding responde 403 si el Host no es `127.0.0.1` o `localhost` (con o sin
+        puerto); manda `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` y una CSP estricta (el
+        script de la página va por hash sha256). El túnel tiene que reescribir el Host: en cloudflared
+        `originRequest: httpHostHeader: localhost` (o `--http-host-header localhost`); ejemplo en `despliegue/SERVER.md`.
+  - [x] Imagen Docker: instala desde `uv.lock` con `uv sync --frozen --no-dev --no-editable` en `/opt/venv` (sin
+        re-resolver ni pytest); bases con etiqueta exacta `python:3.12.12-slim-bookworm` y `uv:0.9.5` (el digest
+        `@sha256:` queda por fijar a mano, los pasos están en el Dockerfile); `.dockerignore` deja fuera `.git`,
+        `.github`, `.venv`, `.loopeable`, `loopeable.toml` y secretos (`.env*`, `*.pem`, `*.key`, llaves SSH, también
+        con `**/`).
+  - [x] `[avisos] ntfy_env`: la URL de ntfy puede venir de una variable de entorno; `guardar_secretos` la guarda en
+        memoria y la retira del entorno (igual que el token de Telegram), y `config` avisa si `ntfy` está escrita en
+        `loopeable.toml`.
+  - [ ] `.github/workflows/**`: lo atiende el dueño a mano (los agentes no tocan `.github/`).
 
 ## 2. Limitaciones conocidas de la v0.1
 
