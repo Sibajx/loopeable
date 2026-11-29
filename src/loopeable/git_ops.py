@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import fnmatch
+import functools
+import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -11,26 +14,115 @@ class ErrorGit(RuntimeError):
     pass
 
 
+class ErrorConfigGit(ErrorGit):
+    """La config local del repo trae claves que harían correr comandos a git (un filtro, un textconv, un driver de
+    merge…): el orquestador lo convierte en Freno de la corrida entera."""
+
+
 # Sin hooks ni fsmonitor del repo: un agente pudo dejar uno en .git/hooks y correría fuera de los frenos al hacer
 # commit, merge o checkout.
 SIN_HOOKS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
 
+# Claves de config que hacen que git ejecute un comando (o cargue otra config que lo haga). En .git/config las puede
+# plantar un agente desde Bash; un `filter.x.clean` más `* filter=x` en .gitattributes corre en el `git add -A` de
+# loopeable, fuera de los frenos. Git guarda en minúsculas la sección y la clave (no la subsección).
+PELIGROSAS = re.compile(
+    r"^(filter\..+\.(clean|smudge|process)|diff\..+\.(textconv|command)|diff\.external|merge\..+\.driver"
+    r"|core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor|pager\..+"
+    r"|gpg\.(.+\.)?program|include\.path|includeif\..+|alias\..+|remote\..+\.(uploadpack|receivepack))$")
+CREDENCIAL = re.compile(r"^credential\.(.+\.)?helper$")
+# Git LFS con sus valores de siempre (`git lfs install`): llama al binario git-lfs y nada más.
+LFS = {"filter.lfs.clean": "git-lfs clean -- %f", "filter.lfs.smudge": "git-lfs smudge -- %f",
+       "filter.lfs.process": "git-lfs filter-process", "filter.lfs.required": "true"}
+# Lo único que se hereda de tu config global y del sistema (las demás no se leen, ver entorno()): safe.directory
+# (Docker lo pone en la del sistema), tu gitignore global y LFS con sus valores de siempre.
+HEREDABLES = re.compile(r"^(safe\.directory|core\.excludesfile|filter\.lfs\..+)$")
+# Subcomandos que no corren filtros, textconv, drivers ni editores: no pagan la revisión de la config local.
+SIN_REVISAR = {"rev-parse", "config", "branch", "tag", "ls-files", "ls-tree", "rev-list", "merge-base", "log"}
 
-def git(cwd: Path, *args, check: bool = True, env: dict | None = None) -> str:
-    r = subprocess.run(["git", "-C", str(cwd), *SIN_HOOKS, *args], capture_output=True, text=True, env=env)
+
+def entorno(env: dict | None = None, config_global: bool = False) -> dict:
+    """El entorno de cada git de loopeable: sin tu config global ni la del sistema (GIT_CONFIG_GLOBAL=/dev/null,
+    GIT_CONFIG_NOSYSTEM=1). La identidad de los commits llega con -c. `config_global`: el push la necesita (tus
+    credenciales, SSH, insteadOf)."""
+    e = dict(os.environ if env is None else env)
+    if not config_global:
+        e["GIT_CONFIG_NOSYSTEM"], e["GIT_CONFIG_GLOBAL"] = "1", "/dev/null"
+    return e
+
+
+@functools.cache
+def heredadas() -> tuple[str, ...]:
+    """`-c clave=valor` de HEREDABLES tal como están en tu config global y del sistema."""
+    out: list[str] = []
+    for alcance in ("--system", "--global"):
+        try:
+            r = subprocess.run(["git", "config", alcance, "--includes", "-z", "--get-regexp", HEREDABLES.pattern],
+                               capture_output=True, text=True, cwd="/", timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for item in r.stdout.split("\0") if r.returncode == 0 else []:
+            clave, _, valor = item.partition("\n")
+            if clave and (not clave.startswith("filter.") or LFS.get(clave) == valor):
+                out += ["-c", f"{clave}={valor}"]
+    return tuple(out)
+
+
+def _leer_config(cwd: Path, alcance: str) -> list[tuple[str, str]]:
+    r = subprocess.run(["git", "-C", str(cwd), "config", alcance, "--no-includes", "-z", "--get-regexp", "."],
+                       capture_output=True, text=True, env=entorno())
+    return [(c, v) for c, _, v in (i.partition("\n") for i in r.stdout.split("\0")) if c]
+
+
+def config_peligrosa(cwd: Path) -> list[str]:
+    """Claves de la config local de cwd (y de su config.worktree, si el repo la usa) que harían correr un comando."""
+    claves = _leer_config(cwd, "--local")
+    if any(c == "extensions.worktreeconfig" and v.lower() in ("true", "yes", "on", "1") for c, v in claves):
+        claves += _leer_config(cwd, "--worktree")
+    malas = []
+    for clave, valor in claves:
+        if LFS.get(clave) == valor:
+            continue
+        if PELIGROSAS.match(clave) or (CREDENCIAL.match(clave) and valor.strip()[:1] in ("!", "/")):
+            malas.append(clave)
+    return sorted(set(malas))
+
+
+def exigir_config_segura(cwd: Path):
+    if malas := config_peligrosa(cwd):
+        raise ErrorConfigGit(
+            f"la config local de git en {cwd} trae claves que harían correr comandos al hacer add, commit o merge "
+            f"({', '.join(malas)[:500]}): loopeable no corre git ahí. Pudo plantarlas un agente: revísalas en "
+            f".git/config y bórralas con `git config --local --unset <clave>` antes de reanudar")
+
+
+def _subcomando(args: tuple) -> str:
+    i = 0
+    while i < len(args) and args[i] == "-c":
+        i += 2
+    return args[i] if i < len(args) else ""
+
+
+def git(cwd: Path, *args, check: bool = True, env: dict | None = None, config_global: bool = False) -> str:
+    if _subcomando(args) not in SIN_REVISAR:
+        exigir_config_segura(cwd)
+    r = subprocess.run(["git", "-C", str(cwd), *SIN_HOOKS, *heredadas(), *args], capture_output=True, text=True,
+                       env=entorno(env, config_global))
     if check and r.returncode != 0:
         raise ErrorGit(f"git {' '.join(args)}: {(r.stderr or r.stdout).strip()[:800]}")
     return r.stdout.strip()
 
 
 def es_repo(raiz: Path) -> bool:
-    return subprocess.run(["git", "-C", str(raiz), "rev-parse", "--git-dir"], capture_output=True).returncode == 0
+    return subprocess.run(["git", "-C", str(raiz), *heredadas(), "rev-parse", "--git-dir"], capture_output=True,
+                          env=entorno()).returncode == 0
 
 
 def subcarpeta(raiz: Path) -> str:
     """Ruta de raiz dentro de su repo ("" si es la raíz). Un worktree es del repo entero, así que el agente y las
     pruebas correrían en su raíz y no en la subcarpeta: loopeable no lo soporta."""
-    r = subprocess.run(["git", "-C", str(raiz), "rev-parse", "--show-prefix"], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", str(raiz), *heredadas(), "rev-parse", "--show-prefix"], capture_output=True,
+                       text=True, env=entorno())
     return r.stdout.strip().rstrip("/") if r.returncode == 0 else ""
 
 
@@ -56,8 +148,10 @@ def excluir_carpeta_estado(raiz: Path):
 
 def cambios_sin_commit(raiz: Path) -> list[str]:
     """Líneas de `git status --porcelain`, sin contar .loopeable/ (es de loopeable, no del proyecto)."""
-    r = subprocess.run(["git", "-C", str(raiz), *SIN_HOOKS, "status", "--porcelain", "--untracked-files=normal",
-                        "--", ".", ":(exclude).loopeable"], capture_output=True, text=True)
+    exigir_config_segura(raiz)
+    r = subprocess.run(["git", "-C", str(raiz), *SIN_HOOKS, *heredadas(), "status", "--porcelain",
+                        "--untracked-files=normal", "--", ".", ":(exclude).loopeable"], capture_output=True, text=True,
+                       env=entorno())
     if r.returncode != 0:
         raise ErrorGit(f"git status: {(r.stderr or r.stdout).strip()[:800]}")
     return r.stdout.rstrip().splitlines()      # sin strip(): el espacio inicial dice "no está en el índice"
@@ -196,9 +290,10 @@ def descartar(wt: Path, base: str):
 
 def traer_base(wt: Path, base: str) -> list[str]:
     """Mezcla la rama de integración dentro del worktree. Devuelve los archivos en conflicto (vacío = limpio)."""
-    r = subprocess.run(["git", "-C", str(wt), *SIN_HOOKS, "-c", "user.name=loopeable",
+    exigir_config_segura(wt)
+    r = subprocess.run(["git", "-C", str(wt), *SIN_HOOKS, *heredadas(), "-c", "user.name=loopeable",
                         "-c", "user.email=loopeable@localhost", "merge", "--no-edit", "-q", base],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, env=entorno())
     if r.returncode == 0:
         return []
     return git(wt, "diff", "--name-only", "--diff-filter=U").splitlines() or ["(merge falló)"]

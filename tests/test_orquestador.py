@@ -2111,3 +2111,26 @@ def test_es_control_en_cualquier_nivel():
         assert git_ops.es_control(ruta), ruta
     for ruta in ["src/claude.py", "docs/github.md", ".gitignore", "README.md", "src/agents.md", ".claudeignore"]:
         assert not git_ops.es_control(ruta), ruta
+
+
+def test_config_git_plantada_no_arranca_y_frena_la_corrida(tmp_path):
+    """Un filtro en .git/config más `* filter=x` correría en el `git add -A` de loopeable: no arranca, y si aparece a
+    media corrida, freno() corta la corrida entera sin ejecutarlo."""
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
+    testigo = tmp_path / "TESTIGO"
+    sh(r, "git", "config", "filter.x.clean", f"touch {testigo}; cat")
+    (r / ".gitattributes").write_text("* filter=x\n")
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    with pytest.raises(SystemExit, match="filter.x.clean"):
+        orq.preparar()
+    orq.soltar_candado()
+    sh(r, "git", "config", "--unset", "filter.x.clean")
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    orq.preparar()
+    assert orq.freno() is None
+    sh(r, "git", "config", "filter.x.clean", f"touch {testigo}; cat")
+    assert "filter.x.clean" in orq.freno()
+    with pytest.raises(git_ops.ErrorConfigGit):
+        git_ops.hay_cambios(r)
+    orq.soltar_candado()
+    assert not testigo.exists()

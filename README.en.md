@@ -146,7 +146,8 @@ itself fails, the action is denied.
 **What it covers:** honest mistakes by an agent working in good faith — a habitual `git push`, `cat .env` to "check
 the config", editing `loopeable.toml`, `CLAUDE.md`, `.claude/` or `.github/workflows/`, reading outside the project,
 `npm publish`, `wrangler deploy`. That's what agents actually do, and they get denied with the reason.
-`loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json` and `.git/` are always read-only, in subfolders too
+`loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json`, `.gitattributes` and `.git/` are always read-only, in
+subfolders too
 (`sub/.claude/`); `.github/workflows/` (and `sub/.github/workflows/`) only by default (your own `[rutas]
 solo_lectura` replaces it), and the rest of `.github/` (`dependabot.yml`, `CODEOWNERS`…) can be edited.
 **Control files:** even if an agent writes them anyway (with a crafted command, or because you loosened the list), a
@@ -155,6 +156,14 @@ task whose change touches `loopeable.toml`, `.claude`, `.mcp.json`, `CLAUDE.md`,
 it becomes ❓ DECISIÓN with the list, and the work stays on its branch. `loopeable responder T03 "ok"` integrates that
 exact content; any other answer redoes it from scratch with your note. Delivery (`[entrega] pr`) won't push a control
 file changed by a loopeable commit without your OK either.
+**loopeable's own git:** runs without the repo's hooks or fsmonitor and without your global or system config
+(`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`); from those it only inherits `safe.directory`,
+`core.excludesFile` and Git LFS with its standard values, and its commit identity goes on the command line. The
+`[entrega] pr` push does use your config (credentials, SSH). Before every add, commit, merge or checkout it checks the
+repo's local config (`.git/config` and `config.worktree`): if it has a key that would run a command
+(`filter.*.clean|smudge|process`, `diff.*.textconv|command`, `merge.*.driver`, `core.sshCommand|editor|pager|askPass`,
+`credential.helper` with `!`, `include.path`, `includeIf`, `alias.*`…), it won't start, or it stops the run, with the
+list and how to remove them. Your own alias or editor in the local config stops it too: move it to your global config.
 From Bash, a path outside the project (absolute, with `~`, `$HOME`, `$XDG_CONFIG_HOME` or `..`) is denied even if
 the file doesn't exist; only system paths pass: `/usr`, `/bin`, `/sbin`, `/lib*`, `/opt`, `/etc` (minus `shadow`,
 `sudoers`, ssh host keys and `ssl/private`), `/proc/self` (minus `environ`, `mem`, `root` and `cwd`) and the parts of

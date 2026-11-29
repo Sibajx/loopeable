@@ -930,8 +930,9 @@ def _nombra_principal(cmd: str, raiz: Path, principal: Path) -> str | None:
 # carga en cada sesión (.claude/, .mcp.json, CLAUDE.md). Los nombres sin `/` valen en cualquier nivel; para carpetas,
 # `*/**/.claude/**` atrapa sub/.claude/settings.json (el SDK lo carga si una sesión corre en sub/) solo dentro del
 # proyecto: con `**/` al inicio también miraría la ruta absoluta y un proyecto bajo ~/.claude/ quedaría bloqueado.
+# .gitattributes (en cualquier nivel) elige qué filtro, textconv o driver de merge corre git sobre cada archivo.
 SIEMPRE_SOLO_LECTURA = [".git", ".git/**", "**/.git/**", "loopeable.toml", ".claude/**", "*/**/.claude/**",
-                        ".mcp.json", "CLAUDE.md"]
+                        ".mcp.json", "CLAUDE.md", ".gitattributes"]
 
 
 def decidir(herramienta: str, entrada: dict, raiz: Path, rutas: dict, principal: Path | None = None,

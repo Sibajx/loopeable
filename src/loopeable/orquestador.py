@@ -213,6 +213,13 @@ class Orquestador:
             git_ops.exigir_intactas(self.raiz, self.protegidas)
         except git_ops.ErrorProtegidas as e:
             return str(e)
+        # Un filtro, textconv o driver plantado en .git/config correría en el próximo add, commit o merge: se corta
+        # la corrida entera (las tareas en curso ya fallan en su git, ver git_ops.git).
+        try:
+            git_ops.exigir_config_segura(self.raiz)
+        except git_ops.ErrorConfigGit as e:
+            self.corte = str(e)
+            return self.corte
         return None
 
     def _fuera_de_rama(self, actual: str) -> str:
@@ -351,6 +358,10 @@ class Orquestador:
                              "loopeable desde la raíz del repo (-C a la raíz, con loopeable.toml ahí) o haz de esta "
                              "carpeta su propio repo.")
         self.tomar_candado()                           # antes de tocar estado, PARAR o worktrees
+        try:                                           # antes de cualquier add, checkout o merge
+            git_ops.exigir_config_segura(self.raiz)
+        except git_ops.ErrorConfigGit as e:
+            raise SystemExit(f"No arranco: {e}") from None
         git_ops.excluir_carpeta_estado(self.raiz)
         versionado = git_ops.estado_versionado(self.raiz, self.rama)
         if versionado:                                 # antes de cualquier checkout, que pisaría o borraría estado.db
@@ -981,8 +992,9 @@ class Orquestador:
                     git_ops.git(wt, "merge", "--abort", check=False)
                     git_ops.descartar(wt, antes)
                     raise
-                marcadores = subprocess.run(["git", "-C", str(wt), "grep", "-nE", "^(<<<<<<<|>>>>>>>)( |$)"],
-                                            capture_output=True, text=True).stdout
+                marcadores = subprocess.run(["git", "-C", str(wt), *git_ops.heredadas(), "grep", "-nE",
+                                             "^(<<<<<<<|>>>>>>>)( |$)"], capture_output=True, text=True,
+                                            env=git_ops.entorno()).stdout
                 ok, _ = await asyncio.to_thread(verificar, wt, comandos, timeout)
                 if r.error or (r.datos or {}).get("estado") != "LISTO" or marcadores or not ok:
                     git_ops.git(wt, "merge", "--abort", check=False)
@@ -1277,7 +1289,10 @@ class Orquestador:
             # Los tags de puntos de control son locales: solo suben con `[entrega] subir_tags`.
             patron = f"refs/tags/{git_ops.nombre_punto(self.rama, '*')}"
             tags = [f"{patron}:{patron}"] if self.cfg["entrega"]["subir_tags"] else []
-            git_ops.git(self.raiz, *cred, "push", "--no-follow-tags", "-u", "origin", self.rama, *tags, env=env)
+            # El push sí lee tu config global y del sistema (credenciales, SSH, insteadOf): no corre filtros ni
+            # textconv, y la config local del repo se revisa igual antes de correrlo.
+            git_ops.git(self.raiz, *cred, "push", "--no-follow-tags", "-u", "origin", self.rama, *tags, env=env,
+                        config_global=True)
             cuerpo = (self.dir / "TABLERO.md").read_text()
             r = subprocess.run(["gh", "pr", "create", "--draft", "--head", self.rama, "--title",
                                 f"loopeable: {self.cfg['objetivo'][:60]}", "--body", cuerpo],

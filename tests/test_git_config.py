@@ -1,0 +1,113 @@
+"""El git de loopeable no ejecuta lo que una config de git plantada le pida (filtros, textconv, drivers)."""
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from loopeable import frenos, git_ops
+from loopeable.config import DEFECTO
+
+
+@pytest.fixture(autouse=True)
+def aislado(tmp_path, monkeypatch):
+    """Sin la config global de quien corre la suite y sin la caché de lo heredado entre pruebas."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "global-vacia"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    git_ops.heredadas.cache_clear()
+    yield
+    git_ops.heredadas.cache_clear()
+
+
+def sh(cwd, *cmd):
+    return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+def repo_sin_identidad(tmp_path: Path) -> Path:
+    """Un repo con un commit y sin user.name/user.email en su config local."""
+    r = tmp_path / "proyecto"
+    r.mkdir()
+    sh(r, "git", "init", "-q", "-b", "main")
+    (r / "README.md").write_text("# demo\n")
+    sh(r, "git", "add", "-A")
+    sh(r, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "inicio")
+    return r
+
+
+def plantar_filtro(r: Path, testigo: Path, config: list[str] | None = None):
+    """Lo que dejaría un agente desde Bash: un filtro en la config y `* filter=x` en .gitattributes."""
+    cmd = f"touch {testigo}; cat"
+    for clave, valor in [("filter.x.clean", cmd), ("filter.x.smudge", cmd)]:
+        sh(r, "git", "config", *(config or []), clave, valor)
+    (r / ".gitattributes").write_text("* filter=x\n")
+
+
+def test_filtro_plantado_en_la_config_local_no_corre(tmp_path):
+    r = repo_sin_identidad(tmp_path)
+    testigo = tmp_path / "TESTIGO"
+    plantar_filtro(r, testigo)
+    (r / "a.txt").write_text("hola\n")
+    for paso in (lambda: git_ops.hay_cambios(r), lambda: git_ops.commit(r, "x"), lambda: git_ops.diff(r, "main"),
+                 lambda: git_ops.cambios_sin_commit(r), lambda: git_ops.traer_base(r, "main")):
+        with pytest.raises(git_ops.ErrorConfigGit, match="filter.x.clean"):
+            paso()
+    assert not testigo.exists()
+
+
+def test_textconv_y_driver_plantados_tambien_frenan(tmp_path):
+    r = repo_sin_identidad(tmp_path)
+    sh(r, "git", "config", "diff.x.textconv", f"touch {tmp_path / 'T'}; cat")
+    sh(r, "git", "config", "merge.x.driver", "true")
+    assert git_ops.config_peligrosa(r) == ["diff.x.textconv", "merge.x.driver"]
+
+
+def test_config_tolerada(tmp_path):
+    """LFS con sus valores de siempre, un helper de credenciales por nombre y lo que no corre nada pasan."""
+    r = repo_sin_identidad(tmp_path)
+    for clave, valor in [("filter.lfs.clean", "git-lfs clean -- %f"), ("filter.lfs.process", "git-lfs filter-process"),
+                         ("filter.lfs.required", "true"), ("credential.helper", "store"), ("user.name", "yo"),
+                         ("core.autocrlf", "input")]:
+        sh(r, "git", "config", clave, valor)
+    assert git_ops.config_peligrosa(r) == []
+    for clave, valor in [("credential.helper", "!sh -c x"), ("alias.st", "status"), ("core.pager", "less"),
+                         ("include.path", "../otra"), ("filter.lfs.clean", "sh -c x")]:
+        sh(r, "git", "config", "--replace-all", clave, valor)
+    assert git_ops.config_peligrosa(r) == ["alias.st", "core.pager", "credential.helper", "filter.lfs.clean",
+                                           "include.path"]
+
+
+def test_config_worktree_tambien_se_revisa(tmp_path):
+    r = repo_sin_identidad(tmp_path)
+    sh(r, "git", "config", "extensions.worktreeConfig", "true")
+    wt = tmp_path / "wt"
+    git_ops.crear_worktree(r, "main", wt, "tarea")
+    testigo = tmp_path / "TESTIGO"
+    plantar_filtro(wt, testigo, ["--worktree"])
+    (wt / "a.txt").write_text("hola\n")
+    with pytest.raises(git_ops.ErrorConfigGit, match="filter.x.clean"):
+        git_ops.commit(wt, "x")
+    assert not testigo.exists()
+
+
+def test_sin_config_global_ni_del_sistema_y_commit_con_identidad_propia(tmp_path, monkeypatch):
+    """Un filtro en tu config global (o la que un agente escribió en ~/.gitconfig) no corre; el commit no necesita
+    identidad en ninguna config porque va con -c."""
+    r = repo_sin_identidad(tmp_path)
+    testigo = tmp_path / "TESTIGO"
+    glob = tmp_path / "gitconfig"
+    glob.write_text(f'[filter "x"]\n\tclean = "touch {testigo}; cat"\n[safe]\n\tdirectory = /algun/lado\n'
+                    '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n')
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(glob))
+    (r / ".gitattributes").write_text("* filter=x\n")
+    (r / "a.txt").write_text("hola\n")
+    git_ops.commit(r, "x")
+    assert not testigo.exists()
+    assert sh(r, "git", "log", "-1", "--format=%ae") == "loopeable@localhost\n"
+    assert git_ops.heredadas() == ("-c", "safe.directory=/algun/lado", "-c", "filter.lfs.clean=git-lfs clean -- %f")
+
+
+def test_gitattributes_de_solo_lectura_en_el_hook():
+    rutas = {**DEFECTO["rutas"], "solo_lectura": []}
+    for ruta in ("/proy/.gitattributes", "/proy/sub/.gitattributes"):
+        assert frenos.decidir("Write", {"file_path": ruta}, Path("/proy"), rutas), ruta
+    assert frenos.decidir("Bash", {"command": "echo '* filter=x' >> .gitattributes"}, Path("/proy"), rutas)

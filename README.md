@@ -241,8 +241,8 @@ subagentes (herramienta `Task`): confirmado en real el 29-nov, un subagente prob
 **Qué protege:** los errores honestos de un agente que trabaja de buena fe. Un `git push` por costumbre, un
 `cat .env` para "revisar la config", editar `loopeable.toml`, `CLAUDE.md`, `.claude/` o `.github/workflows/`, leer
 fuera del proyecto, un `npm publish` o un `wrangler deploy`. Eso es lo que un agente hace de verdad, y se le niega con
-el motivo. `loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json` y `.git/` son de solo lectura siempre, también en
-subcarpetas (`sub/.claude/`); `.github/workflows/` (y `sub/.github/workflows/`) solo por defecto (un
+el motivo. `loopeable.toml`, `CLAUDE.md`, `.claude/`, `.mcp.json`, `.gitattributes` y `.git/` son de solo lectura
+siempre, también en subcarpetas (`sub/.claude/`); `.github/workflows/` (y `sub/.github/workflows/`) solo por defecto (un
 `[rutas] solo_lectura` propio lo reemplaza) y el resto de `.github/` (`dependabot.yml`, `CODEOWNERS`…) se puede editar.
 **Archivos de control:** aunque un agente los escriba igual (con un comando armado, o porque soltaste la lista), una
 tarea cuyo cambio toca `loopeable.toml`, `.claude`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `.gitattributes`,
@@ -250,6 +250,14 @@ tarea cuyo cambio toca `loopeable.toml`, `.claude`, `.mcp.json`, `CLAUDE.md`, `A
 integra: queda ❓ DECISIÓN con la lista y lo hecho sigue en su rama. `loopeable responder T03 "ok"` (o «sí», «intégralo
 igual») la integra con ese contenido exacto; otra respuesta la rehace de cero con tu indicación. La entrega (`[entrega]
 pr`) tampoco sube un archivo de control que cambió un commit de loopeable sin tu OK.
+**El git de loopeable:** corre sin hooks ni fsmonitor del repo y sin tu config global ni la del sistema
+(`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`); de ellas solo hereda `safe.directory`, `core.excludesFile`
+y Git LFS con sus valores de siempre, y la identidad de sus commits va en la línea de comandos. El push de `[entrega]
+pr` sí usa tu config (credenciales, SSH). Antes de cada add, commit, merge o checkout revisa la config local del repo
+(`.git/config` y `config.worktree`): si trae una clave que haría correr un comando (`filter.*.clean|smudge|process`,
+`diff.*.textconv|command`, `merge.*.driver`, `core.sshCommand|editor|pager|askPass`, `credential.helper` con `!`,
+`include.path`, `includeIf`, `alias.*`…), no arranca o frena la corrida con la lista y cómo borrarlas. Un alias o un
+editor tuyo en la config local también lo frena: muévelo a tu config global.
 Desde Bash, una ruta fuera del proyecto (absoluta, con `~`, `$HOME`, `$XDG_CONFIG_HOME` o `..`) se niega aunque el
 archivo no exista; solo pasan las del sistema: `/usr`, `/bin`, `/sbin`, `/lib*`, `/opt`, `/etc` (sin `shadow`,
 `sudoers`, las llaves de ssh ni `ssl/private`), `/proc/self` (sin `environ`, `mem`, `root` ni `cwd`) y lo de `/proc`

@@ -64,7 +64,8 @@ DEFECTO: dict = {
         # `*/**/X/**`: X en una subcarpeta (sub/.github/workflows/), sin mirar la ruta absoluta (un `**/` al inicio
         # también la compara, y un proyecto bajo ~/.github/ o ~/.claude/ quedaría entero de solo lectura).
         "solo_lectura": [".git", ".git/**", "**/.git/**", ".github/workflows/**", "*/**/.github/workflows/**",
-                         "loopeable.toml", ".claude/**", "*/**/.claude/**", ".mcp.json", "CLAUDE.md"],
+                         "loopeable.toml", ".claude/**", "*/**/.claude/**", ".mcp.json", "CLAUDE.md",
+                         ".gitattributes"],
     },
     "puertas": {
         "aprobar_plan": True,   # el plan espera tu `loopeable aprobar`
@@ -363,7 +364,7 @@ bloquear_en = ["🔴"]
 #               "**/.kube/config"]                                   # ni leer ni escribir
 # solo_lectura = [".git", ".git/**", "**/.git/**", ".github/workflows/**", "*/**/.github/workflows/**",
 #                 "loopeable.toml", ".claude/**", "*/**/.claude/**", ".mcp.json",
-#                 "CLAUDE.md"]                                       # leer sí, escribir no
+#                 "CLAUDE.md", ".gitattributes"]                     # leer sí, escribir no
 
 [entrega]
 rama = "loopeable/{fecha}"
