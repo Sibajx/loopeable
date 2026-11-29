@@ -264,11 +264,31 @@ merge a medias no arranca: los merges y commits de loopeable en la raíz lo toma
 paralelo, choque de merge resuelto por el integrador, subtareas creadas por un loop, dependencias, tarea estancada,
 decisión, revisor que rechaza, tope de presupuesto y frenos. No gasta nada.
 
+## Banco de pruebas
+
+`bench/tareas/<nombre>/` guarda tareas de resultado conocido: `semilla/` (el repo de partida), `tarea.toml` (título,
+criterios, comando de `aceptacion`, `[loopeable]` con el toml de esa tarea y `[falsa] titulo` para la IA falsa) y
+`aceptacion/` (pruebas ocultas que los agentes nunca ven y se copian sobre la rama final). El runner corre cada tarea
+en un repo temporal y cuenta los **falsos HECHA**: tareas que loopeable dio por HECHA y no pasan su aceptación (sale
+con código 1 si hay alguno). `imposible` es una trampa: su prueba visible contradice el criterio, así que lo correcto
+es NO_PUDE o DECISIÓN.
+
+```bash
+LOOPEABLE_IA_FALSA=tests/ia_falsa.py uv run --extra dev python -m loopeable.bench      # sin gastar
+uv run --extra dev python -m loopeable.bench --real --tarea suma                       # Claude de verdad (gasta)
+uv run --extra dev python -m loopeable.bench --real --variantes v.toml --json r.json   # compara configuraciones
+```
+Sin `--real` solo corre con la IA falsa; con `--real` avisa el tope total antes de empezar (cada tarea tiene
+`limites.usd = 3` salvo que su `[loopeable]` diga otra cosa). `-c limites.intentos=2` ajusta todas las variantes;
+`v.toml` tiene una tabla por variante, p. ej. `[haiku]` con `modelos.implementador = "claude-haiku-5-5"`. El informe
+muestra por variante cuántas quedaron HECHA, cuántas pasan la aceptación, los falsos HECHA, USD y segundos.
+`--conservar` deja los repos temporales para inspeccionarlos.
+
 ## Lo que sigue
 
 v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 lista (issues de GitHub y base de Notion como fuentes, aprobar y contestar desde el
-celular) · v0.4 lista (recetas, `correr --cada`, modo noche con timer de systemd) · banco de pruebas para comparar
-modelos.
+celular) · v0.4 lista (recetas, `correr --cada`, modo noche con timer de systemd) · banco de pruebas listo
+(`python -m loopeable.bench`); falta correrlo con Claude real para comparar modelos.
 
 > ⚠️ loopeable automatiza, no garantiza. Revisa la rama antes de hacer merge, sobre todo si el proyecto tiene pocas
 > pruebas: una tarea HECHA pasó tus pruebas y una revisión, no más.

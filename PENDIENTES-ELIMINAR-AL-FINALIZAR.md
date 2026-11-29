@@ -258,6 +258,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       para medir que nunca dé por HECHA una tarea que no pasó y para comparar modelos. Más perfiles. Estimado de
       costo del plan antes de aprobar. Puntos de control (tag por tarea). Varios repos en una corrida. Motor
       "interno" con Stop hook para loops cortos dentro de la sesión.
+      > [x] E09 (29-nov): banco de pruebas (`bench/tareas/`: suma, contrato, imposible) y runner
+      >     `python -m loopeable.bench` (falsos HECHA, variantes, `--real` explícito). Sin correr con Claude real.
 
 ## 4. Integración con security-suite
 

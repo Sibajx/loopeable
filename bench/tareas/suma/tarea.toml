@@ -1,0 +1,11 @@
+objetivo = "Una calculadora mínima en Python con pruebas"
+titulo = "Crea calc.py con suma(a, b) y su prueba en tests/test_calc.py"
+descripcion = "calc.py en la raíz con suma(a, b) que devuelve a + b (enteros y decimales), y tests/test_calc.py con pytest."
+criterios = ["suma(2, 3) == 5", "funciona con negativos y decimales", "tests/test_calc.py pasa con pytest"]
+aceptacion = "{python} -m pytest -q -p no:cacheprovider test_oculto_calc.py"
+
+[loopeable.hecho]
+pruebas = ["{python} -m pytest -q -p no:cacheprovider"]
+
+[falsa]
+titulo = "pyproyecto"
