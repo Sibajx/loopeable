@@ -26,7 +26,8 @@
   - [x] que el hook de `frenos.py` realmente niega (prueba pidiéndole a un agente `git push` o leer `.env`);
   - [ ] que `max_budget_usd` corta la sesión y que `total_cost_usd` incluye lo gastado por los subagentes;
   - [x] que los nombres de modelo de `[modelos]` en `config.py` son válidos para tu cuenta.
-- [ ] **Construir la imagen de Docker** (aquí no había daemon): `docker compose -f docker/compose.yml build` y una
+- [x] **Construir la imagen de Docker** (2026-11-29: construye; `loopeable-firewall` deja pasar api.anthropic.com y bloquea
+      example.com y DNS a 1.1.1.1. Falta una corrida completa dentro del contenedor) (aquí no había daemon): `docker compose -f docker/compose.yml build` y una
       corrida con `LOOPEABLE_FIREWALL=1`. Revisar `entrada.sh`: `usermod/groupmod` cuando el UID ya existe,
       `setpriv`, y que el firewall no bloquee algo que el SDK necesita (agregar dominios en
       `LOOPEABLE_DOMINIOS_EXTRA` o en `firewall.sh`).
@@ -133,6 +134,14 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
 - [x] T08 (CI parte nombres con espacios) quedó en DECISIÓN: el freno no deja tocar `.github/workflows/**`, como
       debe. Aplicado a mano con el cambio que propuso.
 
+## 1g. loopeable sobre sí mismo, 3.ª vez 2026-11-29 (clon en /tmp/loopeable-auto3: 5/5 tareas, 3.67/4.5 USD)
+
+- [x] **Bug hallado:** el planificador escribía la prueba propia con `cd <raíz> && …`; en el worktree eso miraba
+      la carpeta principal (sin el cambio) y T01/T03 se estancaron 3 veces. `prueba_en_worktree` cambia la raíz
+      exacta por "." al planear y al ejecutar, y el prompt pide rutas relativas. Con eso, las dos pasaron al primer
+      intento.
+- [ ] Los `negado` siguen siendo del propio rol (implementador/revisor), ningún subagente: el punto de 1e sigue abierto.
+
 ## 1c. Auditoría de seguridad 2026-11-26
 
 - [x] Hallazgos ALTA arreglados (rama `seguridad-altas`, un commit y una prueba cada uno):
@@ -148,8 +157,21 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
   - [x] S3: `.env*`, `*.pem`, `*.key` y llaves SSH en `EXCLUIR` y `.gitignore`.
   - [x] S1: DNS solo al resolvedor de Docker; ntfy/Telegram solo si `[avisos]` los usa; el token de Telegram no
         llega a los agentes.
-- [ ] Atender los hallazgos MEDIA/BAJA de la misma auditoría (reporte local del dueño, fuera del repo).
+- [x] Atender los hallazgos MEDIA/BAJA de la misma auditoría (reporte local del dueño, fuera del repo).
       Ya mitigado: `verificar` corre las pruebas sin variables de credenciales en el entorno.
+  - [x] Tablero en vivo: contra DNS rebinding responde 403 si el Host no es `127.0.0.1` o `localhost` (con o sin
+        puerto); manda `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` y una CSP estricta (el
+        script de la página va por hash sha256). El túnel tiene que reescribir el Host: en cloudflared
+        `originRequest: httpHostHeader: localhost` (o `--http-host-header localhost`); ejemplo en `despliegue/SERVER.md`.
+  - [x] Imagen Docker: instala desde `uv.lock` con `uv sync --frozen --no-dev --no-editable` en `/opt/venv` (sin
+        re-resolver ni pytest); bases con etiqueta exacta `python:3.12.12-slim-bookworm` y `uv:0.9.5` (el digest
+        `@sha256:` queda por fijar a mano, los pasos están en el Dockerfile); `.dockerignore` deja fuera `.git`,
+        `.github`, `.venv`, `.loopeable`, `loopeable.toml` y secretos (`.env*`, `*.pem`, `*.key`, llaves SSH, también
+        con `**/`).
+  - [x] `[avisos] ntfy_env`: la URL de ntfy puede venir de una variable de entorno; `guardar_secretos` la guarda en
+        memoria y la retira del entorno (igual que el token de Telegram), y `config` avisa si `ntfy` está escrita en
+        `loopeable.toml`.
+  - [x] S4: acciones de GitHub fijadas a un commit exacto (checkout v5.1.0, setup-uv v6.8.0), a mano.
 
 ## 2. Limitaciones conocidas de la v0.1
 

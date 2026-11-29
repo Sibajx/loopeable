@@ -2,10 +2,17 @@
 
 Solo escucha en 127.0.0.1 y solo lee .loopeable/estado.db: no puede cambiar nada de la corrida.
 Para verla desde el celular, ponla detrás de un túnel con Cloudflare Access (ver despliegue/SERVER.md).
+
+Contra DNS rebinding, solo responde si el encabezado Host es 127.0.0.1 o localhost (con o sin puerto); si no, 403.
+Por eso el túnel tiene que reescribir el Host: en cloudflared, `originRequest: httpHostHeader: localhost` en el
+ingress, o `--http-host-header localhost` en la línea de comandos.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
+import re
 import time
 import tomllib
 import webbrowser
@@ -72,6 +79,36 @@ tick();setInterval(tick,3000);
 </script></body></html>"""
 
 
+def _csp(pagina: str) -> str:
+    """CSP restrictiva: el único script permitido es el <script> en línea de la página, por su hash sha256."""
+    m = re.search(r"<script>(.*?)</script>", pagina, re.S)
+    hashes = ""
+    if m:
+        digest = base64.b64encode(hashlib.sha256(m.group(1).encode()).digest()).decode()
+        hashes = f" 'sha256-{digest}'"
+    return (f"default-src 'none'; script-src{hashes}; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; "
+            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+CSP = _csp(PAGINA)
+HOSTS_PERMITIDOS = ("127.0.0.1", "localhost")
+ENCABEZADOS_SEGURIDAD = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": CSP,
+}
+
+
+def _host_sin_puerto(host: str | None) -> str:
+    """'LocalHost:8787' -> 'localhost'; '[::1]:8787' -> '[::1]'. Vacío si no hay Host."""
+    host = (host or "").strip().lower()
+    if host.startswith("["):
+        fin = host.find("]")
+        return host[: fin + 1] if fin != -1 else host
+    return host.rsplit(":", 1)[0] if ":" in host else host
+
+
 def datos(raiz: Path) -> dict:
     est = Estado(raiz / ".loopeable")
     tope, modo = None, "plan"
@@ -90,26 +127,41 @@ def datos(raiz: Path) -> dict:
             "eventos": est.eventos(limite=40), "ahora": time.time()}
 
 
+class Manejador(BaseHTTPRequestHandler):
+    raiz: Path  # la fija crear_servidor() en una subclase
+
+    def do_GET(self):
+        # Antes que nada, el Host: una página ajena con DNS rebinding llega con su propio nombre de dominio.
+        if _host_sin_puerto(self.headers.get("Host")) not in HOSTS_PERMITIDOS:
+            self.send_error(403)
+            return
+        if self.path.startswith("/estado.json"):
+            cuerpo, tipo = json.dumps(datos(self.raiz), ensure_ascii=False).encode(), "application/json"
+        elif self.path in ("/", "/index.html"):
+            cuerpo, tipo = PAGINA.encode(), "text/html; charset=utf-8"
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Cache-Control", "no-store")
+        for k, v in ENCABEZADOS_SEGURIDAD.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(cuerpo)
+
+    def log_message(self, *a):
+        pass
+
+
+def crear_servidor(raiz: Path, puerto: int) -> ThreadingHTTPServer:
+    """Servidor del tablero sobre 127.0.0.1 (puerto 0 = uno libre). No lo arranca: eso es serve_forever()."""
+    manejador = type("ManejadorTablero", (Manejador,), {"raiz": raiz})
+    return ThreadingHTTPServer(("127.0.0.1", puerto), manejador)
+
+
 def servir(raiz: Path, puerto: int = 8787, abrir: bool = True):
-    class Manejador(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if self.path.startswith("/estado.json"):
-                cuerpo, tipo = json.dumps(datos(raiz), ensure_ascii=False).encode(), "application/json"
-            elif self.path in ("/", "/index.html"):
-                cuerpo, tipo = PAGINA.encode(), "text/html; charset=utf-8"
-            else:
-                self.send_error(404)
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", tipo)
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(cuerpo)
-
-        def log_message(self, *a):
-            pass
-
-    srv = ThreadingHTTPServer(("127.0.0.1", puerto), Manejador)
+    srv = crear_servidor(raiz, puerto)
     url = f"http://127.0.0.1:{puerto}/"
     print(f"Tablero en {url}  (Ctrl+C para cerrarlo; la corrida sigue aunque lo cierres)")
     if abrir:
@@ -121,3 +173,5 @@ def servir(raiz: Path, puerto: int = 8787, abrir: bool = True):
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        srv.server_close()

@@ -1,0 +1,60 @@
+"""Avisos: la URL de ntfy como secreto (ntfy_env). Sin red: urlopen se sustituye por un falso."""
+import pytest
+
+from loopeable import avisos
+from loopeable.config import DEFECTO, PLANTILLA, _mezclar, avisos_plan
+
+URL = "https://ntfy.example/tema-secreto"
+
+
+@pytest.fixture
+def enviados(monkeypatch):
+    monkeypatch.setattr(avisos, "_SECRETOS", {})
+    monkeypatch.delenv("LOOPEABLE_FD_SECRETOS", raising=False)
+    monkeypatch.delenv("X", raising=False)
+    lista = []
+    monkeypatch.setattr(avisos.urllib.request, "urlopen", lambda req, timeout=0: lista.append(req))
+    return lista
+
+
+def test_ntfy_env_gana_sobre_ntfy(monkeypatch, enviados):
+    monkeypatch.setenv("X", URL)
+    avisos.avisar({"avisos": {"ntfy_env": "X", "ntfy": "https://otro.example/x"}}, "t", "hola")
+    assert [r.full_url for r in enviados] == [URL]
+    assert enviados[0].get_method() == "POST"
+
+
+def test_guardar_secretos_retira_la_variable(monkeypatch, enviados):
+    monkeypatch.setenv("X", URL)
+    cfg = {"avisos": {"ntfy_env": "X"}}
+    avisos.guardar_secretos(cfg)
+    assert "X" not in avisos.os.environ
+    avisos.avisar(cfg, "t", "hola")
+    assert [r.full_url for r in enviados] == [URL]
+    assert avisos.hosts(cfg["avisos"]) == ["ntfy.example"]
+
+
+def test_hosts_con_ntfy_env_y_con_ntfy(monkeypatch, enviados):
+    monkeypatch.setenv("X", URL)
+    assert avisos.hosts({"ntfy_env": "X"}) == ["ntfy.example"]      # como root, antes de entrada.sh
+    assert avisos.hosts({"ntfy": URL}) == ["ntfy.example"]
+    assert avisos.hosts({}) == []
+
+
+def test_sin_ntfy_no_manda_nada(monkeypatch, enviados):
+    avisos.avisar({"avisos": {}}, "t", "hola")
+    avisos.avisar({"avisos": {"ntfy_env": "X", "ntfy": ""}}, "t", "hola")   # X no existe
+    assert enviados == []
+
+
+def test_defecto_y_plantilla_tienen_ntfy_env():
+    assert DEFECTO["avisos"]["ntfy_env"] == ""
+    assert "ntfy_env" in PLANTILLA
+
+
+def test_avisos_plan_recomienda_ntfy_env_sin_mostrar_la_url():
+    cfg = _mezclar(DEFECTO, {"avisos": {"ntfy": URL}})
+    textos = [t for t in avisos_plan(cfg) if "ntfy_env" in t]
+    assert len(textos) == 1
+    assert URL not in textos[0] and "tema-secreto" not in textos[0]
+    assert not any("ntfy" in t for t in avisos_plan(DEFECTO))

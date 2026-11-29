@@ -90,7 +90,7 @@ loopeable parar                   # alto limpio
 | `[puertas]` | `aprobar_plan`, `seguridad` (ruta a security-suite), `bloquear_en` | sí · apagada · 🔴 |
 | `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`), `pr` (push de la rama + PR en borrador con `gh`) | `loopeable/{fecha}` · no |
 | `[cuenta]` | `modo`: `plan` (tu suscripción; los "$" son equivalente de API) o `api` (la key de `api_env`, p. ej. los créditos de API de Max/Ultra/Team); `plan`: free/pro/max/ultra/team/enterprise, para sugerir límites y avisar (Free no incluye Claude Code: solo `api`) | `plan` |
-| `[avisos]` | `ntfy`, `telegram_token_env`, `telegram_chat` | apagados |
+| `[avisos]` | `ntfy_env` (recomendado: NOMBRE de la variable con la URL de ntfy, que es un secreto; en Docker va en `LOOPEABLE_SECRETOS_AVISOS`), `ntfy` (URL escrita en el toml, no recomendado), `telegram_token_env`, `telegram_chat` | apagados |
 
 Perfiles incluidos: `generico`, `python`, `security-suite`, `firmware-esp32`. Uno propio es un `.md` con secciones
 `## Contexto` y `## Revisión`.
