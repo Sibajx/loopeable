@@ -48,7 +48,7 @@ tope de presupuesto, reanudar. Bugs que salieron (el prompt completo para arregl
 - [x] 4. No se registra el motivo de cada rechazo (revisor / seguridad / pruebas) en eventos ni en el tablero. → `1d71467`
 - [x] 5. La verificación crea __pycache__/.pytest_cache y se commitean (el revisor lo rechazó). → `914643f`
 - [x] 6. Las pruebas se detectan una sola vez al arrancar; en repo vacío no incluyen pytest. → `98cfdd1`
-- [x] 7. Si .loopeable/ quedó versionado, mover la bandeja deja el árbol sucio y la siguiente corrida no arranca. → `98cf27d`
+- [x] 7. Si .loopeable/ quedó versionado, mover la bandeja deja el árbol sucio y la siguiente corrida no arranca. → `98cf27d` (R03, 29-nov: ahora no arranca si está versionado; sacarlo solo en la rama perdía estado.db)
 - [x] 8. Revisión proporcional: un .gitignore costó 1.25 USD en 3 intentos por revisar siempre con Opus + 3 subagentes. → `c161126`
 - Decisiones tomadas al arreglarlos (rama `arreglos-corrida-real`), revisar:
   - [ ] `usd_minimo_sesion` se recorta a `usd` si el tope total es menor (si no, nada correría nunca).

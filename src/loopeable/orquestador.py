@@ -167,18 +167,16 @@ class Orquestador:
             raise SystemExit(f"{self.raiz} no es un repo de git: loopeable necesita git para aislar y deshacer.")
         self.tomar_candado()                           # antes de tocar estado, PARAR o worktrees
         git_ops.excluir_carpeta_estado(self.raiz)
+        versionado = git_ops.estado_versionado(self.raiz, self.rama)
+        if versionado:                                 # antes de cualquier checkout, que pisaría o borraría estado.db
+            raise SystemExit(f".loopeable/ está versionado en {', '.join(versionado)}: al cambiar de rama git pisaría "
+                             "o borraría .loopeable/estado.db (tareas, gasto, rama). Sácalo de git en esa rama sin "
+                             "borrar tus archivos: `git rm -r --cached .loopeable && git commit -m \"saca .loopeable\"`.")
         if git_ops.sucio(self.raiz):
             raise SystemExit("Hay cambios sin commit. Haz commit (incluido loopeable.toml) antes de correr loopeable.")
         self.protegidas = git_ops.shas(self.raiz)       # main/master tal como estaban: se comprueban al integrar
         git_ops.preparar_rama(self.raiz, self.rama)
         self.est.poner_meta("rama", self.rama)
-        try:
-            fuera = git_ops.sacar_estado_de_git(self.raiz)
-            if fuera:
-                self.log(f"🧹 .loopeable/ estaba en git ({len(fuera)} archivos); lo saqué con un commit en {self.rama} "
-                         "(main no se toca). Ya está en .git/info/exclude.")
-        except git_ops.ErrorGit as e:
-            self.log(f"⚠️  {e}")
         for t in self.est.todas():                     # una corrida anterior se cortó a la mitad
             if t["estado"] == "EN_CURSO":
                 self.est.cambiar(t["id"], estado="PENDIENTE", intentos=0)

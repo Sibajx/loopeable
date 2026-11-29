@@ -357,23 +357,36 @@ def test_pruebas_se_detectan_en_el_worktree(tmp_path):
     assert any("pytest -q" in p for p in prompts[1:])                    # el implementador ve las pruebas nuevas
 
 
-def test_loopeable_versionado_sale_de_git_sin_tocar_main(tmp_path):
+def test_loopeable_versionado_no_arranca_ni_pierde_estado_db(tmp_path):
     r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}])
-    sh(r, "git", "add", "-A")                                  # el usuario versionó la bandeja sin querer
-    sh(r, "git", "commit", "-qm", "con bandeja")
+    Estado(r / ".loopeable").poner_meta("gasto_previo", "1")     # `loopeable estado` creó estado.db antes del commit
+    sh(r, "git", "add", "-A")                                  # el usuario versionó .loopeable sin querer
+    sh(r, "git", "commit", "-qm", "con estado")
     main_antes = sh(r, "git", "rev-parse", "main")
+    with pytest.raises(SystemExit, match="versionado en main"):
+        correr(r)
+    assert sh(r, "git", "branch", "--show-current").strip() == "main"     # no cambió de rama
+    assert sh(r, "git", "rev-parse", "main") == main_antes
+    assert Estado(r / ".loopeable").meta("gasto_previo") == "1"            # estado.db intacto
+    # con .loopeable fuera de git, corre, y volver a main y a la rama ya no pisa estado.db
+    sh(r, "git", "rm", "-r", "-q", "--cached", ".loopeable")
+    sh(r, "git", "commit", "-qm", "saca .loopeable")
     res, est = correr(r)
     assert estados(est) == {"escribe a.txt uno": "HECHA"}
-    assert sh(r, "git", "status", "--porcelain") == ""
-    assert sh(r, "git", "rev-parse", "main") == main_antes   # main intacto
-    assert sh(r, "git", "ls-files", ".loopeable") == ""      # fuera de git en la rama de integración
-    assert "saca .loopeable de git" in sh(r, "git", "log", "--oneline", res["rama"])
-    # la siguiente corrida arranca (antes: "Hay cambios sin commit")
-    (r / ".loopeable" / "bandeja" / "mas.md").write_text(
-        'x\n```json\n{"tareas": [{"titulo": "escribe b.txt dos", "prioridad": 2, "descripcion": "d", "criterios": ["c"]}]}\n```\n')
-    res, est = correr(r)
-    assert estados(est)["escribe b.txt dos"] == "HECHA"
-    assert sh(r, "git", "status", "--porcelain") == ""
+    sh(r, "git", "checkout", "-q", "main")
+    sh(r, "git", "checkout", "-q", res["rama"])
+    est = Estado(r / ".loopeable")
+    assert estados(est) == {"escribe a.txt uno": "HECHA"} and est.meta("rama") == res["rama"]
+
+
+def test_estado_versionado_en_la_rama_de_integracion(tmp_path):
+    r = repo(tmp_path, [])
+    sh(r, "git", "checkout", "-qb", "loopeable/vieja")
+    sh(r, "git", "add", "-A")
+    sh(r, "git", "commit", "-qm", "con bandeja")
+    sh(r, "git", "checkout", "-q", "main")
+    assert git_ops.estado_versionado(r, "loopeable/vieja") == ["loopeable/vieja"]
+    assert git_ops.estado_versionado(r, "loopeable/otra") == []
 
 
 def test_revision_proporcional_al_cambio(tmp_path):

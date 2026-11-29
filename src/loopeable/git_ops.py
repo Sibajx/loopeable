@@ -55,18 +55,16 @@ def sucio(raiz: Path) -> bool:
     return bool(cambios_sin_commit(raiz))
 
 
-def sacar_estado_de_git(raiz: Path) -> list[str]:
-    """Si .loopeable/ quedó versionado (p. ej. un `git add -A` antes de la primera corrida), lo saca del índice
-    con un commit en la rama actual. Devuelve los archivos que salieron. Nunca en main/master."""
-    archivos = git(raiz, "ls-files", ".loopeable").splitlines()
-    if not archivos:
-        return []
-    if git(raiz, "branch", "--show-current") in ("main", "master"):
-        raise ErrorGit("no saco .loopeable de git en main/master: corre loopeable en su rama de integración")
-    git(raiz, "rm", "-r", "-q", "--cached", ".loopeable")
-    git(raiz, "-c", "user.name=loopeable", "-c", "user.email=loopeable@localhost",
-        "commit", "-q", "-m", "loopeable: saca .loopeable de git")
-    return archivos
+def estado_versionado(raiz: Path, rama: str) -> list[str]:
+    """Dónde está versionado .loopeable/: el índice actual y la rama de integración si ya existe. Si lo está, un
+    checkout pisa o borra el estado.db ignorado (tareas, gasto, rama) con la copia del commit, o lo quita."""
+    donde = []
+    if git(raiz, "ls-files", "--", ".loopeable"):
+        donde.append(git(raiz, "branch", "--show-current") or "HEAD")
+    if git(raiz, "rev-parse", "--verify", "-q", f"refs/heads/{rama}", check=False) and \
+            git(raiz, "ls-tree", "-r", "--name-only", f"refs/heads/{rama}", "--", ".loopeable") and rama not in donde:
+        donde.append(rama)
+    return donde
 
 
 def preparar_rama(raiz: Path, rama: str):

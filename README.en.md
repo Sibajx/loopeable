@@ -47,8 +47,9 @@ paths not to touch, gates, notifications), writes `loopeable.toml`, shows the pl
 
 CLI: `iniciar` (template) · `planear` · `aprobar todas` · `correr` · `estado` · `ver T03` · `responder T03 "..."` ·
 `reintentar` · `parar` · `pruebas`. New information? Drop another `.md` in `.loopeable/bandeja/` and run again.
-Commit your project before creating `.loopeable/bandeja/` (if `.loopeable/` ends up in git, loopeable removes it
-with a commit on its own branch, never on `main`).
+Commit your project before creating `.loopeable/bandeja/` (if `.loopeable/` ends up in git, loopeable refuses to
+start, since switching branches would overwrite or delete `.loopeable/estado.db`; run
+`git rm -r --cached .loopeable && git commit` on that branch).
 
 Needs git, Python ≥ 3.11 and Claude credentials (`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` from
 `claude setup-token`). Run agents inside Docker (`docker/`, sandboxed, optional egress firewall) when anything

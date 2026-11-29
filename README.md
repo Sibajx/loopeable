@@ -133,7 +133,8 @@ git add -A && git commit -qm inicio            # primero el commit: .loopeable/ 
 mkdir -p .loopeable/bandeja && echo "- calc.py con suma y resta, y tests/test_calc.py con pytest" > .loopeable/bandeja/ideas.md
 loopeable correr && git log --oneline --all
 ```
-Si `.loopeable/` ya había quedado versionado, loopeable lo saca de git con un commit en su rama (nunca en `main`).
+Si `.loopeable/` quedó versionado, loopeable no arranca: al cambiar de rama git pisaría o borraría
+`.loopeable/estado.db`. Sácalo de git en esa rama con `git rm -r --cached .loopeable && git commit`.
 
 ## Pruebas
 
