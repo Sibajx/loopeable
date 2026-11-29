@@ -95,6 +95,7 @@ class Orquestador:
         self.callar_vacia = False                   # --cada: sin aviso final si la vuelta no tuvo nada que hacer
         self.corte: str | None = None               # límite de uso o error de la API: frena la corrida entera
         self.sin_saldo: str | None = None           # una sesión no alcanzó su tope útil: no se lanzan más tareas
+                                                    # (las ya en curso siguen con su propio mínimo)
         self.reservado = 0.0                        # suma de los topes de las sesiones en curso
         self._saldo: tuple | None = None            # (loop, asyncio.Condition) que avisa al liberar una reserva
         self.protegidas: dict[str, str] = {}
@@ -196,11 +197,12 @@ class Orquestador:
                      permitidos: list[str] | None = None) -> ia.Resultado:
         # Cada sesión reserva su tope al arrancar y lo libera al terminar, así N loops en paralelo no se pasan del
         # restante. Si lo libre no da el mínimo útil, espera a que otra sesión libere; si ninguna tiene reserva,
-        # no alcanza: Freno y no se lanzan más tareas (cerrar limpio en vez de abrir sesiones que no avanzan).
+        # no alcanza: Freno para esta tarea y correr() no lanza más (cerrar limpio en vez de abrir sesiones que no
+        # avanzan). Las demás tareas en curso siguen con su propio mínimo: lo que a esta no le alcanza a otra sí.
         cond = self._cond_saldo()
         async with cond:
             while True:
-                motivo = self.freno() or self.sin_saldo
+                motivo = self.freno()
                 if motivo:
                     raise Freno(motivo)
                 usd_max, piso = self._tope(tid, rol)

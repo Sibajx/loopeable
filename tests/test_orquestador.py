@@ -14,7 +14,7 @@ os.environ["LOOPEABLE_IA_FALSA"] = str(AQUI / "ia_falsa.py")
 from loopeable import config, git_ops  # noqa: E402
 from loopeable.cli import main  # noqa: E402
 from loopeable.estado import Estado  # noqa: E402
-from loopeable.orquestador import Orquestador  # noqa: E402
+from loopeable.orquestador import Freno, Orquestador  # noqa: E402
 
 
 def sh(cwd, *cmd):
@@ -344,6 +344,26 @@ def test_cada_sesion_reserva_su_tope_y_espera_si_no_queda_libre(tmp_path):
 
     asyncio.run(escenario())
     assert len(falsa().SESIONES) == 1 and falsa().SESIONES[0][1].usd_max <= 5
+
+
+def test_sin_saldo_de_una_tarea_no_frena_las_sesiones_de_otra_en_curso(tmp_path):
+    # revisión C01: sin_saldo era global; si T01 no alcanzaba su mínimo propio mientras T02 corría pruebas (sin
+    # reserva), la siguiente sesión de T02 lanzaba Freno aunque su mínimo sí cabía y se tiraba su trabajo
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno"}, {"titulo": "escribe b.txt dos"}], aprobar=True)
+    correr(r)                                                             # planea y espera el OK
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    orq.est.evento("T01", "implementador", "4.000 USD")                   # T01 ya costó 4: su mínimo es 4
+    orq.est.sumar_costo_extra(2.0)                                        # quedan ~3: T02 sí cabe (mínimo 2)
+    falsa().SESIONES.clear()
+
+    async def escenario():
+        with pytest.raises(Freno, match="saldo insuficiente"):
+            await orq.sesion("implementador", "Tarea T01 · escribe a.txt uno", r, "T01", [], True, None)
+        assert orq.sin_saldo                                              # correr() ya no lanzará tareas nuevas
+        await orq.sesion("revisor", "Tarea T02 · escribe b.txt dos", r, "T02", [], False, None)
+
+    asyncio.run(escenario())
+    assert [t for t, _ in falsa().SESIONES] == ["escribe b.txt dos"]
 
 
 def test_maximum_budget_es_freno_no_intento(tmp_path):
