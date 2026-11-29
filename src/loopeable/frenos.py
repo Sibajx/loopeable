@@ -6,8 +6,10 @@ herramienta se le niega con el motivo, y el agente sigue trabajando con eso en c
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 import shlex
+import subprocess
 from pathlib import Path
 
 # Lo que nunca se hace solo: queda para una puerta humana.
@@ -102,6 +104,165 @@ def glob_prohibido(glob: str, prohibidas: list[str]) -> str | None:
     return None
 
 
+# Extensiones de los `type` más comunes de ripgrep; un tipo que no está aquí no excluye nada (se niega de más).
+_TIPOS = {"py": {"py", "pyi"}, "js": {"js", "jsx", "mjs", "cjs"}, "ts": {"ts", "tsx", "mts", "cts"},
+          "rust": {"rs"}, "go": {"go"}, "java": {"java"}, "c": {"c", "h"}, "cpp": {"cpp", "cc", "cxx", "hpp", "h"},
+          "sh": {"sh", "bash", "zsh"}, "md": {"md", "markdown"}, "markdown": {"md", "markdown"},
+          "html": {"html", "htm"}, "css": {"css", "scss"}, "toml": {"toml"}, "julia": {"jl"}, "rb": {"rb"},
+          "ruby": {"rb"}, "php": {"php"}, "sql": {"sql"}, "astro": {"astro"}, "vue": {"vue"}, "svelte": {"svelte"}}
+
+
+def _llaves(glob: str) -> list[str]:
+    """`*.{ts,tsx}` → `*.ts`, `*.tsx` (como ripgrep; fnmatch no entiende llaves)."""
+    m = re.search(r"\{([^{}]*)\}", glob)
+    if not m:
+        return [glob]
+    return [x for alt in m.group(1).split(",") for x in _llaves(glob[:m.start()] + alt + glob[m.end():])]
+
+
+def _cumple(rel: str, globs: list[str], carpetas: bool = False) -> bool:
+    """Si la ruta (relativa a la carpeta de la búsqueda) cumple algún glob: sin `/`, contra el nombre (y contra
+    cada carpeta si `carpetas`, como un `!glob` de rg); con `/`, por segmentos contra la ruta."""
+    partes = rel.split("/")
+    for g in globs:
+        for e in _llaves(g):
+            if "/" in e.strip("/"):
+                if _glob_re(e.lstrip("/")).match(rel):
+                    return True
+            elif any(fnmatch.fnmatchcase(n, e.strip("/")) for n in (partes if carpetas else partes[-1:])):
+                return True
+    return False
+
+
+def _archivos_bajo(carpeta: Path, gitignore: bool, excluir_dirs: list[str]) -> list[str]:
+    """Rutas (relativas a `carpeta`) que una búsqueda recursiva leería. Con `gitignore` (Grep, rg), lo que git no
+    ignora; sin eso (grep -r) o fuera de un repo, todo salvo .git."""
+    if gitignore:
+        try:
+            r = subprocess.run(["git", "ls-files", "-z", "-co", "--exclude-standard"], cwd=carpeta,
+                               capture_output=True, timeout=30)
+            if r.returncode == 0:
+                return [x for x in r.stdout.decode("utf-8", "surrogateescape").split("\0") if x]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    out = []
+    for base, dirs, archivos in os.walk(carpeta):
+        dirs[:] = [d for d in dirs if d != ".git" and not any(fnmatch.fnmatchcase(d, e) for e in excluir_dirs)]
+        rb = Path(base).relative_to(carpeta).as_posix()
+        out += [a if rb == "." else f"{rb}/{a}" for a in archivos]
+    return out
+
+
+def prohibido_en_busqueda(carpeta: str, raiz: Path, prohibidas: list[str], incluir: list[str] = (),
+                          excluir: list[str] = (), tipo: str | None = None, gitignore: bool = True,
+                          excluir_dirs: list[str] = (), excluir_carpetas: bool = True) -> str | None:
+    """El primer archivo prohibido (relativo a la raíz) que leería una búsqueda recursiva en `carpeta`, o None.
+    `incluir`/`excluir` son los globs de la búsqueda (glob de Grep, -g de rg, --include/--exclude de grep) y `tipo`
+    su `type`; `excluir_carpetas`: si `excluir` también saca carpetas (`-g '!config'` de rg; --exclude de grep no).
+    Solo mira carpetas dentro del proyecto (lo de fuera ya lo niega Read/Grep)."""
+    base = _rel(carpeta, raiz)
+    dirp = _resolver(carpeta, raiz)
+    if base is None or not dirp.is_dir():
+        return None
+    nombres = [p[3:] if p.startswith("**/") else p for p in prohibidas]
+    con_barra = any("/" in n for n in nombres)
+    for rel in sorted(_archivos_bajo(dirp, gitignore, list(excluir_dirs))):
+        desde_raiz = rel if base == "." else f"{base}/{rel}"
+        if not con_barra and not any(fnmatch.fnmatchcase(s, n) for s in desde_raiz.split("/") for n in nombres):
+            continue                                      # descarte barato antes de resolver la ruta
+        if incluir and not _cumple(rel, list(incluir)):
+            continue
+        if excluir and _cumple(rel, list(excluir), carpetas=excluir_carpetas):
+            continue
+        if tipo and tipo in _TIPOS and Path(rel).suffix.lstrip(".") not in _TIPOS[tipo]:
+            continue
+        if _coincide(desde_raiz, raiz, prohibidas):
+            return desde_raiz
+    return None
+
+
+_GREPS = {"grep", "egrep", "fgrep"}
+_RGS = {"rg", "ag", "ack", "ack-grep"}
+# Opciones que toman el siguiente argumento (para no confundir su valor con el patrón o una carpeta).
+_CON_VALOR = {"-e", "-f", "-m", "-A", "-B", "-C", "-d", "-D", "-g", "-t", "-T", "-j", "-M", "--glob", "--iglob",
+              "--type", "--type-not", "--include", "--exclude", "--exclude-dir", "--regexp", "--file",
+              "--max-count", "--context", "--after-context", "--before-context", "--max-depth", "--threads",
+              "--encoding", "--type-add", "--ignore-file", "--ignore-dir", "--pre", "--sort", "--sortr"}
+
+
+def busqueda_recursiva_prohibida(cmd: str, raiz: Path, prohibidas: list[str]) -> str | None:
+    """Motivo si un `grep -r`/`rg`/`ag` del comando leería un archivo prohibido de las carpetas que recorre
+    (nombrar `.` o `config` no nombra al archivo, así que el filtro por palabras no lo ve)."""
+    try:
+        lx = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()")
+        lx.whitespace_split = True
+        palabras = list(lx)
+    except ValueError:
+        palabras = cmd.split()
+    segmentos, actual = [], []
+    for w in palabras:
+        if w and set(w) <= set(";&|()"):
+            segmentos.append(actual)
+            actual = []
+        else:
+            actual.append(w)
+    segmentos.append(actual)
+    for seg in segmentos:
+        i = next((k for k, w in enumerate(seg) if Path(w).name in _GREPS | _RGS), None)
+        if i is None:
+            continue
+        es_grep = Path(seg[i]).name in _GREPS
+        args, recursivo, gitignore = seg[i + 1:], not es_grep, not es_grep
+        incluir, excluir, excluir_dirs, tipo, sueltos, hay_e, j = [], [], [], None, [], False, 0
+        while j < len(args):
+            a = args[j]
+            op, _, val = a.partition("=") if a.startswith("--") else (a, "", "")
+            if a == "--":
+                sueltos += args[j + 1:]
+                break
+            if es_grep and (m := re.fullmatch(r"-([a-zA-Z]{2,})", a)):     # -rn, -rne patrón, -Rl …
+                letras = re.split(r"[ef]", m.group(1), maxsplit=1)
+                recursivo = recursivo or bool(set(letras[0]) & {"r", "R"})
+                if len(letras) > 1:                          # -e/-f dentro del grupo: el resto o el siguiente es el valor
+                    hay_e = True
+                    j += 1 if letras[1] else 2
+                    continue
+                j += 1
+                continue
+            if op in _CON_VALOR and not val and j + 1 < len(args):
+                j, val = j + 1, args[j + 1]
+            if op in ("-r", "-R", "--recursive", "--dereference-recursive"):
+                recursivo = True
+            elif op in ("-d", "--directories") and val == "recurse":
+                recursivo = True
+            elif op.startswith("--no-ignore") or re.fullmatch(r"-u+", op) or op == "--unrestricted":
+                gitignore = False
+            elif op in ("-e", "--regexp", "-f", "--file"):
+                hay_e = True
+            elif op == "--include":
+                incluir.append(val)
+            elif op == "--exclude":
+                excluir.append(val)
+            elif op == "--exclude-dir":
+                excluir_dirs.append(val)
+            elif op in ("-g", "--glob", "--iglob"):
+                (excluir if val.startswith("!") else incluir).append(val.lstrip("!"))
+            elif op in ("-t", "--type"):
+                tipo = val
+            elif not a.startswith("-"):
+                sueltos.append(a)
+            j += 1
+        if not recursivo:
+            continue
+        for carpeta in (sueltos if hay_e else sueltos[1:]) or ["."]:
+            ruta = carpeta.replace("$HOME", "~")
+            if f := prohibido_en_busqueda(ruta, raiz, prohibidas, incluir, excluir, tipo, gitignore, excluir_dirs,
+                                       excluir_carpetas=not es_grep):
+                return (f"la búsqueda recursiva en {carpeta} lee un archivo prohibido ({f}): exclúyelo con "
+                        f"--exclude/--exclude-dir o -g '!…', o busca en carpetas más acotadas")
+    return None
+
+
 def ruta_bloqueada(ruta: str, raiz: Path, permitidas: list[str], prohibidas: list[str],
                    escribir: bool, solo_lectura: list[str] = (), fuera: bool | None = None) -> str | None:
     """`fuera`: si se niega una ruta fuera del proyecto (por defecto, solo al escribir)."""
@@ -164,7 +325,7 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
                         and _rel(str(_resolver(ruta, raiz)), principal) is not None:
                     return (f"el comando toca la carpeta principal del repo, no tu worktree ({w}): "
                             f"usa rutas relativas a {raiz}")
-    return None
+    return busqueda_recursiva_prohibida(cmd, raiz, prohibidas)
 
 
 # Solo lectura aunque el loopeable.toml del proyecto reemplace la lista: git, la config de loopeable y lo que el SDK
@@ -191,6 +352,11 @@ def decidir(herramienta: str, entrada: dict, raiz: Path, rutas: dict, principal:
             base = Path(ruta).expanduser() / _prefijo_fijo(glob) if ruta else _prefijo_fijo(glob)
             if _rel(str(base), raiz) is None:
                 return f"{glob} está fuera del proyecto"
+        if herramienta == "Grep":
+            # Grep en una carpeta (o sin path) también lee los archivos prohibidos que no están en .gitignore.
+            glob = entrada.get("glob") or ""
+            if f := prohibido_en_busqueda(ruta or ".", raiz, proh, [glob] if glob else [], tipo=entrada.get("type")):
+                return f"la búsqueda lee un archivo prohibido ({f}): usa glob o type para no incluirlo"
         return None
     if herramienta == "Bash":
         return comando_bloqueado(entrada.get("command", ""), raiz, proh, sl, principal)

@@ -1,4 +1,5 @@
 import asyncio
+import subprocess
 from pathlib import Path
 
 from loopeable import frenos
@@ -160,3 +161,41 @@ def test_glob_con_doble_asterisco_no_atrapa_de_mas():
     assert negar("Write", {"file_path": f"{wt}/.git/hooks/pre-commit"}, raiz=wt)
     assert not negar("Write", {"file_path": "/proy/docs/.github-notas/x.md"})
     assert negar("Write", {"file_path": "/proy/.github/workflows/ci.yml"})
+
+
+def test_busqueda_recursiva_no_lee_archivos_prohibidos(tmp_path):
+    # Grep en una carpeta (o sin path) y grep -r/rg en Bash leen lo que hay debajo: si hay un secreto versionado
+    # (sops, fixtures), se niega aunque ninguna palabra lo nombre.
+    raiz = tmp_path / "proy"
+    (raiz / "config").mkdir(parents=True)
+    (raiz / "src").mkdir()
+    (raiz / "config/secrets.yaml").write_text("password: x\n")
+    (raiz / "config/app.yaml").write_text("debug: true\n")
+    (raiz / "src/app.py").write_text("password = None\n")
+    leer = lambda h, e: negar(h, e, raiz=raiz)                     # noqa: E731
+    assert leer("Read", {"file_path": "config/secrets.yaml"})
+    for e in [{"pattern": "password"}, {"pattern": "password", "path": "."}, {"pattern": "password", "path": "config"},
+              {"pattern": "password", "path": str(raiz / "config")}, {"pattern": "password", "glob": "*.yaml"},
+              {"pattern": "password", "glob": "*.{yml,yaml}"}]:
+        assert "config/secrets.yaml" in (leer("Grep", e) or ""), e
+    for e in [{"pattern": "password", "path": "src"}, {"pattern": "password", "glob": "*.py"},
+              {"pattern": "password", "type": "py"}, {"pattern": "password", "path": "config/app.yaml"}]:
+        assert not leer("Grep", e), e
+    for cmd in ["grep -rn password .", "grep -rn password config", "grep -r password", "grep -Rl -e password",
+                "grep -rne password config", "grep --recursive password .", "rg password", "rg -n password config",
+                "cd . && rg -i password", "grep -r --include='*.yaml' password .", "rg -g '*.yaml' password"]:
+        assert leer("Bash", {"command": cmd}), cmd
+    for cmd in ["grep -n password src/app.py", "grep -rn password src", "rg password src", "rg -t py password",
+                "grep -r --exclude='secrets*' password .", "grep -r --exclude-dir=config password .",
+                "rg -g '!config' password", "rg -g '*.py' password", "cat src/app.py | grep password"]:
+        assert not leer("Bash", {"command": cmd}), cmd
+    # En un repo, Grep y rg respetan .gitignore (un .env ignorado no lo leen); grep -r sí lo lee.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / ".gitignore").write_text(".env\n")
+    (repo / ".env").write_text("TOKEN=x\n")
+    (repo / "a.py").write_text("TOKEN = None\n")
+    assert not negar("Grep", {"pattern": "TOKEN"}, raiz=repo)
+    assert not negar("Bash", {"command": "rg TOKEN"}, raiz=repo)
+    assert negar("Bash", {"command": "grep -rn TOKEN ."}, raiz=repo)
