@@ -301,11 +301,32 @@ Sin `--real` solo corre con la IA falsa; con `--real` avisa el tope total antes 
 muestra por variante cuántas quedaron HECHA, cuántas pasan la aceptación, los falsos HECHA, USD y segundos.
 `--conservar` deja los repos temporales para inspeccionarlos.
 
+## Motor interno: hook Stop (experimental)
+
+Para loops cortos dentro de una sesión de Claude Code, sin orquestador: `skills/loopeable/stop_hook.py` corre un
+comando de verificación cada vez que la sesión quiere terminar y, mientras falle y no se pase de `--vueltas`,
+devuelve `decision: "block"` con el final del error para que siga. Si pasa, o se acaban las vueltas, deja parar
+(el contador vive en `.loopeable/stop-hook/<sesión>.json` y se reinicia al pasar). Solo biblioteca estándar.
+
+Para activarlo en un proyecto, copia el script a `.claude/hooks/` y agrégalo a `.claude/settings.json` **del
+proyecto** (no toca tu `~/.claude/settings.json`):
+
+```json
+{
+  "hooks": {
+    "Stop": [{"hooks": [{"type": "command", "timeout": 660,
+      "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop_hook.py\" --cmd 'uv run pytest -q' --vueltas 5 --tiempo 600"}]}]
+  }
+}
+```
+Corre la verificación en cada fin de turno, también tras una simple pregunta: actívalo solo mientras dure la
+tarea. Los frenos de loopeable (rutas prohibidas, tope de USD) no aplican aquí; solo el tope de vueltas y de tiempo.
+
 ## Lo que sigue
 
 v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 lista (issues de GitHub y base de Notion como fuentes, aprobar y contestar desde el
 celular) · v0.4 lista (recetas, `correr --cada`, modo noche con timer de systemd) · banco de pruebas listo
-(`python -m loopeable.bench`), varios proyectos en una corrida (`-C a -C b correr`, `--grupo`); falta correrlo con Claude real para comparar modelos.
+(`python -m loopeable.bench`), varios proyectos en una corrida (`-C a -C b correr`, `--grupo`); falta correrlo con Claude real para comparar modelos · motor interno con hook Stop (experimental).
 
 > ⚠️ loopeable automatiza, no garantiza. Revisa la rama antes de hacer merge, sobre todo si el proyecto tiene pocas
 > pruebas: una tarea HECHA pasó tus pruebas y una revisión, no más.

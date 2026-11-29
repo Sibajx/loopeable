@@ -267,6 +267,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       > [x] E12 (29-nov): varios repos en una corrida: `-C a -C b correr` o `--grupo grupo.toml`, en serie, cada
       >     uno con su candado/estado/topes y `--usd-total` opcional. Sin `--cada` todavía.
       > [x] E13 (29-nov): más perfiles: `node` (Node.js y TypeScript), `rust` y `go` en `src/loopeable/perfiles/`.
+      > [x] E14 (29-nov): motor interno experimental: hook Stop `skills/loopeable/stop_hook.py` (bloquea mientras
+      >     la verificación falle, hasta `--vueltas`); activación en `.claude/settings.json` del proyecto en el README.
 
 ## 4. Integración con security-suite
 
