@@ -161,8 +161,12 @@ def crear_servidor(raiz: Path, puerto: int) -> ThreadingHTTPServer:
 
 
 def servir(raiz: Path, puerto: int = 8787, abrir: bool = True):
-    srv = crear_servidor(raiz, puerto)
-    url = f"http://127.0.0.1:{puerto}/"
+    try:
+        srv = crear_servidor(raiz, puerto)
+    except OSError as e:  # puerto ocupado (otro tablero abierto) o sin permiso: mensaje, no traceback
+        raise SystemExit(f"No se pudo abrir el tablero en el puerto {puerto}: {e.strerror or e}. "
+                         "Usa otro con --puerto N (0 = uno libre).")
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"   # el real: con --puerto 0 lo elige el sistema
     print(f"Tablero en {url}  (Ctrl+C para cerrarlo; la corrida sigue aunque lo cierres)")
     if abrir:
         try:

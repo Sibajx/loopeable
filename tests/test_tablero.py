@@ -94,3 +94,19 @@ def test_host_sin_puerto():
     assert f("127.0.0.1") == "127.0.0.1"
     assert f("[::1]:8787") == "[::1]"
     assert f(None) == ""
+
+
+def test_servir_puerto_ocupado_sale_con_mensaje_y_puerto_0_usa_el_real(tmp_path, monkeypatch, capsys):
+    ocupado = crear_servidor(tmp_path, 0)
+    try:
+        with pytest.raises(SystemExit, match="--puerto"):
+            tablero.servir(tmp_path, ocupado.server_address[1], abrir=False)
+    finally:
+        ocupado.server_close()
+
+    abiertas = []
+    monkeypatch.setattr(tablero.webbrowser, "open", abiertas.append)
+    monkeypatch.setattr(tablero.ThreadingHTTPServer, "serve_forever", lambda self: None)
+    tablero.servir(tmp_path, 0, abrir=True)
+    assert abiertas and ":0/" not in abiertas[0]
+    assert abiertas[0] in capsys.readouterr().out
