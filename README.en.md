@@ -72,6 +72,12 @@ file (`LOOPEABLE_AVISOS_ENV`, HTTPS origin); `entrada.sh` hands it to loopeable 
 the agents. For 24/7 on a server with systemd and phone notifications, see
 [`despliegue/SERVER.md`](despliegue/SERVER.md).
 
+**Windows:** WSL2 only (on native Windows the command exits with a notice: it needs bash, POSIX signals and git
+worktrees). In an admin PowerShell run `wsl --install`, reboot and open Ubuntu; inside, install git, uv and Claude Code
+(run `claude` and log in), then loopeable as above. Keep the project on the WSL disk (`~/projects/...`), not under
+`/mnt/c/...` (slow git, permission and line-ending trouble). Open the board (`http://127.0.0.1:8787`) from the Windows
+browser. Not tested on Windows; WSL2 is a regular Linux.
+
 ## Security: what the brakes cover and what they don't
 
 The tool brakes are a `PreToolUse` hook (`frenos.py`) running in loopeable's process, not in the model: an agent

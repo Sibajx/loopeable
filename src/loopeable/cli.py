@@ -17,12 +17,23 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import signal
 import sys
 from pathlib import Path
 
 from . import config
 from .estado import Estado
+
+
+AVISO_WINDOWS = ("loopeable no corre en Windows nativo: necesita bash, señales POSIX y git worktrees. "
+                 "Usa WSL2: instálalo con `wsl --install`, abre Ubuntu e instala ahí git, uv y Claude Code; "
+                 "deja el proyecto dentro de WSL (~/...), no en /mnt/c. Detalles en el README (Windows).")
+
+
+def aviso_plataforma(nombre: str = os.name) -> str | None:
+    """Mensaje para cortar en Windows nativo (os.name == "nt"); None en Linux/macOS/WSL."""
+    return AVISO_WINDOWS if nombre == "nt" else None
 
 
 def _sigterm_como_ctrl_c():
@@ -86,7 +97,9 @@ def main(argv=None):
     sub.add_parser("pruebas")
     p = sub.add_parser("tablero"); p.add_argument("--puerto", type=int, default=8787)
     p.add_argument("--sin-abrir", action="store_true")
-    a = ap.parse_args(argv)
+    a = ap.parse_args(argv)          # --help sí funciona en Windows; lo demás corta con el aviso
+    if aviso := aviso_plataforma():
+        sys.exit(aviso)
     raiz = _raiz(a)
     if not raiz.is_dir():  # un -C mal escrito no crea carpeta/.loopeable ni responde «Sin tareas»
         sys.exit(f"{raiz} no existe o no es una carpeta.")

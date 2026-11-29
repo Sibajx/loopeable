@@ -228,7 +228,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       > D08: también se acumulan en `.loopeable/aprendizajes.md`; los prompts unen ambas sin repetir.
 - [x] `config.PLANTILLA` (la de `loopeable iniciar`) no muestra `[rutas]` ni `[modelos]`.
       > D09: ahora van comentados con los valores de DEFECTO; una prueba comprueba que descomentados no cambian nada.
-- [ ] Solo Linux/macOS (bash, git worktrees). Windows: probar con WSL.
+- [x] Solo Linux/macOS (bash, git worktrees). Windows: probar con WSL.
+      > D10: README explica WSL2; en Windows nativo el CLI sale con un aviso. Sin probar en Windows.
 
 ## 3. Lo que sigue (roadmap acordado)
 

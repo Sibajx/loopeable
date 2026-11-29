@@ -146,3 +146,14 @@ def test_consultas_sin_estado_no_crean_loopeable(tmp_path, capsys):
         main(["-C", str(tmp_path), "ver", "T01"])
     assert datos(tmp_path)["tareas"] == []
     assert not (tmp_path / ".loopeable").exists()
+
+
+def test_windows_nativo_corta_con_aviso_de_wsl(tmp_path, monkeypatch):
+    from loopeable import cli
+    assert cli.aviso_plataforma("posix") is None
+    assert "WSL2" in cli.aviso_plataforma("nt")
+    monkeypatch.setattr(cli, "aviso_plataforma", lambda: cli.AVISO_WINDOWS)  # simula os.name == "nt"
+    with pytest.raises(SystemExit) as e:
+        main(["-C", str(tmp_path), "iniciar"])
+    assert "WSL2" in str(e.value.code)
+    assert not (tmp_path / "loopeable.toml").exists()   # corta antes de tocar nada

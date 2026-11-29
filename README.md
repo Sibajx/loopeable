@@ -61,6 +61,12 @@ Necesita git, Python ≥ 3.11 y Claude Code con sesión iniciada (usa tu plan), 
 tu plan) o `ANTHROPIC_API_KEY`. Cada quien corre loopeable con su propia cuenta: no lo uses para mandar
 solicitudes de otras personas con tus credenciales.
 
+**Windows:** solo vía WSL2 (en Windows nativo el comando sale con un aviso: hacen falta bash, señales POSIX y git
+worktrees). En PowerShell como administrador `wsl --install`, reinicia y abre Ubuntu; dentro instala git, uv y
+Claude Code (`claude` e inicia sesión) y luego loopeable como arriba. Deja el proyecto en el disco de WSL
+(`~/proyectos/...`), no en `/mnt/c/...`: ahí git es lento y los permisos y fines de línea dan problemas. El tablero
+(`http://127.0.0.1:8787`) se abre desde el navegador de Windows. Sin probar en Windows; en WSL2 es un Linux normal.
+
 ## Uso
 
 En Claude Code, dentro del proyecto: **`/loopeable`** (o "deja a Claude trabajando en esto…"). Te pregunta carpeta,
