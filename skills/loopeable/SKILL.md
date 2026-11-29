@@ -44,10 +44,13 @@ agrupada (con opciones y un valor recomendado en cada una):
     |---|---|---|---|
     | Free | No: Free no incluye Claude Code | No | Solo `modo = "api"` con key de platform.claude.com |
     | Pro | Sí, con límites chicos | No | `paralelo = 1`, Sonnet para planificar y revisar, corridas cortas |
-    | Max | Sí (5× o 20× Pro) | Sí (Max 5x/20x) | `paralelo = 2`, Opus solo para planear |
-    | Ultra | Sí, el más holgado | Sí | `paralelo = 4`, Opus para planear y revisar |
-    | Team | Sí, según el asiento (estándar o premium) | Sí, compartidos en el equipo | `paralelo = 2`, Sonnet; confirmar con el admin |
-    | Enterprise | Sí, si su asiento incluye Claude Code | No | `paralelo = 2`; puede facturarse a precios de API: preguntar al admin |
+    | Max | Sí (5× Pro) | Sí, 100 USD/mes | `paralelo = 2`, Opus solo para planear |
+    | Ultra | Sí, el más holgado (10× Pro por semana, sin límite de 5 h) | Sí, 200 USD/mes | `paralelo = 4`, Opus para planear y revisar |
+    | Team | Sí, en asiento estándar o premium (premium: 5× el estándar) | Sí, hasta 500 USD/mes compartidos en el equipo | `paralelo = 2`, Sonnet; confirmar con el admin |
+    | Enterprise | Sí | No | `paralelo = 2`; el uso se cobra a precios de API: preguntar al admin |
+
+    Tabla revisada contra claude.com/pricing el 2026-11-29 (Max ya no tiene variante 20×: el escalón de arriba
+    es Ultra). Si algo no cuadra con lo que ve el usuario, manda la página.
 
     Si no sabe su plan: claude.ai → Configuración → Facturación. Luego el modo de pago (recomendado: plan, salvo Free):
     - **Plan** (`modo = "plan"`, por defecto): usa la sesión de Claude Code de esta máquina. No hay cobros

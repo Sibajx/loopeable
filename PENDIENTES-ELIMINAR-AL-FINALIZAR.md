@@ -82,8 +82,9 @@ tope de presupuesto, reanudar. Bugs que salieron (el prompt completo para arregl
         → 29-nov: Primera prueba real del README (2/2 tareas, 0.80 USD) y tres corridas sobre sí mismo (1e, 1f, 1g).
 - [x] Entrevista pregunta con qué se paga: `[cuenta] modo = "plan" | "api"` (key en archivo aparte, chmod 600).
 - [x] Entrevista pregunta el tipo de plan (`[cuenta] plan`): Free se niega con modo plan; avisos y sugerencias por plan.
-- [ ] Revisar de vez en cuando la tabla de planes de SKILL.md (qué incluye cada plan cambia; fuente: claude.com/pricing
-      y support.claude.com, artículos de Claude Code por plan y de créditos mensuales de API).
+- [x] Revisar de vez en cuando la tabla de planes de SKILL.md (qué incluye cada plan cambia; fuente: claude.com/pricing
+      y support.claude.com, artículos de Claude Code por plan y de créditos mensuales de API). → revisada 2026-11-29
+      (G01): Max solo 5×, Ultra 10×/sin límite de 5 h, montos de créditos, Enterprise sin condición de asiento.
 
 ## 1d. Corrida real 2026-11-27 (/tmp/prueba-loop-2: 1/2 tareas, 1.01/1 USD, plan Ultra, paralelo 2)
 
