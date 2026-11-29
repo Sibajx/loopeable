@@ -59,7 +59,7 @@ def diff_fuente(previo: str, texto: str) -> str:
     return "\n".join(lineas) + "\n"
 
 
-# Issues de GitHub como fuente: `gh issue list` con la etiqueta, con topes en código (cuántos y cuánto texto) y
+# Issues de GitHub como fuente: `gh api` con la etiqueta, con topes en código (cuántos y cuánto texto) y
 # sin volver a llamar a gh en cada vuelta del bucle de la corrida.
 GH_ETIQUETA = "loopeable"
 GH_MAX_ISSUES = 30
@@ -401,7 +401,7 @@ class Orquestador:
         except (OSError, subprocess.TimeoutExpired, RuntimeError, ValueError) as e:
             if not self._gh_avisado:
                 self._gh_avisado = True
-                self.log(f"⚠️  No pude leer los issues de GitHub (`gh issue list`): {e}; sigo sin ellos")
+                self.log(f"⚠️  No pude leer los issues de GitHub (`gh api`): {e}; sigo sin ellos")
                 self.est.evento("plan", "github-fallo", str(e)[:300])
             self._gh = (time.time(), [])
             return []
