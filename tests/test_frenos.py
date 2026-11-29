@@ -553,3 +553,28 @@ def test_los_eventos_de_negado_no_guardan_tokens(tmp_path):
     assert len(textos) == 2 and not any(token in t or "abc.def-123456" in t or "Z" * 36 in t for t in textos)
     assert any("sk-ant-[REDACTADO]" in t for t in textos) and any("Bearer [REDACTADO]" in t for t in textos)
     assert redactar("xoxp-1234567890-abc y bot12345:" + "A" * 35) == "xoxp-[REDACTADO] y bot12345:[REDACTADO]"
+
+
+def test_symlinks_y_dos_puntos_no_esquivan_la_busqueda(tmp_path):
+    # Q13 (seguridad BAJO 14): con `prohibidas` sin `/` (p. ej. [".env"]), el descarte barato por nombre saltaba
+    # sub/e → .env antes de resolverlo, y una carpeta symlink ni se recorría; `grep -R` y Grep la leían. Y un Glob
+    # con `**/../../*` dejaba el prefijo fijo en `.` y subía fuera del proyecto.
+    import os
+    p = tmp_path / "proy"
+    (p / "sub").mkdir(parents=True)
+    (p / "cfg").mkdir()
+    (p / ".env").write_text("S=1\n")
+    (p / "cfg" / "k.pem").write_text("x\n")
+    (p / "sub" / "a.py").write_text("x\n")
+    os.symlink(p / ".env", p / "sub" / "e")
+    os.symlink(p / "cfg", p / "enlace")
+    rutas = {**RUTAS, "prohibidas": [".env", "*.pem"]}
+    assert "sub/e" in frenos.decidir("Bash", {"command": "grep -R x sub"}, p, rutas)
+    assert "sub/e" in frenos.decidir("Grep", {"pattern": "x", "path": "sub"}, p, rutas)
+    assert "k.pem" in frenos.decidir("Bash", {"command": "grep -R x enlace"}, p, rutas)
+    assert not frenos.decidir("Grep", {"pattern": "x", "path": "sub", "glob": "*.py"}, p, rutas)
+    for patron in ("**/../../*", "*/../../.ssh/*", "src/..\\..\\x"):
+        assert "`..`" in frenos.decidir("Glob", {"pattern": patron}, p, rutas), patron
+    assert frenos.decidir("Glob", {"pattern": "*", "path": "enlace/../.."}, p, rutas)
+    assert not frenos.decidir("Glob", {"pattern": "**/*.py"}, p, rutas)
+    assert not frenos.decidir("Glob", {"pattern": "src/..x/*.py"}, p, rutas)      # `..x` no es subir

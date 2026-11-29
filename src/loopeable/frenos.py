@@ -217,17 +217,22 @@ def _archivos_bajo(carpeta: Path, gitignore: bool, excluir_dirs: list[str]) -> l
     for base, dirs, archivos in os.walk(carpeta):
         dirs[:] = [d for d in dirs if d != ".git" and not any(fnmatch.fnmatchcase(d, e) for e in excluir_dirs)]
         rb = Path(base).relative_to(carpeta).as_posix()
-        out += [a if rb == "." else f"{rb}/{a}" for a in archivos]
+        # os.walk no entra en una carpeta symlink (grep -R sí): va como una entrada más y se resuelve después
+        enlaces = [d for d in dirs if (Path(base) / d).is_symlink()]
+        out += [a if rb == "." else f"{rb}/{a}" for a in archivos + enlaces]
     return out
 
 
 def prohibido_en_busqueda(carpeta: str, raiz: Path, prohibidas: list[str], incluir: list[str] = (),
                           excluir: list[str] = (), tipo: str | None = None, gitignore: bool = True,
-                          excluir_dirs: list[str] = (), excluir_carpetas: bool = True) -> str | None:
+                          excluir_dirs: list[str] = (), excluir_carpetas: bool = True,
+                          _saltos: int = 0) -> str | None:
     """El primer archivo prohibido (relativo a la raíz) que leería una búsqueda recursiva en `carpeta`, o None.
     `incluir`/`excluir` son los globs de la búsqueda (glob de Grep, -g de rg, --include/--exclude de grep) y `tipo`
     su `type`; `excluir_carpetas`: si `excluir` también saca carpetas (`-g '!config'` de rg; --exclude de grep no).
-    Solo mira carpetas dentro del proyecto (lo de fuera ya lo niega Read/Grep)."""
+    Solo mira carpetas dentro del proyecto (lo de fuera ya lo niega Read/Grep). Un symlink (`sub/e` → `.env`, o una
+    carpeta symlink) se juzga por su destino, como lo leería `grep -R`; una carpeta symlink se recorre (hasta 3
+    saltos, por los ciclos)."""
     base = _rel(carpeta, raiz)
     dirp = _resolver(carpeta, raiz)
     if base is None or not dirp.is_dir():
@@ -236,8 +241,15 @@ def prohibido_en_busqueda(carpeta: str, raiz: Path, prohibidas: list[str], inclu
     con_barra = any("/" in n for n in nombres)
     for rel in sorted(_archivos_bajo(dirp, gitignore, list(excluir_dirs))):
         desde_raiz = rel if base == "." else f"{base}/{rel}"
-        if not con_barra and not any(fnmatch.fnmatchcase(s, n) for s in desde_raiz.split("/") for n in nombres):
-            continue                                      # descarte barato antes de resolver la ruta
+        enlace = (dirp / rel).is_symlink()
+        if enlace and (dirp / rel).is_dir():
+            if _saltos < 3 and (f := prohibido_en_busqueda(str(dirp / rel), raiz, prohibidas, incluir, excluir, tipo,
+                                                          gitignore, excluir_dirs, excluir_carpetas, _saltos + 1)):
+                return f
+            continue
+        if not enlace and not con_barra and not any(fnmatch.fnmatchcase(s, n) for s in desde_raiz.split("/")
+                                                    for n in nombres):
+            continue                                      # descarte barato antes de resolver la ruta (no un symlink)
         if incluir and not _cumple(rel, list(incluir)):
             continue
         if excluir and _cumple(rel, list(excluir), carpetas=excluir_carpetas):
@@ -952,6 +964,9 @@ def decidir(herramienta: str, entrada: dict, raiz: Path, rutas: dict, principal:
         for glob in (entrada.get("glob") or "", entrada.get("pattern") or "" if herramienta == "Glob" else ""):
             if not glob:
                 continue
+            # `**/../../*` deja el prefijo fijo en `.` y el glob sube igual: ningún `..` en el patrón
+            if ".." in re.split(r"[/\\]", glob):
+                return f"{glob} usa `..`: escribe el patrón con rutas dentro del proyecto"
             if not glob.startswith("!") and (motivo := glob_prohibido(glob, proh)):
                 return f"{glob} alcanza una ruta prohibida ({motivo})"
             base = Path(ruta).expanduser() / _prefijo_fijo(glob) if ruta else _prefijo_fijo(glob)
