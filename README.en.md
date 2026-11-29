@@ -62,6 +62,11 @@ A repo source such as `PENDIENTES.md` is re-planned from its diff only (last pla
 Add `"github"` to `fuentes` to plan from open issues labeled `loopeable` (`gh issue list`, up to 30, bodies cut at
 8000 chars): same fingerprint and diff as any source, each task references `Issue de GitHub: #N <url>`. Issue text is
 untrusted: passed as data, the planner gets no WebFetch, and its test command goes through the same brakes.
+Add `"notion"` to `fuentes` and fill `[notion]` (`token_env` = NAME of the variable holding a read-only internal
+integration token, `base` = database id or URL, shared with the integration) to plan from that database's pages (up to
+30, not archived; title, properties and top-level blocks, cut at 8000 chars; REST API via urllib). Same fingerprint,
+diff and brakes as issues; each task references `Página de Notion: <url>`. The token is removed from the environment at
+start (in Docker, `NOTION_TOKEN` goes in the secrets file and the firewall opens `api.notion.com`).
 Commit your project before creating `.loopeable/bandeja/` (if `.loopeable/` ends up in git, loopeable refuses to
 start, since switching branches would overwrite or delete `.loopeable/estado.db`; run
 `git rm -r --cached .loopeable && git commit` on that branch).

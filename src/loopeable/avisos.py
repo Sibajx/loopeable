@@ -6,7 +6,8 @@ el entorno: `guardar_secretos` los saca de os.environ al arrancar, así no lo
 heredan las sesiones de los agentes (que tienen Bash) ni las pruebas. En Docker llega por un descriptor
 (LOOPEABLE_FD_SECRETOS, ver docker/entrada.sh) para que tampoco aparezca en /proc/1/environ.
 El token de GitHub (GH_TOKEN o GITHUB_TOKEN) sigue el mismo camino: solo loopeable lo usa, para el push y el PR
-de `[entrega] pr` (`entorno_gh`).
+de `[entrega] pr` (`entorno_gh`). El de Notion (la variable de `[notion] token_env`) también: solo lo usa
+loopeable para leer la base (`secreto`).
 """
 from __future__ import annotations
 
@@ -23,8 +24,8 @@ GH = ("GH_TOKEN", "GITHUB_TOKEN")   # gh usa cualquiera de los dos; ninguno lleg
 
 
 def guardar_secretos(cfg: dict):
-    """Guarda en memoria el token de Telegram, la URL de ntfy (ntfy_env) y el de GitHub y los quita del entorno
-    del proceso (las sesiones heredan os.environ)."""
+    """Guarda en memoria el token de Telegram, la URL de ntfy (ntfy_env), el de GitHub y el de Notion y los quita
+    del entorno del proceso (las sesiones heredan os.environ)."""
     fd = os.environ.pop("LOOPEABLE_FD_SECRETOS", "")
     if fd.isdigit():
         try:
@@ -36,9 +37,15 @@ def guardar_secretos(cfg: dict):
         except OSError:
             pass
     a = cfg.get("avisos", {})
-    for nombre in (a.get("telegram_token_env") or "", a.get("ntfy_env") or "", *GH):
+    n = cfg.get("notion") if isinstance(cfg.get("notion"), dict) else {}
+    for nombre in (a.get("telegram_token_env") or "", a.get("ntfy_env") or "", n.get("token_env") or "", *GH):
         if nombre and nombre in os.environ:
             _SECRETOS[nombre] = os.environ.pop(nombre)
+
+
+def secreto(nombre: str) -> str:
+    """El valor guardado de una variable secreta (o, si aún no se guardó, la del entorno); vacío si no hay."""
+    return (_SECRETOS.get(nombre) or os.environ.get(nombre, "")) if nombre else ""
 
 
 def entorno_gh() -> dict[str, str]:
@@ -124,9 +131,17 @@ def avisar(cfg: dict, titulo: str, texto: str, urgente: bool = False) -> list[st
         fallos.append("Telegram: falta el token o telegram_chat")
     return fallos
 
+def hosts_toml(cfg: dict) -> list[str]:
+    """Dominios de los avisos y, si `fuentes` tiene "notion", el de la API de Notion."""
+    r = hosts(cfg.get("avisos", {}) if isinstance(cfg.get("avisos"), dict) else {})
+    if isinstance(cfg.get("fuentes"), list) and "notion" in cfg["fuentes"]:
+        r.append("api.notion.com")
+    return r
+
+
 if __name__ == "__main__":       # python3 -I -m loopeable.avisos <loopeable.toml>: dominios para el firewall
     try:
         with open(sys.argv[1], "rb") as f:
-            print("\n".join(hosts(tomllib.load(f).get("avisos", {}))))
+            print("\n".join(hosts_toml(tomllib.load(f))))
     except (OSError, IndexError, tomllib.TOMLDecodeError):
         pass

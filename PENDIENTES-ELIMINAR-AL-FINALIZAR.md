@@ -243,6 +243,8 @@ borrados, nombres no UTF-8). Con tope 3 USD se frenó limpio en 2.88 y retomó a
       decisiones desde el celular (Telegram o comentario "ok" en el PR).
       > [x] E04 (29-nov): issues de GitHub con etiqueta `loopeable` como fuente (`fuentes = ["github"]`, vía `gh`).
       >     Sin probar contra GitHub real; falta Notion y aprobar desde el celular.
+      > [x] E05 (29-nov): base de Notion como fuente (`fuentes = ["notion"]` + `[notion] token_env/base`, API REST
+      >     con urllib). Sin probar contra Notion real; falta aprobar desde el celular.
 - [ ] v0.4 — Recetas listas: arreglar CI hasta que pase, subir cobertura, actualizar dependencias una por una,
       documentar módulos, traducir README, vaciar la bandeja de security-suite. Modo "cada X tiempo" (como /loop)
       y modo noche con tarea programada.

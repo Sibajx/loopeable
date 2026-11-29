@@ -6,13 +6,15 @@ import re
 import tomllib
 from pathlib import Path
 
+from . import notion
+
 ARCHIVO = "loopeable.toml"
 
 DEFECTO: dict = {
     "objetivo": "",
     "perfil": "generico",
     # De dónde sale el trabajo: "bandeja" (.loopeable/bandeja/*.md), "github" (issues abiertos con la etiqueta
-    # `loopeable`, vía gh) y/o rutas a .md del proyecto (p. ej. PENDIENTES.md)
+    # `loopeable`, vía gh), "notion" (páginas de la base de [notion]) y/o rutas a .md del proyecto (p. ej. PENDIENTES.md)
     "fuentes": ["bandeja"],
     "hecho": {
         "pruebas": [],          # comandos que deben salir 0; vacío = se detectan
@@ -84,6 +86,10 @@ DEFECTO: dict = {
         "telegram_token_env": "",  # NOMBRE de la variable con el token (el valor nunca va aquí)
         "telegram_chat": "",
     },
+    "notion": {                 # solo con "notion" en `fuentes`
+        "token_env": "",        # NOMBRE de la variable con el token de la integración (el valor nunca va aquí)
+        "base": "",             # id o URL de la base de datos (compártela con la integración)
+    },
 }
 
 
@@ -119,7 +125,7 @@ def _lista_texto(v) -> bool:
 
 
 def _validar_tipos(cfg: dict) -> None:
-    for tabla in ("hecho", "limites", "modelos", "rutas", "puertas", "entrega", "cuenta", "avisos"):
+    for tabla in ("hecho", "limites", "modelos", "rutas", "puertas", "entrega", "cuenta", "avisos", "notion"):
         if not isinstance(cfg[tabla], dict):
             raise ValueError(f"{ARCHIVO}: [{tabla}] debe ser una tabla.")
     if not isinstance(cfg["perfil"], str):
@@ -156,6 +162,16 @@ def _validar_tipos(cfg: dict) -> None:
     for k in ("modo", "plan", "api_env"):
         if not isinstance(cfg["cuenta"][k], str):
             raise ValueError(f"{ARCHIVO}: [cuenta] {k} debe ser texto.")
+    n = cfg["notion"]
+    if not isinstance(n["token_env"], str) or not isinstance(n["base"], str):
+        raise ValueError(f"{ARCHIVO}: [notion] token_env y base deben ser texto.")
+    if "notion" in cfg["fuentes"]:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n["token_env"]):
+            raise ValueError(f"{ARCHIVO}: con \"notion\" en `fuentes`, [notion] token_env debe ser el NOMBRE de la "
+                             "variable con el token (p. ej. token_env = \"NOTION_TOKEN\"), no el token.")
+        if not notion.id_base(n["base"]):
+            raise ValueError(f"{ARCHIVO}: con \"notion\" en `fuentes`, [notion] base debe ser el id (32 caracteres "
+                             "hexadecimales) o la URL de la base de datos.")
 
 
 def cargar(raiz: Path) -> dict:
@@ -260,7 +276,7 @@ def entorno_cuenta(cfg: dict) -> dict[str, str]:
 PLANTILLA = '''# loopeable.toml — lo que el orquestador necesita saber de este proyecto.
 objetivo = "Describe aquí qué quieres lograr"
 perfil = "generico"            # generico | python | security-suite | firmware-esp32 | ruta a un .md
-fuentes = ["bandeja"]          # "bandeja" = .loopeable/bandeja/*.md ; "github" = issues con etiqueta loopeable (gh) ; rutas como "PENDIENTES.md"
+fuentes = ["bandeja"]          # "bandeja" = .loopeable/bandeja/*.md ; "github" = issues con etiqueta loopeable (gh) ; "notion" = base de [notion] ; rutas como "PENDIENTES.md"
 
 [hecho]
 pruebas = []                   # p. ej. ["uv run pytest -q"]; vacío = loopeable las detecta
@@ -316,4 +332,9 @@ api_env = "~/.config/loopeable/api.env"
 [avisos]
 ntfy_env = ""                  # NOMBRE de la variable con la URL de ntfy (p. ej. "NTFY_URL"); la URL es un secreto
 # ntfy = ""                    # alternativa no recomendada: la URL escrita aquí queda a la vista
+
+# Con "notion" en fuentes: las páginas de esta base son fuentes (texto de terceros: va como datos).
+# [notion]
+# token_env = "NOTION_TOKEN"   # NOMBRE de la variable con el token de la integración (el valor nunca va aquí)
+# base = ""                    # id o URL de la base de datos; compártela con la integración (solo lectura)
 '''

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deja salir al contenedor solo a los dominios de la lista (más los de LOOPEABLE_DOMINIOS_EXTRA y los de los avisos
-# que use [avisos] del loopeable.toml). DNS solo al resolvedor de Docker. Todo lo demás se rechaza.
+# que use [avisos] del loopeable.toml, y api.notion.com si `fuentes` tiene "notion"). DNS solo al resolvedor de Docker. Todo lo demás se rechaza.
 # IPv6 se rechaza entero (las listas son solo IPv4). Al final comprueba que example.com no responde y que
 # api.anthropic.com sí; si no, sale con error y entrada.sh no arranca loopeable.
 # Inspirado en el devcontainer de referencia de Claude Code.

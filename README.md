@@ -106,6 +106,13 @@ cualquier otra: copia en `.loopeable/github/issue-N.md`, huella para no replanea
 tarea lleva `Issue de GitHub: #N <url>` y origen `GitHub #N`. Su texto es de terceros: va como datos (sin `<<<`/`>>>`
 que cierren el bloque), el planificador no tiene WebFetch (ni sus subagentes) y la prueba propia pasa por los mismos
 frenos. Solo quien puede poner etiquetas en el repo decide qué entra. Si `gh` falla o no está, avisa y sigue sin ellos.
+Con `"notion"` en `fuentes` y `[notion]` lleno, las páginas de esa base de datos (hasta 30, sin las archivadas; título,
+propiedades y bloques de primer nivel, recortado a 8000 caracteres) son fuentes igual que los issues: copia en
+`.loopeable/notion/pagina-<id>.md`, huella y diff, `Página de Notion: <url>` en cada tarea, mismos frenos (datos, sin
+WebFetch) y aviso `notion-fallo` si la API falla. Crea una integración interna de Notion con solo «Leer contenido»,
+comparte con ella la base y pon el token en la variable que nombra `token_env` (en Docker, `NOTION_TOKEN` va por el
+archivo de secretos y el firewall abre `api.notion.com`); loopeable la saca del entorno al arrancar, así no llega a los
+agentes. Quien pueda editar la base decide qué entra: usa una base dedicada.
 El proyecto tiene que ser la raíz de su repo: con `-C repo/sub` (monorepo) `planear` y `correr` se niegan a
 arrancar, porque cada tarea corre en un worktree del repo entero y el agente y las pruebas trabajarían en su raíz;
 `loopeable pruebas` lo avisa.
@@ -114,7 +121,7 @@ arrancar, porque cada tarea corre en un worktree del repo entero y el agente y l
 
 | Sección | Qué controla | Por defecto |
 |---|---|---|
-| `objetivo`, `perfil`, `fuentes` | qué se busca, cómo es "bien hecho" en este repo, de dónde salen tareas (`"bandeja"`, `"github"` = issues con la etiqueta `loopeable` vía `gh`, o rutas a `.md`) | `generico`, `["bandeja"]` |
+| `objetivo`, `perfil`, `fuentes` | qué se busca, cómo es "bien hecho" en este repo, de dónde salen tareas (`"bandeja"`, `"github"` = issues con la etiqueta `loopeable` vía `gh`, `"notion"` = la base de `[notion]`, o rutas a `.md`) | `generico`, `["bandeja"]` |
 | `[hecho]` | `pruebas` (comandos que deben salir 0; vacío = se detectan), `criterios` globales | detectadas |
 | `[limites]` | `usd`, `usd_por_sesion`, `usd_minimo_sesion` y `fraccion_util_sesion` (ninguna sesión arranca con un tope menor que el mayor de: el mínimo, esa fracción de `usd_por_sesion` o lo que ya costó una sesión de ese rol en esa tarea; cada sesión reserva su tope al arrancar y lo libera al terminar, así los loops en paralelo no se pasan del restante; si no alcanza ni sin reservas, no se lanzan más tareas y la corrida cierra con el motivo), `margen_saldo` (fracción del restante que se reparte entre los loops en curso, porque el tope del SDK no es duro: los subagentes en segundo plano siguen gastando), `horas`, `intentos`, `tareas`, `profundidad`, `paralelo`, `diff_chico_lineas` y `diff_chico_archivos` (un cambio hasta ese tamaño lo revisa el modelo del implementador sin subagentes; si trae un binario, revisión completa), `diff_chico_ignorar` (rutas que no cuentan para ese tamaño; sin "/", solo en la raíz) | 20 · 4 · 0.5 · 0.5 · 0.75 · 6 · 3 · 40 · 2 · 4 · 40 · 3 · `*.md`, `docs/**` |
 | `[modelos]` | modelo por rol: planificador, implementador, revisor, integrador, vigía, subagentes | Opus para planear y revisar, Sonnet para implementar, Haiku para el vigía |
@@ -122,6 +129,7 @@ arrancar, porque cada tarea corre en un worktree del repo entero y el agente y l
 | `[puertas]` | `aprobar_plan`, `seguridad` (ruta a security-suite), `bloquear_en` | sí · apagada · 🔴 |
 | `[entrega]` | `rama` (no puede ser `main`, `master` ni quedar vacía sin `{fecha}`; la única llave es `{fecha}` y el resultado tiene que ser un nombre de rama válido para git: sin espacios, `..`, `~`, `:`…), `pr` (push de la rama + PR en borrador con `gh`; en Docker pon `GH_TOKEN` en el archivo de secretos, con el origin por HTTPS) | `loopeable/{fecha}` · no |
 | `[cuenta]` | `modo`: `plan` (tu suscripción; los "$" son equivalente de API) o `api` (la key de `api_env`, p. ej. los créditos de API de Max/Ultra/Team); `plan`: free/pro/max/ultra/team/enterprise, para sugerir límites y avisar (Free no incluye Claude Code: solo `api`) | `plan` |
+| `[notion]` | `token_env` (NOMBRE de la variable con el token de la integración; el token nunca va en el toml) y `base` (id o URL de la base de datos); solo se usan con `"notion"` en `fuentes` | vacíos |
 | `[avisos]` | `ntfy_env` (recomendado: NOMBRE de la variable con la URL de ntfy, que es un secreto; en Docker va en `LOOPEABLE_SECRETOS_AVISOS`), `ntfy` (URL escrita en el toml, no recomendado), `telegram_token_env`, `telegram_chat`. Si falta la variable o el chat al arrancar, o un envío falla (HTTP 401, sin conexión), lo dice en la terminal y queda un evento `aviso-fallo` en el tablero, sin la URL ni el token | apagados |
 
 `loopeable` comprueba los tipos al cargar y sale con un mensaje si no cuadran: `fuentes` y `criterios` son listas
@@ -227,7 +235,7 @@ decisión, revisor que rechaza, tope de presupuesto y frenos. No gasta nada.
 
 ## Lo que sigue
 
-v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 issues de GitHub como fuente (hecho), Notion como fuente, aprobar desde el
+v0.2 lista (replaneación a media corrida, métricas por tarea, tablero web detrás de Cloudflare Access) · v0.3 issues de GitHub y base de Notion como fuentes (hecho), aprobar desde el
 celular · v0.4 recetas (arreglar CI, subir cobertura, actualizar dependencias…) y banco de pruebas para comparar
 modelos.
 

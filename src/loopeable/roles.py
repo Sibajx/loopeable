@@ -118,6 +118,11 @@ ESQUEMA_SEGURIDAD = {
 }
 
 
+def sin_delimitadores(t: str) -> str:
+    """Texto de terceros sin `<<<`/`>>>`, para que no cierre el bloque de datos del prompt del planificador."""
+    return re.sub(r">{3,}", "›››", re.sub(r"<{3,}", "‹‹‹", t))
+
+
 def cuerpo_tarea(t: dict) -> str:
     """Texto de la tarea en markdown, a partir de lo que devolvió el planificador. La `prueba` no va aquí: se
     guarda aparte (Estado.nueva) para que nada escrito en el texto libre llegue a ejecutarse."""
