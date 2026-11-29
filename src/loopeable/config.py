@@ -292,6 +292,11 @@ def avisos_plan(cfg: dict) -> list[str]:
     if c["modo"] == "plan" and plan in ("team", "enterprise"):
         r.append("En Team/Enterprise tu organización puede limitar o medir el uso del Agent SDK; si algo falla por "
                  "permisos, pregúntale a quien administra la cuenta.")
+    externas = [f for f in ("github", "notion") if f in (cfg.get("fuentes") or [])]
+    if externas and not cfg.get("puertas", {}).get("aprobar_plan", True):
+        r.append(f"`fuentes` incluye {' y '.join(externas)} con [puertas] aprobar_plan = false: las tareas que salgan "
+                 "de un issue o una página (texto de terceros) correrán sin que las apruebes, prueba propia incluida. "
+                 "Pon aprobar_plan = true.")
     if cfg.get("avisos", {}).get("ntfy"):
         r.append("[avisos] ntfy tiene la URL escrita en loopeable.toml y quien la vea puede leer tus avisos: "
                  "conviene moverla a una variable de entorno y poner su nombre en [avisos] ntfy_env.")

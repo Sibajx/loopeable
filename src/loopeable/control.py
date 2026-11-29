@@ -15,6 +15,7 @@ import urllib.request
 from datetime import datetime
 
 from . import avisos
+from .estado import origen_externo
 
 MAX_RESPUESTA = 2000        # caracteres de una respuesta a DECISIÓN
 MAX_UPDATES = 50            # mensajes de Telegram por consulta
@@ -35,7 +36,7 @@ _ORDEN = re.compile(rf"""\s*/?(?:
 def interpretar(texto: str) -> tuple | None:
     """La orden de un comentario o mensaje, o None si no es exactamente una de estas (mayúsculas aparte, con o sin
     «/» al inicio como en Telegram):
-      ok | aprobar | aprobar todas      → ("aprobar", "todas")
+      ok | aprobar | aprobar todas      → ("aprobar", "todas")   (solo las de origen propio, ver `aprobar`)
       aprobar T03[,T04]                 → ("aprobar", "T03,T04")
       responder T03: texto              → ("responder", "T03", texto)
       parar | estado                    → ("parar",) | ("estado",)"""
@@ -55,11 +56,16 @@ def aprobar(est, texto: str, hasta: float) -> tuple[list[str], list[str]]:
     """PROPUESTA → PENDIENTE. Devuelve (aprobadas, rechazos). Solo tareas creadas antes de la orden (`hasta`,
     epoch): un «ok» no aprueba lo que se planeó después, que el dueño no vio. Un ID explícito tiene que existir.
     `creado` sale del reloj local y `hasta` del servidor del mensaje: con TOLERANCIA_RELOJ s de margen, un reloj
-    local adelantado no hace perder un «ok» legítimo."""
+    local adelantado no hace perder un «ok» legítimo.
+    «ok» / «todas» solo aprueba tareas de origen propio (bandeja, archivos del repo): las de un issue de GitHub o una
+    página de Notion las escribió un tercero y necesitan su ID explícito («aprobar T03»), que el dueño haya leído."""
     hasta += TOLERANCIA_RELOJ
     ts = {t["id"]: t for t in est.todas()}
     if texto in ("", "todas", "todo"):
-        ids, malos = [i for i, t in ts.items() if t["estado"] == "PROPUESTA" and t["creado"] <= hasta], []
+        vistas = [i for i, t in ts.items() if t["estado"] == "PROPUESTA" and t["creado"] <= hasta]
+        ids = [i for i in vistas if not origen_externo(ts[i]["origen"])]
+        malos = [f"{i} viene de {ts[i]['origen']} (texto de terceros): apruébala con «aprobar {i}»"
+                 for i in vistas if origen_externo(ts[i]["origen"])]
     else:
         ids, malos = [], []
         for i in dict.fromkeys(x.strip() for x in texto.split(",") if x.strip()):
@@ -104,6 +110,16 @@ def responder(est, tid: str, respuesta: str) -> str | None:
     return None
 
 
+def detalle_propuesta(t: dict, sangria: str = "     ") -> str:
+    """Origen y prueba propia de una tarea, para el aviso de plan y `estado`: lo que aprobarla deja correr."""
+    externo = origen_externo(t.get("origen"))
+    L = [f"{sangria}origen: {t.get('origen') or '(sin origen)'}" +
+         (f" — texto de terceros: «ok» no la aprueba, usa «aprobar {t['id']}»" if externo else "")]
+    if t.get("prueba"):
+        L.append(f"{sangria}prueba propia (se ejecutará con bash): {t['prueba'][:300]}")
+    return "\n".join(L)
+
+
 def texto_estado(est) -> str:
     cuenta: dict[str, int] = {}
     ts = est.todas()
@@ -111,7 +127,8 @@ def texto_estado(est) -> str:
         cuenta[t["estado"]] = cuenta.get(t["estado"], 0) + 1
     L = [" · ".join(f"{k}: {v}" for k, v in cuenta.items()) or "sin tareas",
          f"Gasto: {est.gasto_total():.2f} USD"]
-    L += [f"{t['id']} {t['estado']}: {t['titulo'][:80]}" + (f" — {t['nota'][:200]}" if t["nota"] else "")
+    L += [f"{t['id']} {t['estado']}: {t['titulo'][:80]}" + (f" — {t['nota'][:200]}" if t["nota"] else "") +
+          ("\n" + detalle_propuesta(t, "   ") if t["estado"] == "PROPUESTA" else "")
           for t in ts if t["estado"] in ("PROPUESTA", "DECISIÓN")]
     return "\n".join(L)
 

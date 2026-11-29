@@ -24,6 +24,14 @@ CREATE TABLE IF NOT EXISTS sesiones (ts REAL, tarea TEXT, rol TEXT, modelo TEXT,
 # PROPUESTA → (aprobar) → PENDIENTE → EN_CURSO → HECHA | FALLÓ | ESTANCADA | DECISIÓN | NO_PUDE
 TERMINALES = {"HECHA", "FALLÓ", "ESTANCADA", "NO_PUDE"}
 
+# Origen que pone el código (orquestador._fuentes_github/_fuentes_notion), nunca el planificador: texto de terceros.
+ORIGENES_EXTERNOS = ("GitHub #", "Notion ")
+
+
+def origen_externo(origen: str | None) -> bool:
+    """True si la tarea salió de un issue de GitHub o una página de Notion (no de tu bandeja ni de un archivo tuyo)."""
+    return (origen or "").startswith(ORIGENES_EXTERNOS)
+
 
 def tipo_rechazo(motivo: str) -> str:
     """Categoría de un evento `rechazo` (los motivos los escribe orquestador._rechazo, siempre con el mismo inicio)."""

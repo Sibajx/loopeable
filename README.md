@@ -174,7 +174,12 @@ nada más lea los updates del bot). **Un bot por proyecto** con
 mismo se comerían las órdenes, y `aprobar T01` pensado para uno podría aprobar la T01 del otro (si leen a la vez,
 Telegram responde HTTP 409 y loopeable lo dice). Los avisos sí pueden compartir bot. Órdenes, solas en el mensaje:
 `ok` (o `aprobar todas`), `aprobar T03,T04`, `responder T03: texto`, `parar`, `estado`. Lo demás se ignora (Telegram
-contesta «No entendí») y nada se ejecuta: la respuesta va al cuerpo de la tarea como con `loopeable responder`. Un
+contesta «No entendí») y nada se ejecuta: la respuesta va al cuerpo de la tarea como con `loopeable responder`.
+**`ok` solo aprueba tareas de origen propio** (bandeja, archivos del repo): las de un issue de GitHub o una página de
+Notion las escribió otra persona y se aprueban solo con su ID (`aprobar T03`); la respuesta las nombra. El aviso del
+plan, `estado` y la terminal muestran por tarea su origen (`ideas.md`, `GitHub #7`, `Notion 1a2b3c4d`) y la prueba
+propia que correrá con bash. En la terminal, `loopeable aprobar todas` sigue aprobando todas, pero lista las de
+terceros; y con `"github"` o `"notion"` en `fuentes` y `aprobar_plan = false`, loopeable avisa al arrancar. Un
 `ok` solo aprueba tareas creadas antes de escribirlo (con 2 minutos de margen por si tu reloj y el de GitHub o
 Telegram no coinciden), cada comentario se aplica una vez y lo escrito antes de
 encender `[control]` no cuenta. Con algo encendido, `correr` no corta al quedar solo PROPUESTA o DECISIÓN: espera tu

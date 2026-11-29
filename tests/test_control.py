@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import sqlite3
@@ -351,3 +352,64 @@ def test_sin_pr_con_telegram_sigue_esperando_solo_por_telegram(tmp_path, monkeyp
     assert res["motivo"] == "esperando aprobación del plan"
     assert len(consultas) > 3                                                  # siguió esperando por Telegram…
     assert len((tmp_path / "gh-args").read_text().splitlines()) <= 2          # …sin volver a gh
+
+
+def test_ok_no_aprueba_tareas_de_github_ni_notion_y_el_aviso_dice_origen_y_prueba(tmp_path):
+    # Seguridad MEDIO 6, 9 y BAJO 15: un «ok» desde el celular aprobaba a ciegas tareas escritas por terceros (issues,
+    # páginas de Notion), y el aviso solo daba el título. Ahora «ok» solo aprueba las de origen propio, las externas
+    # piden su ID, y el estado muestra por tarea su origen y la prueba propia que se ejecutará.
+    from loopeable.estado import Estado
+    est = Estado(tmp_path / "est")
+    propia = est.nueva("de la bandeja", "c", origen="ideas.md", estado="PROPUESTA", prueba="test -f a.txt")
+    gh = est.nueva("del issue", "c", origen="GitHub #7", estado="PROPUESTA", prueba="sh -c 'echo hola'")
+    no = est.nueva("de notion", "c", origen="Notion abcd1234", estado="PROPUESTA")
+    texto = control.texto_estado(est)
+    assert "origen: GitHub #7" in texto and "aprobar " + gh in texto and "sh -c 'echo hola'" in texto
+    assert "origen: ideas.md" in texto and "test -f a.txt" in texto and "origen: Notion abcd1234" in texto
+    respuesta, cambio = control.aplicar(est, tmp_path, control.interpretar("ok"), time.time())
+    assert cambio and f"Aprobadas: {propia}." in respuesta and f"aprobar {gh}" in respuesta and no in respuesta
+    assert [est.tarea(i)["estado"] for i in (propia, gh, no)] == ["PENDIENTE", "PROPUESTA", "PROPUESTA"]
+    assert control.aprobar(est, f"{gh},{no}", time.time()) == ([gh, no], [])     # por ID explícito sí
+
+
+def test_aviso_de_plan_muestra_origen_y_prueba_propia():
+    from loopeable.orquestador import texto_plan
+    ts = [{"id": "T01", "prioridad": 2, "titulo": "propia", "origen": "ideas.md", "prueba": ""},
+          {"id": "T02", "prioridad": 1, "titulo": "ajena", "origen": "GitHub #7", "prueba": "make check"}]
+    from loopeable.estado import estimar_costo
+    texto = texto_plan(ts, estimar_costo({}, 2, 5.0))
+    assert "origen: ideas.md" in texto and "origen: GitHub #7 — texto de terceros" in texto
+    assert "aprobar T02" in texto and "prueba propia (se ejecutará con bash): make check" in texto
+
+
+def test_correr_avisa_el_plan_con_origen_y_prueba(tmp_path, monkeypatch):
+    r = repo(tmp_path, [{"titulo": "escribe a.txt uno", "prueba": "test -f a.txt"}], aprobar=True)
+    avisos_enviados = []
+    from loopeable.orquestador import Orquestador
+    orq = Orquestador(r, config.cargar(r), log=lambda *_: None)
+    monkeypatch.setattr(orq, "avisar", lambda titulo, texto, **_: avisos_enviados.append((titulo, texto)))
+    asyncio.run(orq.correr())
+    plan = [t for titulo, t in avisos_enviados if "plan listo" in titulo]
+    assert plan and "origen: ideas.md" in plan[0] and "test -f a.txt" in plan[0]
+
+
+def test_aprobar_plan_apagado_con_fuentes_de_terceros_avisa():
+    from loopeable.config import DEFECTO, _mezclar, avisos_plan
+    def cfg(fuentes, aprobar):
+        return _mezclar(DEFECTO, {"objetivo": "x", "fuentes": fuentes, "puertas": {"aprobar_plan": aprobar}})
+    assert any("github" in a and "aprobar_plan" in a for a in avisos_plan(cfg(["bandeja", "github"], False)))
+    assert any("notion" in a for a in avisos_plan(cfg(["notion"], False)))
+    assert not any("aprobar_plan" in a for a in avisos_plan(cfg(["github", "notion"], True)))
+    assert not any("aprobar_plan" in a for a in avisos_plan(cfg(["bandeja"], False)))
+
+
+def test_cli_aprobar_todas_nombra_las_tareas_de_terceros(tmp_path, capsys):
+    from loopeable.cli import main
+    from loopeable.estado import Estado
+    est = Estado(tmp_path / ".loopeable")
+    propia = est.nueva("propia", "c", origen="ideas.md", estado="PROPUESTA")
+    gh = est.nueva("del issue", "c", origen="GitHub #7", estado="PROPUESTA")
+    main(["-C", str(tmp_path), "aprobar", "todas"])
+    out = capsys.readouterr().out
+    assert est.tarea(propia)["estado"] == est.tarea(gh)["estado"] == "PENDIENTE"   # en la terminal, todas
+    assert "terceros" in out and f"{gh} (GitHub #7)" in out and f"{propia} (" not in out

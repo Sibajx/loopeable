@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 from . import config
-from .estado import Estado, texto_estimado, texto_metricas
+from .estado import Estado, origen_externo, texto_estimado, texto_metricas
 
 
 AVISO_WINDOWS = ("loopeable no corre en Windows nativo: necesita bash, señales POSIX y git worktrees. "
@@ -248,6 +248,12 @@ def main(argv=None):
             if est.tarea(i)["prueba"]:
                 print(f"{i} correrá su prueba propia: {est.tarea(i)['prueba']}")
         print(f"Aprobadas: {', '.join(ids) or 'ninguna'}. Corre `loopeable correr`.")
+        externas = [est.tarea(i) for i in ids if origen_externo(est.tarea(i)["origen"])]
+        if externas and a.ids in ("", "todas", "todo"):
+            # En la terminal «todas» sigue aprobando todo (eres tú, con el plan delante), pero lo de terceros se nombra.
+            print("⚠️  Entre ellas hay tareas escritas por terceros (issues de GitHub, páginas de Notion); revísalas "
+                  "con `loopeable ver`:\n" + "\n".join(f"   {t['id']} ({t['origen']}): {t['titulo'][:80]}"
+                                                       for t in externas))
         _rechazos(malos, estados)
         return
     if a.cmd == "responder":

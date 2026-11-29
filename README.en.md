@@ -108,7 +108,12 @@ per project** with `telegram = true`: `getUpdates` acknowledges each message for
 projects sharing one would eat each other's commands, and `aprobar T01` meant for one could approve the other's T01
 (simultaneous readers get HTTP 409, which loopeable reports). Notifications alone can share a bot. Commands, alone
 in the message: `ok`, `aprobar T03,T04`, `responder T03: text`, `parar`, `estado`; anything else is ignored and nothing
-is executed. `ok` only approves tasks created before it was written (with a 2-minute margin for clock skew), each comment applies once, and with `[control]`
+is executed. `ok` only approves tasks from your own sources (inbox, repo files): tasks planned from a GitHub issue or
+a Notion page were written by someone else and are approved only by id (`aprobar T03`); the reply names them. The
+plan notice, `estado` and the terminal show each task's origin (`ideas.md`, `GitHub #7`, `Notion 1a2b3c4d`) and the
+test command it will run with bash. In the terminal `loopeable aprobar todas` still approves everything but lists the
+third-party ones, and with `"github"` or `"notion"` in `fuentes` and `aprobar_plan = false` loopeable warns at start.
+`ok` only approves tasks created before it was written (with a 2-minute margin for clock skew), each comment applies once, and with `[control]`
 on `correr` waits up to `espera_horas` for your answer instead of stopping. The PR exists after the first delivery,
 so approve the first plan via Telegram or `loopeable aprobar`. If the branch has no PR yet, loopeable says so once
 and does not wait on that channel (with only `pr = true`, `correr` ends right away instead of waiting `espera_horas`).

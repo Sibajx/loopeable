@@ -47,6 +47,13 @@ def unir_lecciones(*textos: str) -> list[str]:
     return lineas
 
 
+def texto_plan(propuestas: list[dict], e: dict) -> str:
+    """El plan a aprobar: por tarea, su costo, su origen (los de GitHub o Notion marcados como texto de terceros) y la
+    prueba propia que correrá con bash; al pie, el estimado."""
+    return "\n".join(f"{t['id']} [{t['prioridad']}] {t['titulo']} · ~{e['por_tarea']:.2f} USD\n"
+                     + control.detalle_propuesta(t) for t in propuestas) + "\n\n" + texto_estimado(e, len(propuestas))
+
+
 def diff_fuente(previo: str, texto: str) -> str:
     """Lo que cambió en una fuente desde el último plan, como diff unificado sin cabecera (3 líneas de contexto).
     Vacío si ningún `+` es nuevo de verdad (quitar, mover o repetir líneas, o añadir en blanco, no da trabajo).
@@ -1172,9 +1179,7 @@ class Orquestador:
         propuestas = [t for t in self.est.todas() if t["estado"] == "PROPUESTA"]
         if propuestas:
             e = self.estimado(len(propuestas))
-            texto = "\n".join(f"{t['id']} [{t['prioridad']}] {t['titulo']} · ~{e['por_tarea']:.2f} USD" +
-                               (f"\n     prueba propia (se ejecutará): {t['prueba']}" if t["prueba"] else "")
-                               for t in propuestas) + "\n\n" + texto_estimado(e, len(propuestas))
+            texto = texto_plan(propuestas, e)
             self.log(f"\n📝 Plan listo, esperando tu OK:\n{texto}\n\nApruébalo con: loopeable aprobar todas")
             self.avisar("loopeable: plan listo para aprobar", texto + self._como_ordenar())
             if not await self.esperar_ordenes():
@@ -1200,8 +1205,7 @@ class Orquestador:
                 propuestas = [t for tid in nuevas if (t := self.est.tarea(tid))["estado"] == "PROPUESTA"]
                 if propuestas:
                     e = self.estimado(len(propuestas))
-                    texto = "\n".join(f"{t['id']} [{t['prioridad']}] {t['titulo']} · ~{e['por_tarea']:.2f} USD"
-                                       for t in propuestas) + "\n\n" + texto_estimado(e, len(propuestas))
+                    texto = texto_plan(propuestas, e)
                     self.log(f"📝 Tareas nuevas esperando tu OK (las demás siguen):\n{texto}\n"
                              "Apruébalas con: loopeable aprobar todas")
                     self.avisar("loopeable: tareas nuevas para aprobar", texto + self._como_ordenar())
@@ -1259,7 +1263,8 @@ class Orquestador:
             return ""
         donde = " o ".join((["un comentario en el PR"] if self.cfg["control"]["pr"] else []) +
                            (["este chat"] if self.cfg["control"]["telegram"] else []))
-        orden = f"responder {tid}: tu respuesta" if tid else "ok (todas) o aprobar T01,T02"
+        orden = (f"responder {tid}: tu respuesta" if tid else
+                 "ok (las de origen propio) o aprobar T01,T02 (las de GitHub o Notion, solo por ID)")
         return f"\n\nContesta por {donde}: {orden}"
 
     def resumen(self, motivo: str) -> dict:
