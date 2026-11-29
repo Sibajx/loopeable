@@ -126,3 +126,23 @@ def test_ids_explicitos_se_validan_por_existencia_y_estado(tmp_path, capsys):
     for argv in (["ver", "T9"], ["responder", "T9", "ok"]):
         with pytest.raises(SystemExit, match="No existe la tarea T9"):
             main(c + argv)
+
+
+@pytest.mark.parametrize("args", [["estado"], ["ver", "T01"], ["aprobar"], ["reintentar"], ["parar"],
+                                  ["tablero", "--sin-abrir"], ["planear"]])
+def test_c_a_carpeta_inexistente_avisa_y_no_crea_nada(tmp_path, args):
+    falta = tmp_path / "loopable"
+    with pytest.raises(SystemExit) as e:
+        main(["-C", str(falta), *args])
+    assert "no existe" in str(e.value.code)
+    assert not falta.exists()
+
+
+def test_consultas_sin_estado_no_crean_loopeable(tmp_path, capsys):
+    from loopeable.tablero import datos
+    main(["-C", str(tmp_path), "estado"])
+    assert "Sin tareas" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="No hay tareas"):
+        main(["-C", str(tmp_path), "ver", "T01"])
+    assert datos(tmp_path)["tareas"] == []
+    assert not (tmp_path / ".loopeable").exists()

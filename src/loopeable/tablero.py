@@ -110,7 +110,6 @@ def _host_sin_puerto(host: str | None) -> str:
 
 
 def datos(raiz: Path) -> dict:
-    est = Estado(raiz / ".loopeable")
     tope, modo = None, "plan"
     cfg = raiz / "loopeable.toml"
     if cfg.exists():
@@ -120,6 +119,10 @@ def datos(raiz: Path) -> dict:
             modo = c.get("cuenta", {}).get("modo", "plan")
         except tomllib.TOMLDecodeError:
             pass
+    if not (raiz / ".loopeable" / "estado.db").exists():  # solo lee: no crea .loopeable en cada petición
+        return {"rama": None, "modo": modo, "gasto_usd": 0.0, "tope_usd": tope, "tareas": [], "eventos": [],
+                "ahora": time.time()}
+    est = Estado(raiz / ".loopeable")
     ts = est.todas()
     for t in ts:
         t.pop("cuerpo", None)

@@ -88,6 +88,8 @@ def main(argv=None):
     p.add_argument("--sin-abrir", action="store_true")
     a = ap.parse_args(argv)
     raiz = _raiz(a)
+    if not raiz.is_dir():  # un -C mal escrito no crea carpeta/.loopeable ni responde «Sin tareas»
+        sys.exit(f"{raiz} no existe o no es una carpeta.")
 
     if a.cmd == "iniciar":
         ruta = raiz / config.ARCHIVO
@@ -106,8 +108,6 @@ def main(argv=None):
     if a.cmd == "pruebas":
         # Lo mismo que usará una corrida (orquestador.comandos_ahora): [hecho] pruebas manda; si no hay, se detecta.
         from .verificar import detectar_pruebas
-        if not raiz.is_dir():
-            sys.exit(f"{raiz} no existe o no es una carpeta.")
         try:
             cmds = config.cargar(raiz)["hecho"]["pruebas"]
             origen = "de [hecho] pruebas en loopeable.toml" if cmds else "detectado"
@@ -126,6 +126,15 @@ def main(argv=None):
                   "worktrees del repo entero): usa -C con la raíz del repo.", file=sys.stderr)
         print("\n".join(cmds))
         return
+
+    if a.cmd in ("estado", "ver", "aprobar", "responder", "reintentar", "parar") \
+            and not (raiz / ".loopeable" / "estado.db").exists():
+        # Comandos que solo miran o retocan tareas: sin estado.db no hay nada que tocar y no se crea .loopeable.
+        if a.cmd == "estado":
+            print(json.dumps({"tareas": [], "gasto_usd": 0.0, "rama": None}, indent=2) if a.json
+                  else "Sin tareas todavía.")
+            return
+        sys.exit(f"No hay tareas en {raiz} (falta .loopeable/estado.db): corre `loopeable planear` o `correr`.")
 
     est = Estado(raiz / ".loopeable")
     if a.cmd == "estado":
