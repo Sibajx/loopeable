@@ -172,6 +172,13 @@ task whose change touches `loopeable.toml`, `.claude`, `.mcp.json`, `CLAUDE.md`,
 it becomes ❓ DECISIÓN with the list, and the work stays on its branch. `loopeable responder T03 "ok"` integrates that
 exact content; any other answer redoes it from scratch with your note. Delivery (`[entrega] pr`) won't push a control
 file changed by a loopeable commit without your OK either.
+**The repo's `.claude/` config:** each session loads the project's `CLAUDE.md`, skills, agents and permissions,
+but not its hooks: loopeable passes `--settings '{"disableAllHooks": true}'`, which turns off the hooks in
+`.claude/settings.json` (and plugin hooks, including the security-gate plugin's) whatever the repo says. The brakes'
+hook belongs to the Agent SDK and keeps running. Nor does it load the repo's MCP servers (`.mcp.json`, settings
+`mcpServers`, `enableAllProjectMcpServers`): sessions run with `--strict-mcp-config`. Other settings keys the CLI
+honours remain (`env`, `apiKeyHelper`); that is why `.claude/` is read-only and a change to it is not integrated
+without your OK.
 **loopeable's own git:** runs without the repo's hooks or fsmonitor and without your global or system config
 (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`); from those it only inherits `safe.directory`,
 `core.excludesFile` and Git LFS with its standard values, and its commit identity goes on the command line. The

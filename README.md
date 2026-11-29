@@ -268,6 +268,12 @@ tarea cuyo cambio toca `loopeable.toml`, `.claude`, `.mcp.json`, `CLAUDE.md`, `A
 integra: queda ❓ DECISIÓN con la lista y lo hecho sigue en su rama. `loopeable responder T03 "ok"` (o «sí», «intégralo
 igual») la integra con ese contenido exacto; otra respuesta la rehace de cero con tu indicación. La entrega (`[entrega]
 pr`) tampoco sube un archivo de control que cambió un commit de loopeable sin tu OK.
+**La config `.claude/` del repo:** cada sesión carga `CLAUDE.md`, las skills, los agentes y los permisos del
+proyecto, pero no sus hooks: loopeable pasa `--settings '{"disableAllHooks": true}'`, que apaga los hooks de
+`.claude/settings.json` (y los de plugins, también los del plugin de la puerta de seguridad) aunque el repo diga otra
+cosa. El hook de los frenos es del Agent SDK y sigue. Tampoco carga servidores MCP del repo (`.mcp.json`, `mcpServers`
+de settings, `enableAllProjectMcpServers`): las sesiones corren con `--strict-mcp-config`. Quedan otras claves de
+settings que el CLI respeta (`env`, `apiKeyHelper`); por eso `.claude/` es de solo lectura y un cambio a él no se integra sin tu OK.
 **El git de loopeable:** corre sin hooks ni fsmonitor del repo y sin tu config global ni la del sistema
 (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`); de ellas solo hereda `safe.directory`, `core.excludesFile`
 y Git LFS con sus valores de siempre, y la identidad de sus commits va en la línea de comandos. El push de `[entrega]
@@ -416,6 +422,7 @@ proyecto** (no toca tu `~/.claude/settings.json`):
 ```
 Corre la verificación en cada fin de turno, también tras una simple pregunta: actívalo solo mientras dure la
 tarea. Los frenos de loopeable (rutas prohibidas, tope de USD) no aplican aquí; solo el tope de vueltas y de tiempo.
+Es para tus sesiones de Claude Code: dentro de una corrida de loopeable los hooks del proyecto no corren.
 
 ## Lo que sigue
 

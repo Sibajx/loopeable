@@ -154,3 +154,23 @@ def test_sin_conectores_de_claude_ai_ni_mcp_personales():
     pisado = ia.opciones_sdk(ia.Sesion(rol="planificador", prompt="x", cwd=Path("/tmp"),
                                       env={"ENABLE_CLAUDEAI_MCP_SERVERS": "true"}))
     assert pisado.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "true"
+
+
+def test_sesion_no_corre_hooks_ni_mcp_del_repo_pero_si_los_frenos():
+    # El .claude/settings.json del repo trabajado se carga en cada sesión (setting_sources=["project"], para tener
+    # CLAUDE.md y sus skills): sus hooks de tipo command correrían fuera de los frenos. disableAllHooks por --settings
+    # los apaga (y los de plugins); el hook PreToolUse de los frenos es del SDK y sigue. strict_mcp_config deja
+    # fuera .mcp.json y los mcpServers de settings.
+    import json
+
+    from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
+
+    s = ia.Sesion(rol="implementador", prompt="x", cwd=Path("/tmp"), herramientas=roles.TRABAJO, editar=True,
+                  hook_pre=frenos.hook(Path("/tmp"), DEFECTO["rutas"]))
+    o = ia.opciones_sdk(s)
+    assert json.loads(o.settings) == {"disableAllHooks": True}
+    assert o.strict_mcp_config is True and o.setting_sources == ["project"] and o.hooks["PreToolUse"]
+    o.cli_path = "/bin/true"
+    cmd = SubprocessCLITransport(prompt="x", options=o)._build_command()
+    assert json.loads(cmd[cmd.index("--settings") + 1])["disableAllHooks"] is True
+    assert "--strict-mcp-config" in cmd and "--setting-sources=project" in cmd

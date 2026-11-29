@@ -6,6 +6,7 @@ sirve para probar el orquestador completo sin gastar.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -123,9 +124,15 @@ def opciones_sdk(s: Sesion, stderr=None):
         # costaba 1.8 USD en Opus. tools= no los quita de esa lista. ENABLE_CLAUDEAI_MCP_SERVERS se puede pisar
         # desde env= si un proyecto de verdad los necesita.
         env={"ENABLE_CLAUDEAI_MCP_SERVERS": "false", **s.env},
+        # strict_mcp_config: solo los MCP que pasa loopeable (ninguno); deja fuera .mcp.json y los mcpServers de
+        # settings, aunque el repo ponga enableAllProjectMcpServers.
         strict_mcp_config=True,
         stderr=stderr,
         setting_sources=["project"],      # respeta CLAUDE.md y .claude/ del proyecto, no tu config personal
+        # Pero sin sus hooks: los de .claude/settings.json (y los de plugins) son comandos que correrían fuera de los
+        # frenos. disableAllHooks no toca los hooks del SDK (el PreToolUse de los frenos sigue); va por --settings,
+        # que pisa lo que diga el proyecto. CLAUDE.md, skills, agentes y permisos del proyecto se siguen cargando.
+        settings=json.dumps({"disableAllHooks": True}),
     )
     return opciones
 
