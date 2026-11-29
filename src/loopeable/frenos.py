@@ -854,22 +854,26 @@ def comando_bloqueado(cmd: str, raiz: Path, prohibidas: list[str], solo_lectura:
                                 f"usa rutas relativas a {raiz}")
     if principal is not None and (t := _nombra_principal(cmd, raiz, principal)):
         return f"el comando toca la carpeta principal del repo, no tu worktree ({t}): usa rutas relativas a {raiz}"
-    if motivo := _fuera_del_proyecto(palabras, raiz):
+    if motivo := _fuera_del_proyecto(cmd, raiz):
         return motivo
     return busqueda_recursiva_prohibida(cmd, raiz, prohibidas)
 
 
 # Fuera del proyecto, Bash solo nombra lo del sistema que hace falta para correr pruebas y herramientas: binarios y
-# librerías, /etc sin sus secretos, /proc y /dev, los temporales y los intérpretes que instalan uv, pip, cargo, nvm,
-# bun y pyenv. Lo demás de fuera (tu $HOME, otros proyectos) se niega, exista o no el archivo.
+# librerías, /etc sin sus secretos, /proc y /dev, y los temporales. Lo demás de fuera (tu $HOME, otros proyectos) se
+# niega, exista o no el archivo.
 SISTEMA = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/opt", "/etc", "/sys", "/tmp",
-           "/var/tmp", "/nix/store", "/snap", "~/.local/bin", "~/.local/share/uv", "~/.cache/uv", "~/.cache/pip",
-           "~/.cargo/bin", "~/.rustup", "~/.nvm", "~/.bun/bin", "~/.pyenv"]
+           "/var/tmp", "/nix/store", "/snap"]
+# Los intérpretes y herramientas que instalan uv, pip, cargo, rustup, nvm, bun, pyenv y go en tu $HOME: son tuyos y se
+# pueden escribir, así que solo pasan como el comando que se corre (`~/.local/bin/uv run pytest`), nunca como argumento
+# o destino (`cp x ~/.local/bin/pytest`, `> ~/.cargo/bin/cargo`): eso dejaría un binario cambiado fuera del worktree.
+EJECUTABLES_USUARIO = ["~/.local/bin", "~/.local/share/uv", "~/.cargo/bin", "~/.rustup", "~/.nvm", "~/.bun/bin",
+                       "~/.pyenv", "~/go/bin"]
 # Dentro de /etc, lo que guarda secretos (casi todo pide root, pero no siempre).
 ETC_SECRETOS = ["/etc/shadow*", "/etc/gshadow*", "/etc/sudoers*", "/etc/ssh/ssh_host_*", "/etc/ssl/private/**",
                 "/etc/security/opasswd", "/etc/NetworkManager/system-connections/**", "/etc/wireguard/**"]
-# /proc/self (el proceso que corre el comando), pero no su entorno, su memoria ni sus atajos a / o al cwd.
-_PROC = re.compile(r"/proc(/(self|thread-self)(?!/(environ|mem|root|cwd|map_files)(/|$))(/.*)?|/[a-z][\w.-]*)?")
+# Bajo /proc/self (y /proc/self/task/<tid>), lo que no se nombra: su entorno, su memoria y sus atajos a / o al cwd.
+PROC_PROHIBIDOS = ["environ", "mem", "root", "cwd", "map_files"]
 
 
 def _sistema() -> list[Path]:
@@ -884,47 +888,143 @@ def _sistema() -> list[Path]:
     return lista
 
 
+def _proc_permitido(normal: str) -> bool:
+    """Si una ruta (normalizada, sin resolver) de /proc se puede nombrar: lo que no es de un proceso (`/proc/cpuinfo`,
+    `/proc/sys/kernel/osrelease`) y lo de `/proc/self` o `/proc/thread-self`, también por `task/<tid>/`, salvo
+    PROC_PROHIBIDOS en cualquier nivel (también con un comodín con letras que los alcance, `r*t`). `/proc/<pid>` no."""
+    partes = normal.split("/")[2:]
+    if not partes:
+        return True
+    p0 = partes[0]
+    comodin = bool(re.search(r"[*?\[]", p0))
+    if p0.isdigit() or (comodin and any(fnmatch.fnmatchcase(x, p0) for x in ("1", "42"))):
+        return False
+    if p0 not in ("self", "thread-self") and not (comodin and any(fnmatch.fnmatchcase(x, p0)
+                                                                  for x in ("self", "thread-self"))):
+        return True
+    return not any(re.search(r"[a-z]", seg) and fnmatch.fnmatchcase(n, seg) for seg in partes[1:]
+                   for n in PROC_PROHIBIDOS)
+
+
 def _xdg(m: re.Match) -> str:
     """`$XDG_CONFIG_HOME` y sus hermanas → su valor, o el de siempre (`~/.config`): ahí vive ~/.config/gh."""
     defecto = {"CONFIG": "~/.config", "DATA": "~/.local/share", "CACHE": "~/.cache", "STATE": "~/.local/state"}
     return os.environ.get(f"XDG_{m.group(1)}_HOME") or defecto[m.group(1)]
 
 
-def _fuera_del_proyecto(palabras: list[str], raiz: Path) -> str | None:
-    """Motivo si una palabra nombra una ruta fuera del proyecto (absoluta, con `~`, `$HOME` o `..`) que no es del
-    sistema: desde Bash no se distingue leer de escribir, y ahí afuera están ~/.netrc, ~/.config/gh y los .env de
-    otros proyectos. Una ruta que no existe y cuelga directo de `/` (`grep "/api/v1"`) es texto, no una ruta."""
-    sistema = None
-    for w in palabras:
+def _palabras_bash(cmd: str, prof: int = 0) -> list[tuple[str, bool]]:
+    """Cada palabra del comando con si está en posición de comando. Entra en `$(…)`, `` `…` ``, `bash -c "…"`, `eval`
+    y `<<<`, donde el shell vuelve a partir el texto (`bash -c "cat ~/.x"` nombra `~/.x`)."""
+    if prof > 6:
+        return []
+    out = []
+    for sub in _sustituciones(cmd):
+        out += _palabras_bash(sub, prof + 1)
+    for seg in _segmentos(cmd):
+        cmds = set()
+        for w, resto in _comandos_segmento(seg, prof):
+            i = len(seg) - len(resto) - 1
+            if 0 <= i < len(seg) and seg[i] == w and seg[i + 1:] == resto:
+                cmds.add(i)
+        out += [(x, k in cmds) for k, x in enumerate(seg)]
+        for k, x in enumerate(seg):
+            nombre = Path(x).name
+            if x.startswith("<<<"):
+                out += _palabras_bash(x[3:] or (seg[k + 1] if k + 1 < len(seg) else ""), prof + 1)
+            elif k in cmds and nombre == "eval":
+                out += _palabras_bash(" ".join(seg[k + 1:]), prof + 1)
+            elif k in cmds and nombre in _SHELLS:
+                c = next((j for j in range(k + 1, len(seg)) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", seg[j])), None)
+                if c is not None and c + 1 < len(seg):
+                    out += _palabras_bash(seg[c + 1], prof + 1)
+    return out
+
+
+_SALE_DEL_PROYECTO = ("el comando toca una ruta fuera del proyecto ({}): desde Bash solo se nombran el proyecto y lo "
+                      "del sistema (/usr, /etc, /tmp, los intérpretes…); usa rutas relativas")
+
+
+def _cd_fuera(cmd: str, raiz: Path) -> str | None:
+    """Motivo si un `cd`/`pushd` deja el cwd fuera del proyecto: sin destino (`cd` va a tu $HOME), `cd -`, un destino
+    con variables o que resuelve afuera. Después, una ruta relativa ya no cuelga del proyecto y no se podría revisar."""
+    for w, args in _comandos(_sin_heredocs(cmd)):
+        if Path(w).name not in ("cd", "pushd", "chdir"):
+            continue
+        destinos = [a for a in args if not re.fullmatch(r"-[LPe@]+|--", a)]
+        destino = destinos[0] if destinos else ""
+        if not destino or destino == "-" or re.search(r"[$`]", destino):
+            return (f"cd fuera del proyecto ({' '.join([w] + args[:1])}): el cwd tiene que quedar dentro de "
+                    f"{raiz}; usa rutas relativas o un cd a una carpeta del proyecto")
+        candidatos = _expandir(destino, raiz) if re.search(r"[*?\[]", destino) else [destino]
+        for c in candidatos:
+            try:
+                fuera = _rel(c, raiz) is None
+            except (OSError, RuntimeError, ValueError):
+                fuera = True
+            if fuera:
+                return (f"cd fuera del proyecto ({w} {destino}): el cwd tiene que quedar dentro de {raiz}; usa "
+                        f"rutas relativas o un cd a una carpeta del proyecto")
+    return None
+
+
+def _fuera_del_proyecto(cmd: str, raiz: Path) -> str | None:
+    """Motivo si una palabra nombra una ruta fuera del proyecto (absoluta, con `~`, `$HOME` o `..`, también pegada a
+    una opción, `-C/home/x`) que no es del sistema: desde Bash no se distingue leer de escribir, y ahí afuera están
+    ~/.netrc, ~/.config/gh y los .env de otros proyectos. Un comodín (`/h*/u/.x`) se mira por lo que el shell pondría
+    en su lugar; una ruta que no existe y cuelga directo de `/` (`grep "/api/v1"`) es texto, no una ruta. También
+    niega un `cd` que saque el cwd del proyecto."""
+    cmd = re.sub(r"\$\{?XDG_(CONFIG|DATA|CACHE|STATE)_HOME\}?(?!\w)", _xdg, _variables(cmd, raiz))
+    if motivo := _cd_fuera(cmd, raiz):
+        return motivo
+    sistema = usuario = None
+    raiz_real = raiz.resolve()
+
+    def sale(t: str, es_comando: bool) -> bool:
+        nonlocal sistema, usuario
+        try:
+            p = Path(t).expanduser()
+        except RuntimeError:                # `~nadie`: bash lo deja literal, relativo al proyecto
+            return False
+        p = p if p.is_absolute() else raiz / p
+        normal = Path(os.path.normpath(p))
+        if normal.is_relative_to("/dev") or (normal.is_relative_to("/proc") and _proc_permitido(str(normal))):
+            return False                    # sin resolver: /proc/self y /dev/stdin llevan al proceso del hook
+        try:
+            real = p.resolve()
+        except (OSError, RuntimeError, ValueError):
+            real = normal
+        if real.is_relative_to(raiz_real):
+            return False
+        if sistema is None:
+            sistema = _sistema()
+            usuario = [Path(x).expanduser().resolve() for x in EJECUTABLES_USUARIO]
+        if any(real.is_relative_to(d) for d in sistema + (usuario if es_comando else [])) and \
+                not any(_glob_re(x).match(real.as_posix()) for x in ETC_SECRETOS):
+            return False
+        existente = real
+        while not existente.exists() and existente != existente.parent:
+            existente = existente.parent
+        return real.exists() or existente != Path("/")
+
+    for w, es_comando in _palabras_bash(cmd):
         for t in (t for t in re.split(r"[=<>&]", w) if t):
-            t = re.sub(r"\$\{?XDG_(CONFIG|DATA|CACHE|STATE)_HOME\}?(?!\w)", _xdg, _variables(t, raiz))
+            t = re.sub(r"^-[A-Za-z](?=[/~])", "", t)        # -C/home/x, -o~/salida: el valor va pegado
             if not (t.startswith(("/", "~")) or ".." in t.split("/")):
                 continue
-            try:
-                p = Path(t).expanduser()
-            except RuntimeError:            # `~nadie`: bash lo deja literal, relativo al proyecto
-                continue
-            p = p if p.is_absolute() else raiz / p
-            normal = Path(os.path.normpath(p))
-            if normal.is_relative_to("/dev") or (normal.is_relative_to("/proc") and _PROC.fullmatch(str(normal))):
-                continue                    # sin resolver: /proc/self y /dev/stdin llevan al proceso del hook
-            try:
-                real = p.resolve()
-            except (OSError, RuntimeError, ValueError):
-                real = normal
-            if real.is_relative_to(raiz.resolve()):
-                continue
-            if sistema is None:
-                sistema = _sistema()
-            if any(real.is_relative_to(d) for d in sistema) and \
-                    not any(_glob_re(x).match(real.as_posix()) for x in ETC_SECRETOS):
-                continue
-            existente = real
-            while not existente.exists() and existente != existente.parent:
-                existente = existente.parent
-            if real.exists() or existente != Path("/"):
-                return (f"el comando toca una ruta fuera del proyecto ({w}): desde Bash solo se nombran el "
-                        f"proyecto y lo del sistema (/usr, /etc, /tmp, los intérpretes…); usa rutas relativas")
+            if re.search(r"[*?\[]", t):
+                # lo que el shell pondría en su lugar (con o sin dotglob); sin coincidencias, queda literal
+                try:
+                    hallados = _glob.iglob(os.path.expanduser(t) if t.startswith("~") else
+                                           (t if t.startswith("/") else str(raiz / t)), include_hidden=True)
+                    for k, x in enumerate(hallados):
+                        if k >= 500:                # una lista enorme (/usr/lib/*): basta con las primeras
+                            break
+                        if sale(x, es_comando and k == 0):
+                            return _SALE_DEL_PROYECTO.format(w)
+                except (OSError, ValueError, re.error):
+                    pass
+            if sale(t, es_comando):
+                return _SALE_DEL_PROYECTO.format(w)
     return None
 
 

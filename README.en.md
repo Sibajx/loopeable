@@ -187,13 +187,18 @@ repo's local config (`.git/config` and `config.worktree`): if it has a key that 
 (`filter.*.clean|smudge|process`, `diff.*.textconv|command`, `merge.*.driver`, `core.sshCommand|editor|pager|askPass`,
 `credential.helper` with `!`, `include.path`, `includeIf`, `alias.*`…), it won't start, or it stops the run, with the
 list and how to remove them. Your own alias or editor in the local config stops it too: move it to your global config.
-From Bash, a path outside the project (absolute, with `~`, `$HOME`, `$XDG_CONFIG_HOME` or `..`) is denied even if
-the file doesn't exist; only system paths pass: `/usr`, `/bin`, `/sbin`, `/lib*`, `/opt`, `/etc` (minus `shadow`,
-`sudoers`, ssh host keys and `ssl/private`), `/proc/self` (minus `environ`, `mem`, `root` and `cwd`) and the parts of
-`/proc` that aren't a process, `/sys`, `/dev`, `/tmp`, `/var/tmp`, the `TMPDIR`, `/nix/store`, `/snap` and the
-interpreters in `~/.local/bin`, `~/.local/share/uv`, `~/.cache/uv`, `~/.cache/pip`, `~/.cargo/bin`, `~/.rustup`,
-`~/.nvm`, `~/.bun/bin` and `~/.pyenv`. A path that doesn't exist and hangs straight off `/` (`grep "/api/v1"`) is
-taken as text.
+From Bash, a path outside the project (absolute, with `~`, `$HOME`, `$XDG_CONFIG_HOME` or `..`, also glued to an
+option like `-C/home/x`, inside `$(…)` or `bash -c "…"`) is denied even if the file doesn't exist; only system paths
+pass: `/usr`, `/bin`, `/sbin`, `/lib*`, `/opt`, `/etc` (minus `shadow`, `sudoers`, ssh host keys and `ssl/private`),
+`/proc/self` and `/proc/self/task/<tid>` (minus `environ`, `mem`, `root`, `cwd` and `map_files`) and the parts of
+`/proc` that aren't a process (`/proc/cpuinfo`, `/proc/sys/…`), `/sys`, `/dev`, `/tmp`, `/var/tmp`, the `TMPDIR`,
+`/nix/store` and `/snap`. The interpreters and tools in your `$HOME` (`~/.local/bin`, `~/.local/share/uv`,
+`~/.cargo/bin`, `~/.rustup`, `~/.nvm`, `~/.bun/bin`, `~/.pyenv`, `~/go/bin`) only pass as the command being run
+(`~/.local/bin/uv run pytest`), not as an argument or target (`cp x ~/.local/bin/pytest`): they're yours and
+writable. A wildcard (`/h*/u/.x`) is judged by what the shell would put in its place. A path that doesn't exist and
+hangs straight off `/` (`grep "/api/v1"`) is taken as text. A `cd` (or `pushd`) has to stay inside the project: no
+target, `cd -`, variables or a path outside (`cd /tmp` too) are denied, and each `cd` is judged from the root
+(`cd src; cd ..` is denied: use `cd src && …` or paths relative to the root).
 
 **What it doesn't:** an agent trying to hide (say, after a prompt injection in something it read). The Bash hook
 is a blocklist against mistakes and cheap obfuscation, not a sandbox. It denies one-line tricks: a command built from

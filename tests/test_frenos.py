@@ -452,6 +452,36 @@ def test_bash_no_nombra_rutas_fuera_del_proyecto(tmp_path, monkeypatch):
         assert not n(cmd), cmd
 
 
+def test_bash_no_sale_del_proyecto_por_cd_comodines_proc_ni_carpetas_tuyas(tmp_path, monkeypatch):
+    # Q03 (revisión): `cd` sin destino o a `/`, un comodín en el primer segmento (`/t*p/…`), `$(echo ~)`, `bash -c`,
+    # `-C/ruta` pegado, /proc/self/task/<tid>/root y escribir en ~/.local/bin o ~/.cargo/bin sacaban a Bash del proyecto.
+    raiz = tmp_path / "proy"
+    (raiz / "src").mkdir(parents=True)
+    afuera = tmp_path / "casa"
+    afuera.mkdir()
+    (afuera / ".zsh_history").write_text("x")
+    monkeypatch.setattr(frenos, "SISTEMA", [x for x in frenos.SISTEMA if x != "/tmp"])   # tmp_path cuelga de /tmp
+    monkeypatch.delenv("TMPDIR", raising=False)
+    sin_prohibidas = {**RUTAS, "prohibidas": []}
+    n = lambda c: frenos.decidir("Bash", {"command": c}, raiz, sin_prohibidas)     # noqa: E731
+    primero, *resto = afuera.parts[1:]
+    comodin = "/" + primero[0] + "*" + primero[-1] + "/" + "/".join(resto) + "/.zsh_history"   # /t*p/…/casa/…
+    for cmd in ["cd; cat .bashrc", "cd /; cat home/u/.bashrc", "cd /usr", "cd -", "cd $OLDPWD", "pushd ..",
+                "sh -c 'cd; cat .bashrc'", "(cd ~ && ls)"]:
+        assert "cd fuera del proyecto" in (n(cmd) or ""), cmd
+    for cmd in [f"cat {comodin}", f"head {comodin}", "cat $(echo ~)/.bashrc", "bash -c 'cat ~/.bashrc'",
+                f"tar -cf x.tar -C{Path.home()} .bashrc", "cat /proc/self/task/1/root/x",
+                "cat /proc/thread-self/cwd/x", "cat /proc/self/task/*/r*t/x",
+                "printf x > ~/.local/bin/pytest", "cp x ~/.cargo/bin/cargo",
+                "cp x ~/.local/share/uv/python/sitecustomize.py", "ls ~/go/bin"]:
+        assert "fuera del proyecto" in (n(cmd) or ""), cmd
+    for cmd in ["cd src && pytest", "cd . && ls", "cd ./src", "~/.local/bin/uv run pytest",
+                "timeout 60 ~/.local/bin/uv run pytest", "~/go/bin/golangci-lint run", "~/.cargo/bin/cargo test",
+                "cat /proc/sys/kernel/osrelease", "cat /proc/self/task/*/status", "cat /proc/self/status",
+                "grep -rn '/a*pi/v1' src"]:
+        assert not n(cmd), cmd
+
+
 def test_git_se_mira_en_posicion_de_comando():
     # Un comodín que el shell expande a git se niega; nombrar git como argumento (un patrón, una carpeta) no.
     for cmd in ["/usr/bin/g?t push origin main", "/usr/bin/g[i]t status", "/usr/bin/gi* log", "/usr/bin/{git,ls} x",

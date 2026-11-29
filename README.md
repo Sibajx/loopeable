@@ -282,12 +282,18 @@ pr` sí usa tu config (credenciales, SSH). Antes de cada add, commit, merge o ch
 `diff.*.textconv|command`, `merge.*.driver`, `core.sshCommand|editor|pager|askPass`, `credential.helper` con `!`,
 `include.path`, `includeIf`, `alias.*`…), no arranca o frena la corrida con la lista y cómo borrarlas. Un alias o un
 editor tuyo en la config local también lo frena: muévelo a tu config global.
-Desde Bash, una ruta fuera del proyecto (absoluta, con `~`, `$HOME`, `$XDG_CONFIG_HOME` o `..`) se niega aunque el
-archivo no exista; solo pasan las del sistema: `/usr`, `/bin`, `/sbin`, `/lib*`, `/opt`, `/etc` (sin `shadow`,
-`sudoers`, las llaves de ssh ni `ssl/private`), `/proc/self` (sin `environ`, `mem`, `root` ni `cwd`) y lo de `/proc`
-que no es de un proceso, `/sys`, `/dev`, `/tmp`, `/var/tmp`, el `TMPDIR`, `/nix/store`, `/snap` y los intérpretes de
-`~/.local/bin`, `~/.local/share/uv`, `~/.cache/uv`, `~/.cache/pip`, `~/.cargo/bin`, `~/.rustup`, `~/.nvm`,
-`~/.bun/bin` y `~/.pyenv`. Una ruta que no existe y cuelga directo de `/` (`grep "/api/v1"`) se toma como texto.
+Desde Bash, una ruta fuera del proyecto (absoluta, con `~`, `$HOME`, `$XDG_CONFIG_HOME` o `..`, también pegada a una
+opción como `-C/home/x`, dentro de `$(…)` o de `bash -c "…"`) se niega aunque el archivo no exista; solo pasan las
+del sistema: `/usr`, `/bin`, `/sbin`, `/lib*`, `/opt`, `/etc` (sin `shadow`, `sudoers`, las llaves de ssh ni
+`ssl/private`), `/proc/self` y `/proc/self/task/<tid>` (sin `environ`, `mem`, `root`, `cwd` ni `map_files`) y lo de
+`/proc` que no es de un proceso (`/proc/cpuinfo`, `/proc/sys/…`), `/sys`, `/dev`, `/tmp`, `/var/tmp`, el `TMPDIR`,
+`/nix/store` y `/snap`. Los intérpretes y herramientas de tu `$HOME` (`~/.local/bin`, `~/.local/share/uv`,
+`~/.cargo/bin`, `~/.rustup`, `~/.nvm`, `~/.bun/bin`, `~/.pyenv`, `~/go/bin`) solo pasan como el comando que se corre
+(`~/.local/bin/uv run pytest`), no como argumento ni destino (`cp x ~/.local/bin/pytest`): son tuyos y se pueden
+escribir. Un comodín (`/h*/u/.x`) se mira por lo que el shell pondría en su lugar. Una ruta que no existe y cuelga
+directo de `/` (`grep "/api/v1"`) se toma como texto. Un `cd` (o `pushd`) tiene que quedar dentro del proyecto: sin
+destino, `cd -`, con variables o hacia afuera (también `cd /tmp`) se niega, y cada `cd` se mira desde la raíz
+(`cd src; cd ..` se niega: usa `cd src && …` o rutas relativas a la raíz).
 
 **Qué no protege:** a un agente que intente esconderse (por una inyección de prompt en algo que leyó, por ejemplo).
 El hook de Bash es una lista negra contra errores y ofuscación barata, no un sandbox. Niega los trucos de una línea:
